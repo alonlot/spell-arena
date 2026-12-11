@@ -56,3 +56,10 @@ export function wizardName() {
   const r = (a) => a[Math.floor(Math.random() * a.length)];
   return `${r(SYL1)}${r(SYL2)} ${r(TITLES)}`;
 }
+
+const KN = ['Aldric', 'Bertram', 'Cedric', 'Gawain', 'Osric', 'Roderick', 'Tristan', 'Wulfric', 'Edmund', 'Godfrey', 'Leofric', 'Percival'];
+const KT = ['the Rusty', 'of Greywatch', 'the Bold', 'Ironshins', 'the Late', 'of the Mud', 'the Squeaky', 'Dragonsnack', 'the Stern', 'Oathbreaker'];
+export function knightName() {
+  const r = (a) => a[Math.floor(Math.random() * a.length)];
+  return `Sir ${r(KN)} ${r(KT)}`;
+}

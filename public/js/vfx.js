@@ -92,7 +92,6 @@ class ParticlePool {
       const dr = Math.max(0, 1 - this.drag[i] * dt);
       this.vel[i3] *= dr; this.vel[i3 + 1] = this.vel[i3 + 1] * dr - this.grav[i] * dt; this.vel[i3 + 2] *= dr;
       this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
-      if (this.pos[i3 + 1] < 0.02) { this.pos[i3 + 1] = 0.02; this.vel[i3 + 1] *= -0.3; }
       this.size[i] = this.s0[i] + (this.s1[i] - this.s0[i]) * k;
       this.alpha[i] = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
       this.col[i3] = this.c0[i3] + (this.c1[i3] - this.c0[i3]) * k;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GRAVITY } from './physics.js';
+import { WATER_Y } from './terrain.js';
 
 let nextId = 1;
 
@@ -54,6 +55,7 @@ export class Actor {
     if (s) m *= 1 - 0.65 * s.strength;
     if (this.statuses.has('freeze') || this.statuses.has('stun')) m = 0;
     if (this.channeling > 0) m *= 0.65;
+    if (this.swimming) m *= 0.55;
     return m;
   }
 
@@ -178,7 +180,13 @@ export class Actor {
     }
     this.vel.y -= g * dt;
     this.pos.addScaledVector(this.vel, dt);
-    const support = this.game.physics.resolveActor(this);
+    let support = this.game.physics.resolveActor(this);
+    // deep water: you float and wade slowly instead of sinking
+    this.swimming = support < WATER_Y - 0.6 && this.pos.y < WATER_Y - 0.3;
+    if (support < WATER_Y - 1.25) support = WATER_Y - 1.25;
+    if (this.swimming && Math.random() < Math.min(1, Math.hypot(this.vel.x, this.vel.z) * dt * 3)) {
+      this.game.vfx.puff({ x: this.pos.x + (Math.random() - 0.5), y: WATER_Y + 0.05, z: this.pos.z + (Math.random() - 0.5) }, '#dff4ff', 0.5, 0.5, { x: 0, y: 0.8, z: 0 });
+    }
     if (this.pos.y <= support) {
       this.pos.y = support;
       if (this.vel.y < 0) this.vel.y = 0;

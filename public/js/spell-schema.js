@@ -271,3 +271,55 @@ export function normalizeIncantation(text) {
     .trim()
     .slice(0, 240);
 }
+
+// ---------- weapon enchantments ----------
+// An enchantment adds spell effects to a weapon: onHit runs at the target on every hit,
+// onSwing runs from the wielder on every attack (costs a little mana per swing).
+export const ENCHANT_HIT_CAP = 45;
+export const ENCHANT_SWING_CAP = 28;
+export const ENCHANT_COST = 30;
+
+// Weapons hit often, so their statuses must be short.
+function capStatuses(list) {
+  for (const e of list) {
+    if (e.status) e.status.duration = Math.min(e.status.duration, ['freeze', 'stun'].includes(e.status.type) ? 0.7 : 2.5);
+    for (const k of ['onHit', 'onExpire', 'fire']) if (Array.isArray(e[k])) capStatuses(e[k]);
+  }
+}
+
+export function normalizeEnchant(raw, incantation = '') {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const element = pick(typeof r.element === 'string' ? r.element.toLowerCase() : r.element, ELEMENTS, 'arcane');
+  const defColors = ELEMENT_COLORS[element];
+  const colors = [
+    color(Array.isArray(r.colors) ? r.colors[0] : null, defColors[0]),
+    color(Array.isArray(r.colors) ? r.colors[1] : null, defColors[1]),
+  ];
+  // depth 2: enchant effects are already one level "inside" the weapon hit
+  let onHit = normList(r.onHit, 2, colors).slice(0, 3);
+  let onSwing = normList(r.onSwing, 2, colors).slice(0, 2);
+  if (!onHit.length && !onSwing.length) onHit = [normEffect({ type: 'explosion', radius: 1.5, damage: 6, knockback: 4 }, 2, colors)];
+  capStatuses(onHit); capStatuses(onSwing);
+  // many projectiles on every swing would flood the screen
+  for (const e of onSwing) if (e.type === 'projectile') e.count = Math.min(e.count, 7);
+  let hitPower = listPower(onHit);
+  if (hitPower > ENCHANT_HIT_CAP) { scaleDamage(onHit, ENCHANT_HIT_CAP / hitPower); hitPower = listPower(onHit); }
+  let swingPower = listPower(onSwing);
+  if (swingPower > ENCHANT_SWING_CAP) { scaleDamage(onSwing, ENCHANT_SWING_CAP / swingPower); swingPower = listPower(onSwing); }
+  const passive = r.passive && typeof r.passive === 'object' && BUFF_STATS.includes(r.passive.stat)
+    ? { stat: r.passive.stat, amount: num(r.passive.amount, 0.05, 0.4, 0.15) } : null;
+  return {
+    kind: 'enchant',
+    name: str(r.name, 40, 'Strange Enchantment'),
+    flavor: str(r.flavor, 140, ''),
+    incantation: str(r.incantation, 200, incantation || ''),
+    element,
+    colors,
+    bonusDamage: Math.round(num(r.bonusDamage, 0, 15, 4)),
+    onHit,
+    onSwing,
+    swingMana: onSwing.length ? Math.round(Math.min(25, 2 + swingPower * 0.35)) : 0,
+    passive,
+    power: Math.round(hitPower + swingPower),
+  };
+}

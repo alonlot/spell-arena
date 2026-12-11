@@ -1,7 +1,7 @@
 // Checks that the spell validator turns any input (garbage, huge numbers, deep nesting)
 // into a safe, balanced spell. Run: npm test
 import assert from 'node:assert/strict';
-import { normalizeSpell, normalizeIncantation, POWER_CAP } from '../public/js/spell-schema.js';
+import { normalizeSpell, normalizeIncantation, normalizeEnchant, POWER_CAP } from '../public/js/spell-schema.js';
 import { fallbackSpell } from '../server/fallback.js';
 import { PRESETS } from '../public/js/presets.js';
 
@@ -60,6 +60,29 @@ test('fallback and presets are valid spells', () => {
     assert.ok(s.effects.length >= 1);
   }
   assert.ok(Object.keys(PRESETS).length >= 10);
+});
+
+test('enchantments are clamped and statuses are short', () => {
+  const en = normalizeEnchant({
+    name: 'Doom', bonusDamage: 999, passive: { stat: 'speed', amount: 9 },
+    onHit: [{ type: 'explosion', damage: 1e6, radius: 1e6, status: { type: 'freeze', duration: 60, strength: 1 } }, { type: 'chain' }, { type: 'zone' }, { type: 'beam' }],
+    onSwing: [{ type: 'projectile', count: 99, damage: 999 }],
+  }, 'enchant my sword with doom');
+  assert.equal(en.kind, 'enchant');
+  assert.ok(en.bonusDamage <= 15);
+  assert.ok(en.onHit.length <= 3);
+  assert.ok(en.onHit[0].status.duration <= 0.7, `freeze ${en.onHit[0].status.duration}`);
+  assert.ok(en.passive.amount <= 0.4);
+  assert.ok(en.swingMana > 0 && en.swingMana <= 25);
+});
+
+test('garbage enchantment gives a safe default', () => {
+  for (const raw of [null, 'x', { onHit: 'no' }]) {
+    const en = normalizeEnchant(raw, 'enchant it');
+    assert.equal(en.kind, 'enchant');
+    assert.ok(Array.isArray(en.onHit) && Array.isArray(en.onSwing));
+    assert.ok(en.colors.length === 2);
+  }
 });
 
 console.log(`\n${n} tests passed`);

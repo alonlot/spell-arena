@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Spell Arena</title>
+<title>Spell Arena: Greywatch Vale</title>
 <link rel="stylesheet" href="/style.css" />
 <script type="importmap">
 { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
@@ -21,6 +21,14 @@
 
 <div id="hud" class="hidden">
   <div id="crosshair"><div></div></div>
+  <canvas id="minimap" width="200" height="200"></canvas>
+  <div id="area"></div>
+  <div id="prompt" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <div id="weapon">
+    <div class="ic"></div>
+    <div class="info"><div class="wn"></div><div class="we"></div><div class="ws"></div></div>
+  </div>
   <div id="top">
     <div id="wave"></div>
     <div id="enemies"></div>
@@ -47,7 +55,7 @@
 <div id="menu" class="overlay">
   <div class="panel">
     <h1>SPELL ARENA</h1>
-    <p class="sub">Speak any spell. Claude forges it. Survive.</p>
+    <p class="sub">Greywatch Vale · Speak any spell. Claude forges it. Hold the castle.</p>
     <div class="buttons">
       <button id="btn-battle">⚔ Battle</button>
       <button id="btn-practice">🎯 Practice</button>
@@ -56,20 +64,23 @@
       <div>
         <h3>Controls</h3>
         <table class="keys">
-          <tr><td>Hold <kbd>V</kbd> / <kbd>Mouse 4</kbd></td><td>Push to talk: speak a new spell</td></tr>
-          <tr><td><kbd>Enter</kbd></td><td>Type a spell instead</td></tr>
-          <tr><td><kbd>Left click</kbd></td><td>Cast selected spell</td></tr>
+          <tr><td>Hold <kbd>V</kbd> / <kbd>Mouse 4</kbd></td><td>Push to talk: speak a spell or an enchantment</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Type instead of speaking</td></tr>
+          <tr><td><kbd>Right click</kbd> / <kbd>Q</kbd></td><td>Cast the selected spell</td></tr>
+          <tr><td><kbd>Left click</kbd></td><td>Attack with your weapon</td></tr>
           <tr><td><kbd>1</kbd>–<kbd>6</kbd> / wheel</td><td>Select spell slot</td></tr>
+          <tr><td><kbd>E</kbd></td><td>Take a weapon you find</td></tr>
           <tr><td><kbd>WASD</kbd> <kbd>Space</kbd> <kbd>Shift</kbd></td><td>Move, jump, sprint</td></tr>
-          <tr><td><kbd>Tab</kbd></td><td>Spellbook</td></tr>
+          <tr><td><kbd>Tab</kbd> / <kbd>B</kbd></td><td>Open your spellbook</td></tr>
+          <tr><td><kbd>M</kbd></td><td>Map of the vale</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
         </table>
       </div>
       <div>
         <h3>How magic works</h3>
-        <p>Say anything: <i>"fireball"</i>, <i>"a swarm of ice bees"</i>, <i>"black hole then supernova"</i>, <i>"build me a castle with a cannon"</i>.</p>
-        <p>New words go to Claude (<code>claude -p</code>), which designs the spell. Words you said before cast at once.</p>
-        <p>Big spells cost more mana and have longer cooldowns.</p>
+        <p>Say anything: <i>"fireball"</i>, <i>"a swarm of ice bees"</i>, <i>"black hole then supernova"</i>.</p>
+        <p>New words go to Claude (<code>claude -p</code>), which designs the spell and writes it into your spellbook. Words you said before cast at once.</p>
+        <p>Find weapons in the castle armory, the village forge, the ruins, the shrine and the lake. Say <i>"enchant my sword with frost"</i> and Claude forges an enchantment for the weapon in your hand.</p>
       </div>
     </div>
     <div id="status-line"></div>
@@ -89,11 +100,21 @@
 </div>
 
 <div id="book" class="overlay hidden">
-  <div class="panel wide">
-    <h2>Spellbook</h2>
-    <p class="sub">Click a spell to put it in the selected slot. Press <kbd>Tab</kbd> again to close.</p>
-    <div id="book-list"></div>
+  <div id="tome">
+    <div id="tabs"><div data-tab="spells" class="tab on">Spells</div><div data-tab="enchant" class="tab">Enchantments</div></div>
+    <div class="page left">
+      <h2 id="book-title">Spells</h2>
+      <div id="book-count"></div>
+      <div id="book-list"></div>
+    </div>
+    <div class="page right"><div id="book-detail"></div></div>
+    <div id="book-close">Press <kbd>Tab</kbd> to close</div>
   </div>
+</div>
+
+<div id="bigmap" class="overlay hidden">
+  <canvas id="bigmap-canvas" width="860" height="860"></canvas>
+  <div id="bigmap-hint">Greywatch Vale · press <kbd>M</kbd> to close</div>
 </div>
 
 <div id="gameover" class="overlay hidden">

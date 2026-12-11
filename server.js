@@ -6,16 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SYSTEM_PROMPT, userPrompt } from './server/prompt.js';
+import { SYSTEM_PROMPT, ENCHANT_PROMPT, userPrompt, enchantPrompt } from './server/prompt.js';
 import { fallbackSpell } from './server/fallback.js';
-import { normalizeSpell, normalizeIncantation } from './public/js/spell-schema.js';
+import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
 const THREE_DIR = path.join(ROOT, 'node_modules', 'three');
 const DATA = path.join(ROOT, 'data');
 const BOOK_FILE = path.join(DATA, 'spellbook.json');
-const PROMPT_FILE = path.join(DATA, 'system-prompt.txt');
+const ENCHANT_FILE = path.join(DATA, 'enchantments.json');
+const PROMPT_FILES = { spell: path.join(DATA, 'system-prompt.txt'), enchant: path.join(DATA, 'enchant-prompt.txt') };
 
 const PORT = Number(process.env.PORT) || 5173;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -25,15 +26,17 @@ const TIMEOUT_MS = Number(process.env.SPELL_TIMEOUT_MS) || 60000;
 const MAX_PARALLEL = Number(process.env.SPELL_PARALLEL) || 3;
 
 fs.mkdirSync(DATA, { recursive: true });
-fs.writeFileSync(PROMPT_FILE, SYSTEM_PROMPT);
+fs.writeFileSync(PROMPT_FILES.spell, SYSTEM_PROMPT);
+fs.writeFileSync(PROMPT_FILES.enchant, ENCHANT_PROMPT);
 
 // ---------- spellbook cache ----------
-let book = {};
-try { book = JSON.parse(fs.readFileSync(BOOK_FILE, 'utf8')); } catch { book = {}; }
-let saveTimer = null;
-function saveBook() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => fs.writeFile(BOOK_FILE, JSON.stringify(book, null, 1), () => {}), 300);
+const load = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
+const books = { spell: load(BOOK_FILE), enchant: load(ENCHANT_FILE) };
+const BOOK_FILES = { spell: BOOK_FILE, enchant: ENCHANT_FILE };
+const saveTimers = {};
+function saveBook(kind) {
+  clearTimeout(saveTimers[kind]);
+  saveTimers[kind] = setTimeout(() => fs.writeFile(BOOK_FILES[kind], JSON.stringify(books[kind], null, 1), () => {}), 300);
 }
 
 // ---------- claude -p ----------
@@ -41,9 +44,9 @@ const FULL_FLAGS = ['--tools', '', '--no-session-persistence', '--strict-mcp-con
 let useFullFlags = true;
 let claudeStatus = { ok: null, detail: 'not checked yet' };
 
-function runClaude(prompt) {
+function runClaude(prompt, kind = 'spell') {
   return new Promise((resolve, reject) => {
-    const args = ['-p', '--output-format', 'json', '--model', MODEL, '--system-prompt-file', PROMPT_FILE];
+    const args = ['-p', '--output-format', 'json', '--model', MODEL, '--system-prompt-file', PROMPT_FILES[kind]];
     if (useFullFlags) args.push(...FULL_FLAGS);
     const isWin = process.platform === 'win32';
     const child = spawn(CLAUDE_BIN, isWin ? args.map((a) => (/[\s"]|^$/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : args, {
@@ -63,7 +66,7 @@ function runClaude(prompt) {
       if (code !== 0 && useFullFlags && /unknown option|unrecognized/i.test(err)) {
         // Older Claude Code: retry with the minimal flag set.
         useFullFlags = false;
-        runClaude(prompt).then(resolve, reject);
+        runClaude(prompt, kind).then(resolve, reject);
         return;
       }
       let parsed;
@@ -99,26 +102,31 @@ function withSlot(fn) {
 }
 
 const inflight = new Map(); // same words spoken twice at once => one claude call
-async function forge(incantation) {
-  const key = normalizeIncantation(incantation);
+async function forge(incantation, kind = 'spell') {
+  const key = kind + ':' + normalizeIncantation(incantation);
   if (inflight.has(key)) return inflight.get(key);
+  const ask = kind === 'enchant' ? enchantPrompt : userPrompt;
+  const normalize = kind === 'enchant' ? normalizeEnchant : normalizeSpell;
   const p = withSlot(async () => {
     const t0 = Date.now();
     try {
-      const { text, cost } = await runClaude(userPrompt(incantation));
+      const { text, cost } = await runClaude(ask(incantation), kind);
       let raw;
       try { raw = extractJson(text); } catch {
         // One repair attempt: ask again, stricter.
-        const again = await runClaude(`${userPrompt(incantation)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`);
+        const again = await runClaude(`${ask(incantation)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`, kind);
         raw = extractJson(again.text);
       }
-      const spell = normalizeSpell(raw, incantation);
+      const spell = normalize(raw, incantation);
+      spell.createdAt = Date.now();
       claudeStatus = { ok: true, detail: `claude -p (${MODEL})` };
       return { spell, source: 'claude', ms: Date.now() - t0, cost };
     } catch (e) {
       claudeStatus = { ok: false, detail: e.message };
       console.warn(`[forge] claude failed for "${incantation}": ${e.message}`);
-      const spell = normalizeSpell(fallbackSpell(incantation), incantation);
+      const spell = kind === 'enchant'
+        ? normalizeEnchant({ name: 'Glimmering Edge', element: 'arcane', onHit: [{ type: 'explosion', radius: 1.5, damage: 5, knockback: 3 }] }, incantation)
+        : normalizeSpell(fallbackSpell(incantation), incantation);
       return { spell, source: 'fallback', ms: Date.now() - t0, error: e.message };
     }
   });
@@ -159,31 +167,35 @@ function readBody(req, limit = 8192) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
-    if (url.pathname === '/api/spell' && req.method === 'POST') {
+    if ((url.pathname === '/api/spell' || url.pathname === '/api/enchant') && req.method === 'POST') {
+      const kind = url.pathname === '/api/enchant' ? 'enchant' : 'spell';
+      const book = books[kind];
       const body = JSON.parse(await readBody(req) || '{}');
       const incantation = String(body.incantation || '').trim().slice(0, 240);
       const key = normalizeIncantation(incantation);
       if (!key) { sendJson(res, 400, { error: 'say something!' }); return; }
       if (!body.fresh && book[key]) { sendJson(res, 200, { spell: book[key], source: 'cache', ms: 0 }); return; }
-      const result = await forge(incantation);
-      if (result.source === 'claude') { book[key] = result.spell; saveBook(); }
-      console.log(`[forge] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power}, mana ${result.spell.manaCost})`);
+      const result = await forge(incantation, kind);
+      if (result.source === 'claude') { book[key] = result.spell; saveBook(kind); }
+      console.log(`[${kind}] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power})`);
       sendJson(res, 200, result);
       return;
     }
     if (url.pathname === '/api/spellbook' && req.method === 'GET') {
-      sendJson(res, 200, { spells: book });
+      sendJson(res, 200, { spells: books.spell, enchantments: books.enchant });
       return;
     }
     if (url.pathname === '/api/spellbook' && req.method === 'DELETE') {
+      const kind = url.searchParams.get('kind') === 'enchant' ? 'enchant' : 'spell';
       const key = normalizeIncantation(url.searchParams.get('incantation'));
-      if (key) delete book[key]; else book = {};
-      saveBook();
+      if (!key) { sendJson(res, 400, { error: 'which one?' }); return; }
+      delete books[kind][key];
+      saveBook(kind);
       sendJson(res, 200, { ok: true });
       return;
     }
     if (url.pathname === '/api/status') {
-      sendJson(res, 200, { model: MODEL, claude: claudeStatus, spells: Object.keys(book).length });
+      sendJson(res, 200, { model: MODEL, claude: claudeStatus, spells: Object.keys(books.spell).length, enchantments: Object.keys(books.enchant).length });
       return;
     }
     if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
@@ -200,5 +212,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`\n  Spell Arena is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
   console.log(`  Spell forge: ${CLAUDE_BIN} -p --model ${MODEL}   (set SPELL_MODEL=sonnet for richer spells)`);
-  console.log(`  Spellbook:   ${BOOK_FILE} (${Object.keys(book).length} spells)\n`);
+  console.log(`  Spellbook:   ${DATA} (${Object.keys(books.spell).length} spells, ${Object.keys(books.enchant).length} enchantments)\n`);
 });

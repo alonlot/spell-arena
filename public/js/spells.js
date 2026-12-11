@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { distToActor, ARENA_RADIUS } from './physics.js';
+import { distToActor, clampToBounds, inBounds } from './physics.js';
 import { glowTexture } from './vfx.js';
 
 // The spell engine: executes the effect trees that Claude designs.
@@ -44,6 +44,7 @@ export class SpellSystem {
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).translate(0, 0.5, 0);
     this.zoneGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
     this.zoneRingGeo = new THREE.RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2);
+    this.arrowMat = new THREE.MeshStandardMaterial({ color: '#8a6a48', roughness: 0.7, flatShading: true });
   }
 
   clear() {
@@ -138,8 +139,7 @@ export class SpellSystem {
         if (h.length() > max) { h.setLength(max); p.x = from.x + h.x; p.z = from.z + h.z; p.y = Math.min(p.y, from.y + 6); }
       }
     }
-    const r = Math.hypot(p.x, p.z);
-    if (r > ARENA_RADIUS - 1) { p.x *= (ARENA_RADIUS - 1) / r; p.z *= (ARENA_RADIUS - 1) / r; }
+    clampToBounds(p, 1);
     if (ground) p.y = this.game.physics.groundAt(p.x, p.z, p.y + 0.5);
     else if (e.at === 'self') p.y += c.height * 0.5;
     return p;
@@ -179,13 +179,16 @@ export class SpellSystem {
 
   addProjectile(e, ctx, pos, dir) {
     if (this.projectiles.length >= LIMITS.projectiles) return null;
-    const mesh = new THREE.Mesh(this.shapes[e.shape] || this.shapes.orb, this.mat(e.color));
+    const mesh = new THREE.Mesh(this.shapes[e.shape] || this.shapes.orb, e.plain ? this.arrowMat : this.mat(e.color));
     mesh.scale.setScalar(e.size);
+    if (e.plain) mesh.scale.set(e.size * 0.35, e.size * 0.35, e.size * 2.2);
     mesh.position.copy(pos);
-    const glow = new THREE.Sprite(this.spriteMat(e.color));
-    glow.scale.setScalar(Math.max(0.6, e.size * 3.2));
-    mesh.add(glow);
-    glow.scale.divideScalar(e.size);
+    if (!e.plain) {
+      const glow = new THREE.Sprite(this.spriteMat(e.color));
+      glow.scale.setScalar(Math.max(0.6, e.size * 3.2));
+      mesh.add(glow);
+      glow.scale.divideScalar(e.size);
+    }
     this.scene.add(mesh);
     const vel = dir.clone().multiplyScalar(e.speed);
     const side = new THREE.Vector3().crossVectors(dir, UP);
@@ -196,7 +199,7 @@ export class SpellSystem {
       e, ctx, team: ctx.team, caster: ctx.caster,
       core: pos.clone(), pos: pos.clone(), vel, t: 0, life: e.lifetime, bounces: e.bounces,
       hit: new Set(), mesh, side, up2, phase: Math.random() * 6, dead: false,
-      light: e.size >= 0.3 ? this.game.vfx.claimLight(null, e.color, 4 + e.size * 3, 6 + e.size * 4) : null,
+      light: e.size >= 0.3 && !e.plain ? this.game.vfx.claimLight(null, e.color, 4 + e.size * 3, 6 + e.size * 4) : null,
       homingTarget: null, homingT: 0, returning: false, color2: ctx.spell.colors[1],
     };
     if (p.light) p.light.userData.owner = p;
@@ -281,7 +284,7 @@ export class SpellSystem {
     m.position.copy(p.pos);
     if (ALIGNED.has(e.shape)) {
       m.lookAt(p.pos.x + p.vel.x, p.pos.y + p.vel.y, p.pos.z + p.vel.z);
-      m.rotateZ(p.t * 8);
+      if (!e.plain) m.rotateZ(p.t * 8);
     } else if (e.shape === 'disc') m.rotation.y += dt * 25;
     else { m.rotation.x += dt * 4; m.rotation.y += dt * 6; }
     if (p.light) p.light.position.copy(p.pos);
@@ -485,7 +488,7 @@ export class SpellSystem {
     if (this.zones.length >= LIMITS.zones) this.removeZone(this.zones[0]);
     const pos = this.place(e, ctx, true);
     const group = new THREE.Group();
-    group.position.set(pos.x, pos.y + 0.07, pos.z);
+    group.position.set(pos.x, pos.y + 0.18, pos.z);
     const col = new THREE.Color(e.color);
     const disc = new THREE.Mesh(this.zoneGeo, new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.9), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     const ring = new THREE.Mesh(this.zoneRingGeo, new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(2.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -688,11 +691,13 @@ export class SpellSystem {
   addWallSegment(e, ctx, pos, yaw, length) {
     if (this.walls.length >= LIMITS.walls) this.destroyWall(this.walls[0], true);
     const col = new THREE.Color(e.color);
-    const geo = new THREE.BoxGeometry(length, e.height, e.thickness, Math.max(1, Math.round(length / 1.5)), Math.max(1, Math.round(e.height / 1.5)), 1);
+    const SINK = 2; // extra stone below the ground so walls on slopes do not float
+    const geo = new THREE.BoxGeometry(length, e.height + SINK, e.thickness, Math.max(1, Math.round(length / 1.5)), Math.max(1, Math.round(e.height / 1.5)), 1);
+    geo.translate(0, -SINK / 2, 0);
     // jagged stone look
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      if (Math.abs(p.getY(i)) > e.height / 2 - 0.01) p.setY(i, p.getY(i) + rand(-0.15, 0.15));
+      if (p.getY(i) > e.height / 2 - 0.01) p.setY(i, p.getY(i) + rand(-0.15, 0.15));
       p.setZ(i, p.getZ(i) * rand(0.9, 1.1));
     }
     geo.computeVertexNormals();
@@ -706,7 +711,7 @@ export class SpellSystem {
     mesh.position.set(pos.x, pos.y - e.height / 2, pos.z);
     this.scene.add(mesh);
     const w = { e, ctx, mesh, hp: e.hp, t: 0, base: pos.y, dying: 0, tick: 0 };
-    w.collider = this.game.physics.addBox({ x: pos.x, z: pos.z, y0: pos.y - 0.5, y1: pos.y + 0.01, hx: length / 2, hz: e.thickness / 2, yaw, wall: w });
+    w.collider = this.game.physics.addBox({ x: pos.x, z: pos.z, y0: pos.y - 2.5, y1: pos.y + 0.01, hx: length / 2, hz: e.thickness / 2, yaw, wall: w });
     this.walls.push(w);
     this.game.vfx.burst({ pos: new THREE.Vector3(pos.x, pos.y + 0.2, pos.z), count: 10 + length * 3, color: '#9a8a78', color2: '#5a5048', speed: 4, size: 1.2, life: 0.8, additive: false, up: 3, spread: length * 0.5, gravity: 8 });
   }
@@ -909,10 +914,10 @@ export class SpellSystem {
     let last = c.pos.clone();
     for (let t = 0.5; t <= dist; t += 0.5) {
       probe.pos.copy(c.pos).addScaledVector(dir, t);
-      const r = Math.hypot(probe.pos.x, probe.pos.z);
-      if (r > ARENA_RADIUS - 1) break;
+      if (!inBounds(probe.pos, 1)) break;
       let blocked = false;
-      for (const col of ph.colliders) {
+      const px = probe.pos.x, pz = probe.pos.z, rr = c.radius + 0.5;
+      for (const col of ph.query(px - rr, pz - rr, px + rr, pz + rr)) {
         if (col.noActor || probe.pos.y >= col.y1 - 0.45 || probe.pos.y + c.height <= col.y0) continue;
         if (ph.footprint(col, probe.pos.x, probe.pos.z).dist < c.radius) { blocked = true; break; }
       }
