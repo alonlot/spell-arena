@@ -1,0 +1,15 @@
+{
+  "name": "spell-arena",
+  "version": "0.1.0",
+  "description": "3D voice-cast wizard arena. Hold V, speak any spell, and Claude (claude -p) forges it.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node scripts/test-schema.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}

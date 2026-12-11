@@ -1,0 +1,204 @@
+// Spell Arena server: serves the game and forges spells with `claude -p`.
+// Zero runtime dependencies besides three.js (served to the browser).
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SYSTEM_PROMPT, userPrompt } from './server/prompt.js';
+import { fallbackSpell } from './server/fallback.js';
+import { normalizeSpell, normalizeIncantation } from './public/js/spell-schema.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+const THREE_DIR = path.join(ROOT, 'node_modules', 'three');
+const DATA = path.join(ROOT, 'data');
+const BOOK_FILE = path.join(DATA, 'spellbook.json');
+const PROMPT_FILE = path.join(DATA, 'system-prompt.txt');
+
+const PORT = Number(process.env.PORT) || 5173;
+const HOST = process.env.HOST || '127.0.0.1';
+const MODEL = process.env.SPELL_MODEL || 'haiku';
+const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
+const TIMEOUT_MS = Number(process.env.SPELL_TIMEOUT_MS) || 60000;
+const MAX_PARALLEL = Number(process.env.SPELL_PARALLEL) || 3;
+
+fs.mkdirSync(DATA, { recursive: true });
+fs.writeFileSync(PROMPT_FILE, SYSTEM_PROMPT);
+
+// ---------- spellbook cache ----------
+let book = {};
+try { book = JSON.parse(fs.readFileSync(BOOK_FILE, 'utf8')); } catch { book = {}; }
+let saveTimer = null;
+function saveBook() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => fs.writeFile(BOOK_FILE, JSON.stringify(book, null, 1), () => {}), 300);
+}
+
+// ---------- claude -p ----------
+const FULL_FLAGS = ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands'];
+let useFullFlags = true;
+let claudeStatus = { ok: null, detail: 'not checked yet' };
+
+function runClaude(prompt) {
+  return new Promise((resolve, reject) => {
+    const args = ['-p', '--output-format', 'json', '--model', MODEL, '--system-prompt-file', PROMPT_FILE];
+    if (useFullFlags) args.push(...FULL_FLAGS);
+    const isWin = process.platform === 'win32';
+    const child = spawn(CLAUDE_BIN, isWin ? args.map((a) => (/[\s"]|^$/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : args, {
+      cwd: os.tmpdir(),
+      shell: isWin,
+      env: process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('claude timed out')); }, TIMEOUT_MS);
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`cannot start "${CLAUDE_BIN}": ${e.message}`)); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0 && useFullFlags && /unknown option|unrecognized/i.test(err)) {
+        // Older Claude Code: retry with the minimal flag set.
+        useFullFlags = false;
+        runClaude(prompt).then(resolve, reject);
+        return;
+      }
+      let parsed;
+      try { parsed = JSON.parse(out); } catch {
+        reject(new Error(`claude exited ${code}: ${(err || out).trim().slice(0, 300)}`));
+        return;
+      }
+      if (parsed.is_error) { reject(new Error(String(parsed.result || 'claude error').slice(0, 300))); return; }
+      resolve({ text: String(parsed.result || ''), cost: parsed.total_cost_usd || 0 });
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+function extractJson(text) {
+  const t = text.replace(/```(?:json)?/gi, '');
+  const a = t.indexOf('{');
+  const b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('no JSON in claude reply');
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+let running = 0;
+const queue = [];
+function withSlot(fn) {
+  return new Promise((resolve, reject) => {
+    const go = () => {
+      running++;
+      fn().then(resolve, reject).finally(() => { running--; const n = queue.shift(); if (n) n(); });
+    };
+    if (running < MAX_PARALLEL) go(); else queue.push(go);
+  });
+}
+
+const inflight = new Map(); // same words spoken twice at once => one claude call
+async function forge(incantation) {
+  const key = normalizeIncantation(incantation);
+  if (inflight.has(key)) return inflight.get(key);
+  const p = withSlot(async () => {
+    const t0 = Date.now();
+    try {
+      const { text, cost } = await runClaude(userPrompt(incantation));
+      let raw;
+      try { raw = extractJson(text); } catch {
+        // One repair attempt: ask again, stricter.
+        const again = await runClaude(`${userPrompt(incantation)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`);
+        raw = extractJson(again.text);
+      }
+      const spell = normalizeSpell(raw, incantation);
+      claudeStatus = { ok: true, detail: `claude -p (${MODEL})` };
+      return { spell, source: 'claude', ms: Date.now() - t0, cost };
+    } catch (e) {
+      claudeStatus = { ok: false, detail: e.message };
+      console.warn(`[forge] claude failed for "${incantation}": ${e.message}`);
+      const spell = normalizeSpell(fallbackSpell(incantation), incantation);
+      return { spell, source: 'fallback', ms: Date.now() - t0, error: e.message };
+    }
+  });
+  inflight.set(key, p);
+  try { return await p; } finally { inflight.delete(key); }
+}
+
+// ---------- http ----------
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+};
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+function serveFile(res, base, rel) {
+  const file = path.normalize(path.join(base, rel));
+  if (!file.startsWith(base + path.sep) && file !== base) { res.writeHead(403); res.end(); return; }
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+function readBody(req, limit = 8192) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/api/spell' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const incantation = String(body.incantation || '').trim().slice(0, 240);
+      const key = normalizeIncantation(incantation);
+      if (!key) { sendJson(res, 400, { error: 'say something!' }); return; }
+      if (!body.fresh && book[key]) { sendJson(res, 200, { spell: book[key], source: 'cache', ms: 0 }); return; }
+      const result = await forge(incantation);
+      if (result.source === 'claude') { book[key] = result.spell; saveBook(); }
+      console.log(`[forge] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power}, mana ${result.spell.manaCost})`);
+      sendJson(res, 200, result);
+      return;
+    }
+    if (url.pathname === '/api/spellbook' && req.method === 'GET') {
+      sendJson(res, 200, { spells: book });
+      return;
+    }
+    if (url.pathname === '/api/spellbook' && req.method === 'DELETE') {
+      const key = normalizeIncantation(url.searchParams.get('incantation'));
+      if (key) delete book[key]; else book = {};
+      saveBook();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/status') {
+      sendJson(res, 200, { model: MODEL, claude: claudeStatus, spells: Object.keys(book).length });
+      return;
+    }
+    if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
+    if (url.pathname.startsWith('/vendor/three/')) {
+      serveFile(res, THREE_DIR, decodeURIComponent(url.pathname.slice('/vendor/three/'.length)));
+      return;
+    }
+    serveFile(res, PUBLIC, decodeURIComponent(url.pathname === '/' ? 'index.html' : url.pathname.slice(1)));
+  } catch (e) {
+    sendJson(res, 500, { error: e.message });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n  Spell Arena is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
+  console.log(`  Spell forge: ${CLAUDE_BIN} -p --model ${MODEL}   (set SPELL_MODEL=sonnet for richer spells)`);
+  console.log(`  Spellbook:   ${BOOK_FILE} (${Object.keys(book).length} spells)\n`);
+});

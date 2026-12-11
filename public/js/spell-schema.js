@@ -1,0 +1,273 @@
+// Shared spell schema: used by the server (to validate Claude output) and by the game
+// (as a defensive second pass). A spell is a tree of composable effects.
+
+export const EFFECT_TYPES = [
+  'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
+  'wall', 'summon', 'heal', 'shield', 'blink', 'buff',
+];
+export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
+export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent'];
+export const PATHS = ['straight', 'wave', 'spiral', 'zigzag', 'boomerang'];
+export const BUFF_STATS = ['speed', 'jump', 'damage', 'regen', 'manaRegen', 'lifesteal'];
+export const SUMMON_KINDS = ['turret', 'orbiter'];
+export const BLINK_DIRS = ['forward', 'back', 'up', 'aim', 'random'];
+export const WALL_SHAPES = ['line', 'ring'];
+export const AT_VALUES = ['self', 'aim'];
+export const ELEMENTS = ['fire', 'ice', 'lightning', 'arcane', 'nature', 'shadow', 'holy', 'water', 'earth', 'wind', 'void', 'blood', 'chaos'];
+
+export const ELEMENT_COLORS = {
+  fire: ['#ff6a1a', '#ffd23a'], ice: ['#7fdcff', '#ffffff'], lightning: ['#9ab8ff', '#ffffff'],
+  arcane: ['#b45cff', '#ff9cf5'], nature: ['#5fe04a', '#d8ff7a'], shadow: ['#5a2a8a', '#1a0a2a'],
+  holy: ['#ffe9a0', '#ffffff'], water: ['#2f8cff', '#9fe6ff'], earth: ['#a8743a', '#e0c080'],
+  wind: ['#c8fff0', '#ffffff'], void: ['#3a0066', '#ff2bd6'], blood: ['#c0102a', '#ff6070'],
+  chaos: ['#ff2bd6', '#2bffea'],
+};
+
+export const MAX_DEPTH = 3;
+
+const num = (v, min, max, def) => {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, n));
+};
+const int = (v, min, max, def) => Math.round(num(v, min, max, def));
+const pick = (v, list, def) => (typeof v === 'string' && list.includes(v) ? v : def);
+const bool = (v, def = false) => (typeof v === 'boolean' ? v : def);
+const color = (v, def) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toLowerCase() : def);
+const str = (v, max, def) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : def);
+
+function normStatus(s) {
+  if (!s || typeof s !== 'object') return null;
+  const type = pick(s.type, STATUS_TYPES, null);
+  if (!type) return null;
+  return { type, duration: num(s.duration, 0.3, 6, 2), strength: num(s.strength, 0.1, 1, 0.5) };
+}
+
+function normList(list, depth, colors) {
+  if (!Array.isArray(list) || depth > MAX_DEPTH) return [];
+  return list.slice(0, 6).map((e) => normEffect(e, depth, colors)).filter(Boolean);
+}
+
+export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
+  if (!e || typeof e !== 'object') return null;
+  const type = pick(e.type, EFFECT_TYPES, null);
+  if (!type) return null;
+  const c = color(e.color, colors[0]);
+  const base = {
+    type,
+    color: c,
+    delay: num(e.delay, 0, 5, 0),
+    repeat: int(e.repeat, 1, 8, 1),
+    interval: num(e.interval, 0.05, 2, 0.25),
+  };
+  const st = normStatus(e.status);
+  switch (type) {
+    case 'projectile':
+      return {
+        ...base,
+        count: int(e.count, 1, 24, 1),
+        spread: num(e.spread, 0, 360, e.count > 1 ? 20 : 0),
+        speed: num(e.speed, 3, 90, 30),
+        size: num(e.size, 0.1, 3, 0.4),
+        damage: num(e.damage, 0, 60, 12),
+        gravity: num(e.gravity, -1, 3, 0),
+        homing: num(e.homing, 0, 1, 0),
+        bounces: int(e.bounces, 0, 6, 0),
+        pierce: bool(e.pierce),
+        lifetime: num(e.lifetime, 0.3, 10, 3),
+        knockback: num(e.knockback, -30, 40, 3),
+        path: pick(e.path, PATHS, 'straight'),
+        shape: pick(e.shape, SHAPES, 'orb'),
+        trail: bool(e.trail, true),
+        status: st,
+        onHit: normList(e.onHit, depth + 1, colors),
+        onExpire: normList(e.onExpire, depth + 1, colors),
+      };
+    case 'beam':
+      return {
+        ...base,
+        duration: num(e.duration, 0.1, 5, 1.5),
+        range: num(e.range, 4, 70, 30),
+        width: num(e.width, 0.05, 2.5, 0.3),
+        dps: num(e.dps, 0, 90, 30),
+        knockback: num(e.knockback, -20, 20, 0),
+        status: st,
+      };
+    case 'explosion':
+      return {
+        ...base,
+        at: pick(e.at, AT_VALUES, depth > 1 ? 'aim' : 'aim'),
+        radius: num(e.radius, 0.5, 14, 4),
+        damage: num(e.damage, 0, 80, 20),
+        knockback: num(e.knockback, -40, 50, 10),
+        status: st,
+      };
+    case 'zone':
+      return {
+        ...base,
+        at: pick(e.at, AT_VALUES, 'aim'),
+        radius: num(e.radius, 1, 12, 4),
+        duration: num(e.duration, 0.5, 14, 5),
+        dps: num(e.dps, 0, 35, 8),
+        heal: num(e.heal, 0, 25, 0),
+        pull: num(e.pull, -40, 40, 0),
+        lift: num(e.lift, 0, 20, 0),
+        status: st,
+      };
+    case 'chain':
+      return {
+        ...base,
+        jumps: int(e.jumps, 1, 8, 3),
+        range: num(e.range, 3, 25, 10),
+        damage: num(e.damage, 0, 45, 15),
+        status: st,
+        onHit: normList(e.onHit, depth + 1, colors),
+      };
+    case 'rain':
+      return {
+        ...base,
+        at: pick(e.at, AT_VALUES, 'aim'),
+        count: int(e.count, 1, 40, 12),
+        radius: num(e.radius, 1, 14, 5),
+        duration: num(e.duration, 0.1, 6, 2),
+        damage: num(e.damage, 0, 40, 8),
+        size: num(e.size, 0.1, 3, 0.5),
+        speed: num(e.speed, 5, 80, 30),
+        shape: pick(e.shape, SHAPES, 'shard'),
+        status: st,
+        onHit: normList(e.onHit, depth + 1, colors),
+      };
+    case 'wall':
+      return {
+        ...base,
+        at: pick(e.at, AT_VALUES, 'aim'),
+        shape: pick(e.shape, WALL_SHAPES, 'line'),
+        length: num(e.length, 1, 22, 8),
+        height: num(e.height, 0.5, 9, 3),
+        thickness: num(e.thickness, 0.2, 3, 0.8),
+        duration: num(e.duration, 1, 16, 6),
+        hp: num(e.hp, 10, 300, 80),
+        dps: num(e.dps, 0, 30, 0),
+        status: st,
+      };
+    case 'summon': {
+      const kind = pick(e.kind, SUMMON_KINDS, 'turret');
+      return {
+        ...base,
+        kind,
+        at: pick(e.at, AT_VALUES, kind === 'orbiter' ? 'self' : 'aim'),
+        count: int(e.count, 1, 8, kind === 'orbiter' ? 3 : 1),
+        duration: num(e.duration, 1, 20, 8),
+        interval: num(e.interval, 0.2, 4, 1),
+        damage: num(e.damage, 0, 30, 8),
+        size: num(e.size, 0.15, 2, 0.4),
+        status: st,
+        fire: normList(e.fire, depth + 1, colors),
+      };
+    }
+    case 'heal':
+      return { ...base, amount: num(e.amount, 1, 60, 20), duration: num(e.duration, 0, 8, 0) };
+    case 'shield':
+      return {
+        ...base,
+        amount: num(e.amount, 5, 80, 30),
+        duration: num(e.duration, 1, 12, 5),
+        reflect: bool(e.reflect),
+      };
+    case 'blink':
+      return { ...base, distance: num(e.distance, 2, 30, 10), direction: pick(e.direction, BLINK_DIRS, 'forward') };
+    case 'buff':
+      return {
+        ...base,
+        stat: pick(e.stat, BUFF_STATS, 'speed'),
+        amount: num(e.amount, 0.1, 1.5, 0.5),
+        duration: num(e.duration, 1, 15, 6),
+      };
+  }
+  return null;
+}
+
+// Rough "power" estimate used to set mana cost and cooldown and to clamp absurd spells.
+function statusPower(s) {
+  if (!s) return 0;
+  const w = { burn: 6, poison: 6, freeze: 9, stun: 10, slow: 4, levitate: 6, blind: 5, shrink: 5, weaken: 5 }[s.type] || 4;
+  return w * s.duration * (0.5 + s.strength);
+}
+function listPower(list) { return (list || []).reduce((a, e) => a + effectPower(e), 0); }
+export function effectPower(e) {
+  let p = 0;
+  switch (e.type) {
+    case 'projectile':
+      p = e.count * (e.damage + statusPower(e.status) * 0.6) * (e.pierce ? 1.4 : 1) * (1 + e.homing * 0.5) * (1 + e.bounces * 0.15);
+      p += e.count * (listPower(e.onHit) * 0.7 + listPower(e.onExpire) * 0.5);
+      break;
+    case 'beam': p = e.dps * e.duration * 0.8 + statusPower(e.status); break;
+    case 'explosion': p = e.damage * (1 + e.radius / 7) + statusPower(e.status) + Math.abs(e.knockback) * 0.2; break;
+    case 'zone': p = (e.dps * e.duration * (0.5 + e.radius / 8)) * 0.6 + e.heal * e.duration * 0.7 + Math.abs(e.pull) * 0.3 + statusPower(e.status); break;
+    case 'chain': p = e.damage * (1 + e.jumps * 0.5) + statusPower(e.status) + listPower(e.onHit) * e.jumps * 0.5; break;
+    case 'rain': p = e.count * (e.damage * 0.55 + statusPower(e.status) * 0.2 + listPower(e.onHit) * 0.4); break;
+    case 'wall': p = 6 + e.length * e.height * 0.25 + e.dps * e.duration * 0.3; break;
+    case 'summon':
+      p = e.kind === 'turret'
+        ? e.count * (e.duration / e.interval) * Math.max(4, listPower(e.fire)) * 0.35
+        : e.count * e.damage * e.duration * 0.25;
+      break;
+    case 'heal': p = e.amount * 0.9; break;
+    case 'shield': p = e.amount * 0.5 * (e.reflect ? 1.6 : 1); break;
+    case 'blink': p = 6 + e.distance * 0.3; break;
+    case 'buff': p = 6 + e.amount * e.duration * 2; break;
+  }
+  return p * e.repeat;
+}
+
+function scaleDamage(list, f) {
+  for (const e of list) {
+    for (const k of ['damage', 'dps']) if (typeof e[k] === 'number') e[k] = Math.round(e[k] * f * 10) / 10;
+    for (const k of ['onHit', 'onExpire', 'fire']) if (Array.isArray(e[k])) scaleDamage(e[k], f);
+  }
+}
+
+export const POWER_CAP = 230;
+
+export function normalizeSpell(raw, incantation = '') {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const element = pick(typeof r.element === 'string' ? r.element.toLowerCase() : r.element, ELEMENTS, 'arcane');
+  const defColors = ELEMENT_COLORS[element];
+  const colors = [
+    color(Array.isArray(r.colors) ? r.colors[0] : null, defColors[0]),
+    color(Array.isArray(r.colors) ? r.colors[1] : null, defColors[1]),
+  ];
+  let effects = normList(r.effects, 1, colors);
+  if (!effects.length) {
+    effects = [normEffect({ type: 'projectile', damage: 12, speed: 35, color: colors[0] }, 1, colors)];
+  }
+  let power = listPower(effects);
+  if (power > POWER_CAP) {
+    scaleDamage(effects, POWER_CAP / power);
+    power = listPower(effects);
+  }
+  const computedMana = Math.round(8 + power * 0.38);
+  const claudeMana = num(r.manaCost, 5, 100, computedMana);
+  const manaCost = Math.round(Math.min(100, Math.max(5, computedMana, claudeMana * 0.8)));
+  const cooldown = Math.round(Math.min(15, Math.max(0.35, num(r.cooldown, 0.3, 15, 0), 0.3 + power / 70)) * 10) / 10;
+  return {
+    name: str(r.name, 40, 'Nameless Weave'),
+    flavor: str(r.flavor, 140, ''),
+    incantation: str(r.incantation, 200, incantation || ''),
+    element,
+    colors,
+    manaCost,
+    cooldown,
+    power: Math.round(power),
+    effects,
+  };
+}
+
+export function normalizeIncantation(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}

@@ -1,0 +1,58 @@
+import { normalizeSpell } from './spell-schema.js';
+
+// Enemy wizard spell kits. Same JSON format Claude produces.
+const RAW = {
+  emberBolt: { name: 'Ember Bolt', incantation: 'ember bolt', element: 'fire', effects: [
+    { type: 'projectile', speed: 30, size: 0.4, damage: 9, status: { type: 'burn', duration: 1.5, strength: 0.3 },
+      onHit: [{ type: 'explosion', radius: 2, damage: 4, knockback: 5 }] }] },
+  frostShards: { name: 'Frost Shards', incantation: 'frost shards', element: 'ice', effects: [
+    { type: 'projectile', count: 3, spread: 14, speed: 38, size: 0.22, damage: 5, shape: 'shard', status: { type: 'slow', duration: 1.5, strength: 0.5 } }] },
+  arcMissiles: { name: 'Arcane Missiles', incantation: 'arcane missiles', element: 'arcane', effects: [
+    { type: 'projectile', repeat: 3, interval: 0.18, speed: 26, size: 0.25, damage: 4, homing: 0.55, path: 'wave', shape: 'star' }] },
+  zap: { name: 'Zap', incantation: 'zap', element: 'lightning', effects: [
+    { type: 'chain', jumps: 2, range: 8, damage: 9, status: { type: 'stun', duration: 0.3, strength: 0.4 } }] },
+  boulder: { name: 'Boulder Toss', incantation: 'boulder toss', element: 'earth', effects: [
+    { type: 'projectile', speed: 24, size: 0.9, damage: 14, gravity: 0.8, shape: 'cube', knockback: 14, bounces: 1 }] },
+  meteor: { name: 'Meteor Call', incantation: 'meteor', element: 'fire', effects: [
+    { type: 'rain', count: 5, radius: 3.5, duration: 1.2, damage: 6, size: 0.7, speed: 32, shape: 'orb',
+      onHit: [{ type: 'explosion', radius: 2.2, damage: 5, knockback: 6, status: { type: 'burn', duration: 1.5, strength: 0.3 } }] }] },
+  stoneWall: { name: 'Stone Wall', incantation: 'stone wall', element: 'earth', effects: [
+    { type: 'wall', at: 'self', length: 6, height: 2.6, thickness: 0.8, duration: 5, hp: 60 }] },
+  ward: { name: 'Ward', incantation: 'ward', element: 'holy', effects: [
+    { type: 'shield', amount: 25, duration: 5 }, { type: 'heal', amount: 10, duration: 2 }] },
+  blinkAway: { name: 'Blink', incantation: 'blink', element: 'arcane', effects: [
+    { type: 'blink', distance: 9, direction: 'random' }] },
+  voidOrb: { name: 'Void Orb', incantation: 'void orb', element: 'void', effects: [
+    { type: 'projectile', speed: 14, size: 0.8, damage: 6, lifetime: 2.2,
+      onHit: [{ type: 'zone', radius: 4, duration: 2, dps: 6, pull: 18 }],
+      onExpire: [{ type: 'zone', radius: 4, duration: 2, dps: 6, pull: 18 }] }] },
+  toxicCloud: { name: 'Toxic Cloud', incantation: 'toxic cloud', element: 'nature', effects: [
+    { type: 'projectile', speed: 20, size: 0.5, damage: 3, gravity: 0.6, shape: 'orb',
+      onHit: [{ type: 'zone', radius: 3.5, duration: 4, dps: 4, status: { type: 'poison', duration: 2, strength: 0.4 } }] }] },
+  sunLance: { name: 'Sun Lance', incantation: 'sun lance', element: 'holy', effects: [
+    { type: 'beam', duration: 1.2, range: 35, width: 0.2, dps: 14 }] },
+  bubble: { name: 'Bubble Trap', incantation: 'bubble trap', element: 'water', effects: [
+    { type: 'projectile', speed: 16, size: 0.6, damage: 3, homing: 0.3, status: { type: 'levitate', duration: 1.5, strength: 0.6 } }] },
+  stormCrown: { name: 'Storm Crown', incantation: 'storm crown', element: 'lightning', effects: [
+    { type: 'summon', kind: 'turret', at: 'self', count: 1, duration: 6, interval: 1.4,
+      fire: [{ type: 'chain', jumps: 1, range: 6, damage: 6 }] }] },
+};
+
+export const PRESETS = Object.fromEntries(Object.entries(RAW).map(([k, v]) => [k, normalizeSpell(v, v.incantation)]));
+
+// Kits get nastier with each tier.
+export const KITS = [
+  [['emberBolt', 'frostShards'], ['arcMissiles', 'zap'], ['boulder', 'emberBolt'], ['frostShards', 'bubble']],
+  [['emberBolt', 'meteor', 'ward'], ['zap', 'stoneWall', 'frostShards'], ['arcMissiles', 'toxicCloud', 'blinkAway'], ['boulder', 'sunLance', 'ward']],
+  [['meteor', 'voidOrb', 'ward', 'emberBolt'], ['stormCrown', 'zap', 'blinkAway', 'frostShards'], ['sunLance', 'toxicCloud', 'stoneWall', 'arcMissiles'], ['voidOrb', 'bubble', 'boulder', 'ward']],
+];
+
+export const DEFENSIVE = new Set(['ward', 'stoneWall', 'blinkAway']);
+
+const SYL1 = ['Grim', 'Mor', 'Zal', 'Fen', 'Quib', 'Bal', 'Thra', 'Nim', 'Ozz', 'Vor', 'Dun', 'Pel', 'Ash', 'Wick', 'Gor'];
+const SYL2 = ['ble', 'zar', 'dred', 'wick', 'nus', 'gar', 'thos', 'mir', 'bottom', 'wort', 'fizz', 'rick', 'dor', 'kin'];
+const TITLES = ['the Grey', 'the Unwashed', 'of the Bog', 'the Loud', 'the Damp', 'Half-Beard', 'the Mildly Cursed', 'Spellsnort', 'the Tall', 'of Many Socks'];
+export function wizardName() {
+  const r = (a) => a[Math.floor(Math.random() * a.length)];
+  return `${r(SYL1)}${r(SYL2)} ${r(TITLES)}`;
+}

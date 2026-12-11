@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spell Arena</title>
+<link rel="stylesheet" href="/style.css" />
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- screen tints -->
+<div id="fx-damage" class="tint"></div>
+<div id="fx-frost" class="tint"></div>
+<div id="fx-blind" class="tint"></div>
+<div id="fx-shield" class="tint"></div>
+<div id="fx-weave" class="tint"></div>
+
+<div id="hud" class="hidden">
+  <div id="crosshair"><div></div></div>
+  <div id="top">
+    <div id="wave"></div>
+    <div id="enemies"></div>
+  </div>
+  <div id="feed"></div>
+  <div id="ptt">
+    <div id="ptt-icon">🎙</div>
+    <div id="ptt-text">Hold <b>V</b> and speak a spell</div>
+  </div>
+  <div id="bars">
+    <div class="bar" id="hp"><div class="fill"></div><div class="shield"></div><span></span></div>
+    <div class="bar" id="mana"><div class="fill"></div><span></span></div>
+    <div id="statuses"></div>
+  </div>
+  <div id="slots"></div>
+  <div id="card" class="hidden"></div>
+  <div id="numbers"></div>
+</div>
+
+<div id="typebox" class="hidden">
+  <input id="typein" maxlength="200" placeholder="Type an incantation and press Enter (Esc to cancel)" autocomplete="off" />
+</div>
+
+<div id="menu" class="overlay">
+  <div class="panel">
+    <h1>SPELL ARENA</h1>
+    <p class="sub">Speak any spell. Claude forges it. Survive.</p>
+    <div class="buttons">
+      <button id="btn-battle">⚔ Battle</button>
+      <button id="btn-practice">🎯 Practice</button>
+    </div>
+    <div class="cols">
+      <div>
+        <h3>Controls</h3>
+        <table class="keys">
+          <tr><td>Hold <kbd>V</kbd> / <kbd>Mouse 4</kbd></td><td>Push to talk: speak a new spell</td></tr>
+          <tr><td><kbd>Enter</kbd></td><td>Type a spell instead</td></tr>
+          <tr><td><kbd>Left click</kbd></td><td>Cast selected spell</td></tr>
+          <tr><td><kbd>1</kbd>–<kbd>6</kbd> / wheel</td><td>Select spell slot</td></tr>
+          <tr><td><kbd>WASD</kbd> <kbd>Space</kbd> <kbd>Shift</kbd></td><td>Move, jump, sprint</td></tr>
+          <tr><td><kbd>Tab</kbd></td><td>Spellbook</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Pause</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>How magic works</h3>
+        <p>Say anything: <i>"fireball"</i>, <i>"a swarm of ice bees"</i>, <i>"black hole then supernova"</i>, <i>"build me a castle with a cannon"</i>.</p>
+        <p>New words go to Claude (<code>claude -p</code>), which designs the spell. Words you said before cast at once.</p>
+        <p>Big spells cost more mana and have longer cooldowns.</p>
+      </div>
+    </div>
+    <div id="status-line"></div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel small">
+    <h2>Paused</h2>
+    <div class="buttons">
+      <button id="btn-resume">Resume</button>
+      <button id="btn-quit">Main menu</button>
+    </div>
+    <label class="opt"><input type="checkbox" id="opt-tts" checked /> Enemy wizards shout their spells (speech)</label>
+    <label class="opt">Mouse sensitivity <input type="range" id="opt-sens" min="0.2" max="3" step="0.1" value="1" /></label>
+  </div>
+</div>
+
+<div id="book" class="overlay hidden">
+  <div class="panel wide">
+    <h2>Spellbook</h2>
+    <p class="sub">Click a spell to put it in the selected slot. Press <kbd>Tab</kbd> again to close.</p>
+    <div id="book-list"></div>
+  </div>
+</div>
+
+<div id="gameover" class="overlay hidden">
+  <div class="panel small">
+    <h2>You have fallen</h2>
+    <p id="go-stats"></p>
+    <div class="buttons">
+      <button id="btn-retry">Try again</button>
+      <button id="btn-menu">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

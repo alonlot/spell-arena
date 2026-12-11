@@ -1,0 +1,65 @@
+// Checks that the spell validator turns any input (garbage, huge numbers, deep nesting)
+// into a safe, balanced spell. Run: npm test
+import assert from 'node:assert/strict';
+import { normalizeSpell, normalizeIncantation, POWER_CAP } from '../public/js/spell-schema.js';
+import { fallbackSpell } from '../server/fallback.js';
+import { PRESETS } from '../public/js/presets.js';
+
+let n = 0;
+const test = (name, fn) => { fn(); n++; console.log(`ok - ${name}`); };
+
+test('garbage input gives a default projectile', () => {
+  for (const raw of [null, 42, 'x', [], { effects: 'nope' }, { effects: [{ type: 'teleport-everyone' }] }]) {
+    const s = normalizeSpell(raw, 'blah');
+    assert.equal(s.effects.length, 1);
+    assert.equal(s.effects[0].type, 'projectile');
+    assert.ok(s.manaCost >= 5 && s.manaCost <= 100);
+  }
+});
+
+test('numbers are clamped and power is capped', () => {
+  const s = normalizeSpell({
+    name: 'x'.repeat(200), colors: ['red', '#00FF00'],
+    effects: [{ type: 'projectile', count: 9999, damage: 1e9, speed: -5, homing: 7, onHit: [{ type: 'explosion', radius: 1e6, damage: 1e6 }] }],
+  });
+  const p = s.effects[0];
+  assert.equal(s.name.length, 40);
+  assert.equal(s.colors[1], '#00ff00');
+  assert.equal(p.count, 24);
+  assert.ok(p.damage <= 60 && p.speed >= 3 && p.homing <= 1);
+  assert.ok(p.onHit[0].radius <= 14);
+  assert.ok(s.power <= POWER_CAP * 1.2, `power ${s.power}`);
+  assert.equal(s.manaCost, 100);
+});
+
+test('nesting is limited to 3 levels', () => {
+  let e = { type: 'explosion' };
+  for (let i = 0; i < 10; i++) e = { type: 'projectile', onHit: [e] };
+  const s = normalizeSpell({ effects: [e] });
+  let depth = 0, cur = s.effects[0];
+  while (cur) { depth++; cur = cur.onHit && cur.onHit[0]; }
+  assert.ok(depth <= 3, `depth ${depth}`);
+});
+
+test('every effect type normalizes', () => {
+  const types = ['projectile', 'beam', 'explosion', 'zone', 'chain', 'rain', 'wall', 'summon', 'heal', 'shield', 'blink', 'buff'];
+  const s = normalizeSpell({ effects: types.map((type) => ({ type })) });
+  assert.equal(s.effects.length, 6); // max 6 effects per list
+  const s2 = normalizeSpell({ effects: types.slice(6).map((type) => ({ type })) });
+  assert.deepEqual(s2.effects.map((e) => e.type), types.slice(6));
+});
+
+test('incantation keys are normalized', () => {
+  assert.equal(normalizeIncantation('  FIREBALL!!  '), 'fireball');
+  assert.equal(normalizeIncantation('Ice, ice... baby'), 'ice ice baby');
+});
+
+test('fallback and presets are valid spells', () => {
+  for (const words of ['fire storm', 'heal me', 'zzz']) {
+    const s = normalizeSpell(fallbackSpell(words), words);
+    assert.ok(s.effects.length >= 1);
+  }
+  assert.ok(Object.keys(PRESETS).length >= 10);
+});
+
+console.log(`\n${n} tests passed`);
