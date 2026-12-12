@@ -922,6 +922,7 @@ func tick(dt: float) -> void:
 		_tick_enemies(dt, hn)
 	else:
 		_record_history(hn)
+		_send_decoys(dt)
 	_check_weapon()
 	_send_t -= dt
 	if _send_t <= 0.0:
@@ -1680,6 +1681,83 @@ func kinds_event(kind: String, pos: Vector3) -> void:
 @rpc("authority", "call_remote", "reliable")
 func rkinds_event(kind: String, pos: Vector3) -> void:
 	g().spells.kinds.net_event(kind, pos)
+
+
+# ---------------------------------------------------------------- decoys (spell_kinds.gd, decoy.gd)
+## The host runs every decoy; the others get it built from these messages and follow its state.
+const DECOY_SEND := 0.1
+var _decoy_t := 0.0
+
+
+## Host: a new decoy of caster (sent to everyone with its look).
+func decoy_spawned(d: Decoy, caster: Actor) -> void:
+	if not (active and is_host and phase == "game"):
+		return
+	_to_all(&"rdecoy", [d.net_id, _actor_key(caster), d.global_position, d.yaw, d.walk_dir, d.dur, d.color,
+		Decoy.Look.to_net(d.look)])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rdecoy(id: int, who: int, pos: Vector3, y: float, dir: Vector3, dur: float, color: Color, look: Dictionary) -> void:
+	if phase != "game" or not pos.is_finite():
+		return
+	g().spells.kinds.net_decoy(id, _actor_of_key(who), pos, y, dir, clampf(dur, 1.0, 30.0), color, look)
+
+
+## Host: a decoy broke (killed) or its time ended.
+func decoy_end(id: int, killed: bool, dir: Vector3) -> void:
+	if active and is_host and id > 0 and phase == "game":
+		_to_all(&"rdecoy_end", [id, killed, dir])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rdecoy_end(id: int, killed: bool, dir: Vector3) -> void:
+	g().spells.kinds.net_decoy_end(id, killed, dir)
+
+
+## Host: where the decoys are and what they do, ten times a second.
+func _send_decoys(dt: float) -> void:
+	_decoy_t -= dt
+	if _decoy_t > 0.0:
+		return
+	_decoy_t = DECOY_SEND
+	var list: Array = []
+	for d in g().spells.kinds.decoys:
+		if is_instance_valid(d) and d.alive and d.net_id > 0:
+			list.append([d.net_id, d.global_position, d.yaw, d.velocity, d.casts, d.swings])
+	if not list.is_empty():
+		_to_all(&"rdecoys", [list])
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rdecoys(list: Array) -> void:
+	if phase == "game":
+		g().spells.kinds.net_decoy_states(list)
+
+
+## A caster as a number for the network: a player's peer id, or minus an enemy's net id (0 = unknown).
+func _actor_key(a: Actor) -> int:
+	if a == null or not is_instance_valid(a):
+		return 0
+	if a == g().player:
+		return my_id()
+	if a is RemotePlayer:
+		return (a as RemotePlayer).peer_id
+	if a is Enemy and (a as Enemy).net_id > 0:
+		return -(a as Enemy).net_id
+	return 0
+
+
+func _actor_of_key(k: int) -> Actor:
+	if k == 0:
+		return null
+	if k == my_id():
+		return g().player
+	if k > 0:
+		var rp = peers.get(k)
+		return rp if rp != null and is_instance_valid(rp) else null
+	var ev = enemies.get(-k)
+	return ev if ev != null and is_instance_valid(ev) else null
 
 
 ## Host: damage numbers and flinches for everyone.

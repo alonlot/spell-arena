@@ -7,7 +7,8 @@ extends Node
 ## host (a far too strong one must come out clamped, and a second one too soon is refused),
 ## lag compensated hits, the weapon each side sees on the other, chat both ways, and the newer spell
 ## kinds on both sides: a barrier, a morph (wings, tail, horns, and a horn charge sent to the host),
-## summoned creatures (made by the host, on the caster's team) and a decoy.
+## summoned creatures (made by the host, on the caster's team) and a decoy (run by the host, which sends it to
+## the others: the client's copy must follow the host's state).
 ## Each side prints MPTEST lines, then "MPTEST <role> PASS" or "MPTEST <role> FAIL: ...".
 
 const CHEAT := {
@@ -375,6 +376,18 @@ func _watch_kinds(g: Game) -> void:
 	for d in k.decoys:
 		if is_instance_valid(d) and is_instance_valid(d.source):
 			kseen["decoy_" + ("remote" if d.source is RemotePlayer else "local")] = true
+		if is_instance_valid(d):
+			# the host runs decoys and numbers them; a joined computer follows the host's copy
+			if d.puppet:
+				kseen.decoy_net_updates = maxi(int(kseen.get("decoy_net_updates", 0)), d.net_updates)
+				kseen.decoy_look = "%s %s %s" % [d.look.get("variant", "?"), (d.look.get("tint", Color.BLACK) as Color).to_html(false), d.look.get("weapon", "?")]
+			elif d.net_id > 0 and g.mp.is_host:
+				kseen.decoy_sent = true
+				kseen.decoy_look = "%s %s %s" % [d.look.get("variant", "?"), (d.look.get("tint", Color.BLACK) as Color).to_html(false), d.look.get("weapon", "?")]
+	if g.mp.is_host:
+		for a in g.actors:
+			if a is Enemy and is_instance_valid(a) and a.alive and is_instance_valid(a.target) and a.target is Decoy:
+				kseen.decoy_aggro = true
 	kseen.charges = int(k.stats.get("charges", 0))
 	if role == "client":
 		if not g.player.alive and not kseen.has("died"):
@@ -395,6 +408,11 @@ func _kinds_report(side: String, host_side: bool) -> Array:
 			fails.append("kinds " + what + caster)
 	if int(kseen.get("creatures", 0)) < 1:
 		fails.append("kinds creatures")
+	# decoys: the host made and sent it; the client built it from the host's word and followed its moves
+	if host_side and not kseen.has("decoy_sent"):
+		fails.append("kinds decoy sent")
+	if not host_side and int(kseen.get("decoy_net_updates", 0)) < 5:
+		fails.append("kinds decoy follows the host")
 	if int(kseen.get("charges", 0)) < 1:
 		fails.append("kinds horn charge")
 	if Game.I.mp.mode == "coop":

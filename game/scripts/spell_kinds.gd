@@ -15,9 +15,14 @@ extends Node3D
 ##   ai_can_see(ai, a)   false when a is invisible or behind a hostile fake wall.
 
 const Rules := preload("res://scripts/spell_rules.gd")
+const Look := preload("res://scripts/illusion_look.gd")
 const MAX_CREATURES := 8          # alive per caster
 const MAX_BARRIERS := 10
 const MAX_DECOYS := 6
+const ALLY_SCALE := 1.15         # summoned creatures stand a little taller than their wild kin
+const ALLY_LEASH := 16.0         # m: how far a summoned creature chases away from its caster
+const SUMMON_DELAY := 0.55
+const RISE_T := 1.2
 const HARMFUL := ["burn", "poison", "freeze", "slow", "stun", "levitate", "blind", "shrink", "weaken"]
 const ECHO_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain"]
 
@@ -74,10 +79,16 @@ func clear() -> void:
 			f.node.queue_free()
 	fakewalls.clear()
 	for k in invis.keys():
+		_free_haze(invis[k])
 		_set_cloak(invis[k].actor, 0.0)
 	invis.clear()
 	fear.clear()
 	summoned.clear()
+	_risers.clear()
+	for a in _allies:
+		if is_instance_valid(a.ring):
+			a.ring.queue_free()
+	_allies.clear()
 	bleeds.clear()
 	for k in morphs.keys():
 		(morphs[k] as Morph).finish(true)
@@ -331,6 +342,7 @@ func _update_barrier(b: Dictionary, dt: float) -> bool:
 	if b.t >= b.dur:
 		_end_barrier(b, false)
 		return true
+	_repel(b, dt)
 	# ambient: motes drift up the shell, sparks on the ward posts
 	if randf() < 0.35:
 		var vfx: Vfx = Game.I.vfx
@@ -347,12 +359,32 @@ func _update_barrier(b: Dictionary, dt: float) -> bool:
 
 ## A projectile hits the barrier: it stops there, the shell ripples and loses hp.
 func _block(b: Dictionary, p: Dictionary) -> void:
-	var dmg := float(p.e.get("damage", 10.0)) + Spells.list_damage(p.e.get("onHit", [])) * 0.5
+	var dmg := float(p.e.get("damage", 10.0))
 	var pos: Vector3 = p.pos
+	# it crossed during the last step: back along its path to the shell itself
+	var vb: Vector3 = (p.vel as Vector3)
+	if vb.length() > 0.1:
+		var back0 := -vb.normalized()
+		var s_in := signf(_side(b, pos))
+		for i in 80:
+			if signf(_side(b, pos)) != s_in:
+				break
+			pos += back0 * 0.05
+		p.pos = pos
 	var n: Vector3 = (pos - b.center).normalized() if b.shape != "ward" else Vector3(sin(b.yaw - PI / 2.0), 0, cos(b.yaw - PI / 2.0)) * signf(_side(b, pos - p.vel.normalized() * 0.5))
 	sp.fx.impact(pos, n, p.color, p.color2, p.style, maxf(0.3, p.size), false, p.look)
 	Game.I.audio.shield_hit(pos, 0.9)
+	# its blast (or pool) still goes off, on the outside of the shell: the barrier takes it, not those inside
+	var follow: Array = []
+	for x in p.e.get("onHit", []):
+		if x is Dictionary and x.get("type", "") in ["explosion", "zone"]:
+			follow.append(x)
+	var back: Vector3 = -(p.vel as Vector3).normalized() if (p.vel as Vector3).length() > 0.1 else n
 	sp._kill_projectile(p)
+	if not follow.is_empty() and int(p.ctx.get("depth", 1)) < 4:
+		sp.run_list(follow, sp.child(p.ctx, pos + back * 0.25, back))
+	else:
+		dmg += Spells.list_damage(p.e.get("onHit", [])) * 0.5
 	b.hit_t = 0.0
 	b.mat.set_shader_parameter("hit_dir", n)
 	b.hp -= dmg
@@ -382,6 +414,171 @@ func clip_beam(origin: Vector3, dir: Vector3, length: float, team: int) -> float
 				b.hp -= 0.6
 				break
 	return best
+
+
+# ---------------------------------------------------------------- barriers against blasts and placed spells
+## Where a spell of team placed from `from` toward `to` lands: on the shell of the first barrier between them
+## that stops the team (a little on the caster's side), else `to`. ground: snap to the floor just outside
+## the shell (zones). Allies' own spells pass (a barrier stops enemies unless it blocks "all").
+func shell_point(from: Vector3, to: Vector3, team: int, ground := false) -> Vector3:
+	var best := INF
+	var hit := to
+	var hb: Dictionary = {}
+	for b in barriers:
+		if b.dying >= 0.0 or not _stops(b, team):
+			continue
+		var s0 := _side(b, from)
+		var s1 := _side(b, to)
+		if signf(s0) == signf(s1):
+			continue
+		# bisection along the segment to the shell
+		var lo := 0.0
+		var hi := 1.0
+		for i in 18:
+			var m := (lo + hi) * 0.5
+			if signf(_side(b, from.lerp(to, m))) == signf(s0):
+				lo = m
+			else:
+				hi = m
+		var q := from.lerp(to, lo)
+		if not _inside_extent(b, q) and not (b.shape == "dome" and _side(b, to) < 0.0 and to.y >= b.center.y - 0.5):
+			continue
+		if lo < best:
+			best = lo
+			hit = q
+			hb = b
+	if hb.is_empty():
+		return to
+	var back := (from - to).normalized() if from.distance_to(to) > 0.01 else Vector3.UP
+	var p := hit + back * 0.2
+	if ground:
+		if hb.shape == "ward":
+			p = hit + Vector3(back.x, 0, back.z).normalized() * 0.4
+		else:
+			# a dome or a bubble: on the ground just outside its rim, on the caster's side
+			var fl: Vector3 = hit - hb.center
+			fl.y = 0.0
+			if fl.length() < 0.05:
+				fl = Vector3(back.x, 0, back.z)
+			p = hb.center + fl.normalized() * (float(hb.R) + 0.35)
+		p.y = sp.ground_at(p.x, p.z, p.y + 2.0)
+	_shell_hit(hb, hit, 0.0)
+	stats.placed_stopped = int(stats.get("placed_stopped", 0)) + 1
+	return p
+
+
+## The barriers a blast (or a zone) of team at pos with radius R touches; they take dmg (0: only look).
+## Pass the list to sheltered() for each actor the blast would hit.
+func blast_guard(pos: Vector3, R: float, team: int, dmg := 0.0) -> Array:
+	var out: Array = []
+	for b in barriers:
+		if b.dying >= 0.0 or not _stops(b, team):
+			continue
+		var s := _side(b, pos)
+		if absf(s) > R + 0.5:
+			continue
+		if b.shape == "ward":
+			var along := Vector3(cos(b.yaw - PI / 2.0), 0, -sin(b.yaw - PI / 2.0))
+			if absf((pos - b.center).dot(along)) > b.length * 0.5 + R:
+				continue
+		elif b.shape == "dome" and pos.y < b.center.y - R:
+			continue
+		out.append(b)
+		if dmg > 0.0:
+			var n := _normal_at(b, pos)
+			_shell_hit(b, pos - n * s, dmg)
+	return out
+
+
+## True when one of the barriers in guard stands between a blast at pos and actor a.
+func sheltered(guard: Array, pos: Vector3, a: Actor) -> bool:
+	if guard.is_empty() or not is_instance_valid(a):
+		return false
+	var q := a.center()
+	for b in guard:
+		var s0 := _side(b, pos)
+		var s1 := _side(b, q)
+		if signf(s0) == signf(s1):
+			continue
+		if b.shape == "ward":
+			var t := s0 / (s0 - s1)
+			if not _inside_extent(b, pos.lerp(q, t)):
+				continue
+		elif b.shape == "dome" and q.y < b.center.y - 0.5:
+			continue
+		stats.sheltered = int(stats.get("sheltered", 0)) + 1
+		return true
+	return false
+
+
+func _normal_at(b: Dictionary, p: Vector3) -> Vector3:
+	if b.shape == "ward":
+		var n := Vector3(sin(b.yaw - PI / 2.0), 0, cos(b.yaw - PI / 2.0))
+		return n * signf(_side(b, p)) if absf(_side(b, p)) > 0.01 else n
+	var d: Vector3 = p - b.center
+	return d.normalized() if d.length_squared() > 0.001 else Vector3.UP
+
+
+## A blow lands on the shell at p: it ripples there and loses hp (may break).
+func _shell_hit(b: Dictionary, p: Vector3, dmg: float) -> void:
+	var n := _normal_at(b, p)
+	b.hit_t = 0.0
+	b.mat.set_shader_parameter("hit_dir", n if b.shape != "ward" else (p - b.center).normalized())
+	Game.I.vfx.burst(p, 14, b.color, Color.WHITE, 4.0, 0.45, 0.35, n, 0.7)
+	Game.I.audio.shield_hit(p, 0.9)
+	if dmg <= 0.0:
+		return
+	b.hp -= dmg
+	b.stored += dmg
+	stats.blast_blocked = int(stats.get("blast_blocked", 0)) + 1
+	if b.hp <= 0.0:
+		_end_barrier(b, true)
+
+
+## Host: foes cannot walk into a dome or a bubble, nor through a ward (pushed back to the outside).
+func _repel(b: Dictionary, dt: float) -> void:
+	if Game.I.mp.puppet():
+		return
+	for a in Game.I.actors:
+		if not is_instance_valid(a) or not a.alive or a.team == b.team or a is Decoy or a.get("dummy") == true:
+			continue
+		var p: Vector3 = a.global_position
+		var key := "_rp%d" % a.get_instance_id()
+		var push := Vector3.ZERO
+		if b.shape == "ward":
+			var along := Vector3(cos(b.yaw - PI / 2.0), 0, -sin(b.yaw - PI / 2.0))
+			if absf((p - b.center).dot(along)) > b.length * 0.5 + a.radius or p.y > b.center.y + b.H:
+				b.erase(key)
+				continue
+			var s := _side(b, p + Vector3(0, 0.5, 0))
+			var m: float = a.radius + 0.25
+			if absf(s) > m:
+				b[key] = signf(s)
+				continue
+			var keep_side: float = b.get(key, signf(s) if s != 0.0 else 1.0)
+			var n := Vector3(sin(b.yaw - PI / 2.0), 0, cos(b.yaw - PI / 2.0))
+			push = n * keep_side * (m - s * keep_side)
+		else:
+			if b.shape == "dome" and p.y > b.center.y + b.R * 0.85:
+				continue
+			var fl: Vector3 = p - b.center
+			fl.y = 0.0
+			var m: float = b.R + a.radius * 0.6
+			var d := fl.length()
+			if d >= m:
+				continue
+			var dir := fl / d if d > 0.05 else Vector3(1, 0, 0)
+			push = dir * (m - d)
+		if a is Player or a is RemotePlayer:
+			if float(b.get(key + "t", 0.0)) <= b.t:
+				b[key + "t"] = b.t + 0.25
+				a.knockback(push.normalized() + Vector3(0, 0.1, 0), 7.0)
+		else:
+			a.global_position += push * minf(1.0, dt * 14.0)
+			if a.velocity.dot(push) < 0.0:
+				a.velocity -= push.normalized() * a.velocity.dot(push.normalized())
+		if randf() < dt * 4.0:
+			_shell_hit(b, a.center() + push.normalized() * 0.3, 0.0)
 
 
 func _end_barrier(b: Dictionary, broke: bool) -> void:
@@ -586,6 +783,8 @@ func summon_creatures(e: Dictionary, ctx: Dictionary) -> void:
 	var level := clampf(float(e.get("level", 1.0)), 0.5, 2.0)
 	var color := _col(e, Color("9a6bff"))
 	var c2 := _c2(ctx)
+	var glow := SpellFx.bright(color, c2)
+	var st := SpellFx.style_of(e, ctx.spell)
 	var center: Vector3
 	var fwd := c.forward()
 	fwd.y = 0.0
@@ -599,17 +798,19 @@ func summon_creatures(e: Dictionary, ctx: Dictionary) -> void:
 		if to.length() > 22.0:
 			center = c.global_position + to.normalized() * 22.0
 	var spots: Array = []
+	var big := float(Creatures.info(kind).get("scale", 1.0)) * ALLY_SCALE
 	for i in count:
 		var a := c.yaw + float(i) / count * TAU + 0.4
-		var r := 0.0 if count == 1 else 1.4 + count * 0.25
+		var r := 0.0 if count == 1 else 1.4 + count * 0.3 + big * 0.3
 		var p := center + Vector3(cos(a) * r, 0, sin(a) * r)
 		p = sp.clamp_bounds(p, 2.0)
 		p.y = sp.ground_at(p.x, p.z, center.y + 3.0)
 		spots.append(p)
-		sp.fx.runes(p + Vector3(0, 0.04, 0), 1.1 + level * 0.3, color, c2, 1.6, true, Vector3.UP, 5.0 + i % 3, 3.0)
+		# each creature's own gate: a rune circle that burns until it has climbed out
+		sp.fx.runes(p + Vector3(0, 0.04, 0), (1.0 + level * 0.25) * big, color, c2, SUMMON_DELAY + RISE_T + 0.9, true, Vector3.UP, 5.0 + i % 3, 3.0)
 	# the big circle and a column of light
-	sp.fx.runes(center + Vector3(0, 0.03, 0), 2.2 + count * 0.5, color, c2, 1.8, true, Vector3.UP, 7.0, 2.2)
-	sp.fx.pillar(center, color, 1.4, 9.0, 1.0)
+	sp.fx.runes(center + Vector3(0, 0.03, 0), 2.2 + count * 0.5, color, c2, SUMMON_DELAY + RISE_T + 0.6, true, Vector3.UP, 7.0, 2.2)
+	sp.fx.pillar(center, glow, 1.4, 9.0, 1.0)
 	Game.I.vfx.shockwave(center + Vector3(0, 0.5, 0), color, 4.0 + count, 0.5, 0.04)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.2)
 	if not sp._custom_sound(ctx.spell, "cast", center, 0.9):
@@ -617,23 +818,26 @@ func summon_creatures(e: Dictionary, ctx: Dictionary) -> void:
 	Game.I.audio.sfx("debris", center, 0.6, 0.7)
 	Game.I.audio.sfx("chant", center, 0.5, 0.8)
 	var vfx: Vfx = Game.I.vfx
+	var smoke: Color = SpellFx.STYLES.get(st, SpellFx.STYLES.arcane).smoke
 	for p in spots:
-		for k in 20:
+		# motes spiral in toward the gate, smoke of the element pools on it
+		for k in 24:
 			var q := randf() * TAU
-			vfx.glow(p + Vector3(cos(q) * 1.0, 0.05, sin(q) * 1.0), Vector3(-cos(q), 2.5, -sin(q)) * randf_range(0.5, 1.0), color.lerp(c2, randf() * 0.5), 0.1, 0.9, 0.6)
-		vfx.smoke(p, Vector3(0, 1.0, 0), color.darkened(0.6), 1.4, 1.4, 0.45)
+			vfx.glow(p + Vector3(cos(q) * 1.3, 0.05, sin(q) * 1.3), Vector3(-cos(q) * 1.6, randf_range(0.5, 2.5), -sin(q) * 1.6), glow.lerp(c2, randf() * 0.5), 0.1, 0.9, 0.6)
+		vfx.smoke(p, Vector3(0, 0.6, 0), smoke.lerp(color.darkened(0.5), 0.4), 1.6, 1.6, 0.45)
 	if Game.I.mp.puppet():
 		return
 	var owner_peer := 1
 	if c is RemotePlayer:
 		owner_peer = (c as RemotePlayer).peer_id
 	var key := _next_serial()
-	sp.timers.append({t = 0.55, fn = func() -> void:
+	sp.timers.append({t = SUMMON_DELAY, fn = func() -> void:
 		for i in spots.size():
-			_spawn_creature(c, ctx.team, owner_peer, kind, level, dur, spots[i], color, key)})
+			_spawn_creature(c, ctx.team, owner_peer, kind, level, dur, spots[i], color, key, c2, st)})
 
 
-func _spawn_creature(c: Actor, team: int, owner_peer: int, kind: String, level: float, dur: float, pos: Vector3, color: Color, _key: int) -> void:
+func _spawn_creature(c: Actor, team: int, owner_peer: int, kind: String, level: float, dur: float, pos: Vector3, color: Color, _key: int,
+		c2 := Color.WHITE, st := "arcane") -> void:
 	if Game.I.state == "menu" or Game.I.state == "lobby":
 		return
 	# at most MAX_CREATURES per caster: the oldest one leaves first
@@ -642,7 +846,7 @@ func _spawn_creature(c: Actor, team: int, owner_peer: int, kind: String, level: 
 		_despawn(mine[0])
 	var nm := "%s of %s" % [kind.replace("_", " ").capitalize(), str(c.get("display_name")) if c.get("display_name") != null else Game.I.mp.my_name]
 	var opts := {pos = pos, tier = clampi(roundi(level), 0, 2), creature = kind, team = team, owner_peer = owner_peer, level = level,
-		summoned = true, knight = true, name = nm, look = randi() % 5}
+		summoned = true, knight = true, name = nm, look = randi() % 5, rise_in = true, sc = color.to_html(false), sc2 = c2.to_html(false), st = st}
 	var bot: Actor = Game.I.spawn_bot(opts)
 	if bot == null:
 		return
@@ -654,24 +858,58 @@ func _spawn_creature(c: Actor, team: int, owner_peer: int, kind: String, level: 
 		# the creature framework scales by level itself; the old knights get more health
 		bot.max_hp *= level
 		bot.hp = bot.max_hp
-	var s := {bot = bot, owner = c, t = 0.0, dur = dur, rise = 0.0, color = color}
+	var ai = bot.get("ai")
+	if ai != null and "state_t" in ai:
+		ai.state_t = RISE_T + 0.1      # it waits while it climbs out (no get-up from lying)
+	var s := {bot = bot, owner = c, t = 0.0, dur = dur, rise = 0.0, color = color, far_t = 0.0}
 	summoned.append(s)
 	stats.summoned = int(stats.get("summoned", 0)) + 1
-	_rise_start(bot)
+	_arrive(bot, color, c2, st)
 
 
-## The creature climbs out of the ground (its body starts below and rises).
-func _rise_start(bot: Actor) -> void:
+## A summoned creature comes into the world (every computer): a bit larger than its wild kin, with a
+## faint rim of its team's color and a soft ring at its feet, climbing out of its gate in a flash of the
+## spell's light and the element's smoke.
+func _arrive(bot: Actor, color: Color, c2: Color, st: String) -> void:
+	if bot is Enemy:
+		var en: Enemy = bot
+		en.scale_base *= ALLY_SCALE
+		en.height *= ALLY_SCALE
+		en.rig.scale = Vector3.ONE * en.scale_base
+	_ally_look(bot)
 	var r = bot.get("rig")
+	var h: float = bot.height + 0.3
 	if r is Node3D:
-		(r as Node3D).position.y = -1.9
-	Game.I.vfx.debris("rock", bot.global_position + Vector3(0, 0.2, 0), 8, 4.0, 0.25, 1.2, Vector3.UP, 0.9)
-	Game.I.vfx.smoke(bot.global_position + Vector3(0, 0.3, 0), Vector3(0, 1.2, 0), Color(0.35, 0.3, 0.28), 1.6, 1.6, 0.5)
-	Game.I.audio.sfx("crunch", bot.global_position, 0.6, 0.8)
-	_risers.append({bot = bot, t = 0.0})
+		(r as Node3D).position.y = -h
+	var p: Vector3 = bot.global_position
+	var vfx: Vfx = Game.I.vfx
+	var glow := SpellFx.bright(color, c2)
+	vfx.flash(p + Vector3(0, 1.0, 0), glow, 5.0, 9.0, 0.7)
+	vfx.ring(p + Vector3(0, 0.08, 0), glow, 1.8 * ALLY_SCALE, 0.5)
+	vfx.burst(p + Vector3(0, 0.2, 0), 45, glow, c2.lerp(Color.WHITE, 0.4), 7.0, 0.35, 0.8, Vector3.UP, 0.35, {up = 2.0})
+	vfx.debris("rock", p + Vector3(0, 0.2, 0), 10, 4.5, 0.22, 1.2, Vector3.UP, 0.9)
+	var smoke: Color = SpellFx.STYLES.get(st, SpellFx.STYLES.arcane).smoke
+	for i in 8:
+		var a := randf() * TAU
+		vfx.smoke(p + Vector3(cos(a) * 0.6, 0.2, sin(a) * 0.6), Vector3(cos(a) * 0.8, randf_range(1.0, 2.2), sin(a) * 0.8),
+			smoke.lerp(color.darkened(0.4), 0.35), randf_range(1.0, 1.6), randf_range(1.2, 1.8), 0.45)
+	sp.fx.flare(p + Vector3(0, 0.3, 0), glow, c2, 2.2, 0.45, 2, Vector3.UP, 1.2)
+	var kind := String(bot.get("creature")) if bot.get("creature") != null else ""
+	var snd: String = {"skeleton": "bone_rise", "skeleton_archer": "bone_rise", "wolf": "wolf_howl", "golem": "golem_rumble",
+		"treant": "treant_creak", "wraith": "wraith_wail", "ghoul": "ghoul_snarl", "giant_spider": "spider_hiss"}.get(kind, "")
+	if snd != "":
+		Game.I.audio.sfx(snd, p, 0.7, randf_range(0.9, 1.1), randf() * 0.15)
+	Game.I.audio.sfx("crunch", p, 0.6, 0.8)
+	_risers.append({bot = bot, t = 0.0, h = h, color = glow, smoke = smoke})
+
+
+## Kept for callers: the plain climb out of the ground.
+func _rise_start(bot: Actor) -> void:
+	_arrive(bot, Color("9a6bff"), Color.WHITE, "shadow")
 
 
 var _risers: Array = []
+var _allies: Array = []          # {bot, mat, ring}: summoned creatures' rim light (every computer)
 
 
 func _tick_risers(dt: float) -> void:
@@ -682,13 +920,67 @@ func _tick_risers(dt: float) -> void:
 			_risers.erase(r)
 			continue
 		var rig = bot.get("rig")
-		var k := minf(1.0, r.t / 0.9)
+		var k := minf(1.0, r.t / RISE_T)
+		var ek := 1.0 - pow(1.0 - k, 3.0)
 		if rig is Node3D:
-			(rig as Node3D).position.y = -1.9 * pow(1.0 - k, 2.0)
-		if randf() < 0.5:
-			Game.I.vfx.smoke(bot.global_position + Vector3(randf() - 0.5, 0.1, randf() - 0.5), Vector3(0, 0.8, 0), Color(0.3, 0.27, 0.25), 0.8, 0.8, 0.4)
+			(rig as Node3D).position.y = -float(r.h) * (1.0 - ek)
+		var p: Vector3 = bot.global_position
+		if randf() < 0.7:
+			Game.I.vfx.smoke(p + Vector3(randf() - 0.5, 0.1, randf() - 0.5), Vector3(0, 0.9, 0), (r.smoke as Color).lerp(Color(0.3, 0.27, 0.25), 0.5), 0.8, 0.9, 0.4)
+		if randf() < 0.8:
+			# light runs up the body as it climbs out
+			var y := float(r.h) * ek * randf()
+			Game.I.vfx.glow(p + Vector3(randf_range(-0.4, 0.4), y, randf_range(-0.4, 0.4)), Vector3(0, 1.5, 0), r.color, 0.07, 0.5, 1.0)
 		if k >= 1.0:
 			_risers.erase(r)
+			Game.I.vfx.burst(p + Vector3(0, 0.1, 0), 14, Color(0.5, 0.45, 0.4), Color(0.35, 0.3, 0.28), 2.5, 0.5, 0.6, Vector3.UP, 0.8, {additive = false})
+
+
+## The ally tell: a faint rim light in the team's color and a soft ring at the feet.
+func _ally_look(bot: Actor) -> void:
+	var col := _team_col(bot.team)
+	var mat := Look.rim_mat(col, 0.9)
+	var r = bot.get("rig")
+	if r is Rig:
+		for mi in (r as Rig).find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = mat
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.9
+	tm.outer_radius = 1.0
+	tm.rings = 40
+	tm.ring_segments = 3
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_color = Color(col.r, col.g, col.b, 0.2)
+	rm.no_depth_test = false
+	ring.material_override = rm
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rad: float = bot.radius * 1.3 + 0.25
+	ring.scale = Vector3(rad, 0.4, rad)
+	ring.position.y = 0.06
+	bot.add_child(ring)
+	_allies.append({bot = bot, mat = mat, ring = ring})
+
+
+func _team_col(team: int) -> Color:
+	return Color(0.45, 1.0, 0.72) if team == Game.I.player.team else Color(1.0, 0.42, 0.3)
+
+
+func _tick_allies(_dt: float) -> void:
+	for a in _allies.duplicate():
+		var bot = a.bot
+		if not is_instance_valid(bot) or not bot.alive:
+			if is_instance_valid(a.ring):
+				a.ring.queue_free()
+			_allies.erase(a)
+			continue
+		var r = bot.get("rig")
+		if r is Rig:
+			Look.keep(r, a.mat)
 
 
 ## Network: a creature made by the host arrived here.
@@ -696,7 +988,11 @@ func on_net_spawn(e: Actor, opts: Dictionary) -> void:
 	if opts.has("team"):
 		e.team = int(opts.team)
 	if opts.get("summoned", false):
-		_rise_start(e)
+		_arrive(e, _hex(opts.get("sc"), Color("9a6bff")), _hex(opts.get("sc2"), Color.WHITE), String(opts.get("st", "arcane")))
+
+
+static func _hex(v, def: Color) -> Color:
+	return Color.from_string(v, def) if v is String and (v as String).length() <= 9 else def
 
 
 func _despawn(s: Dictionary) -> void:
@@ -719,6 +1015,9 @@ func poof(p: Vector3, color: Color) -> void:
 	Game.I.audio.sfx("blink", p, 0.6, 0.8)
 
 
+## Host: summoned creatures stay with their caster. Their brain follows the owner when it has no foe;
+## here their home moves with the owner (a leash), so a chase gives up when it drags them too far, and
+## one left far behind (the caster blinked away) steps out of the air next to its caster.
 func _update_summoned(dt: float) -> void:
 	for s in summoned.duplicate():
 		s.t += dt
@@ -728,6 +1027,25 @@ func _update_summoned(dt: float) -> void:
 			continue
 		if s.t >= s.dur or (s.owner != null and not is_instance_valid(s.owner)):
 			_despawn(s)
+			continue
+		var own = s.owner
+		if own == null or not is_instance_valid(own) or not own.alive:
+			continue
+		var ai = bot.get("ai")
+		if ai != null and "home" in ai and "leash" in ai:
+			ai.home = own.global_position
+			ai.leash = ALLY_LEASH
+		var d: float = (bot.global_position - own.global_position).length()
+		s.far_t = s.far_t + dt if d > ALLY_LEASH * 2.2 else 0.0
+		if s.far_t > 1.5:
+			s.far_t = 0.0
+			var a := randf() * TAU
+			var to: Vector3 = own.global_position + Vector3(cos(a), 0, sin(a)) * 2.5
+			to.y = sp.ground_at(to.x, to.z, own.global_position.y + 2.0)
+			poof(bot.center(), s.color)
+			bot.global_position = to
+			bot.velocity = Vector3.ZERO
+			poof(to + Vector3(0, 1.0, 0), s.color)
 
 
 # ================================================================ illusions
@@ -740,15 +1058,10 @@ func illusion(e: Dictionary, ctx: Dictionary) -> void:
 		"fakewall": _fakewall(e, ctx)
 
 
-## What a wizard looks like (for copies): [kind, robe, trim, weapon].
+## What a wizard looks like (for copies), kept for callers: [kind, robe, trim, weapon]. See IllusionLook.appearance.
 func _look_of(a: Actor) -> Array:
-	var r = a.get("rig")
-	if r is Rig:
-		var rg: Rig = r
-		return [rg.kind, rg.tint, rg.trim, rg.weapon_name]
-	var robes: Array = RemotePlayer.ROBES
-	var row: Array = robes[absi(Game.I.mp.my_id()) % robes.size()]
-	return ["wizard", Color(row[0]), Color(row[1]), "staff"]
+	var l := Look.appearance(a)
+	return [l.kind, l.tint, l.trim, l.weapon]
 
 
 func ghost_mat(color: Color, energy := 1.2) -> ShaderMaterial:
@@ -777,57 +1090,132 @@ void fragment() {
 	return m
 
 
-## Every mesh of a rig drawn with one material (phantoms, mirror images).
+## Every mesh of a rig drawn with one material (kept for callers; the copies now keep their own look).
 static func paint_rig(rig: Node3D, mat: Material, shadow := false) -> void:
 	for mi in rig.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).material_override = mat
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+## The shimmer color of an illusion: the spell's color, lifted when it is too dark to glow.
+func _illusion_col(e: Dictionary, ctx: Dictionary) -> Color:
+	var color := _col(e)
+	if color.get_luminance() < 0.2:
+		color = color.lerp(_c2(ctx), 0.7)
+	if color.get_luminance() < 0.2:
+		color = color.lerp(Color(0.75, 0.7, 1.0), 0.6)
+	return color
+
+
+## Copies of the caster run out of it to both sides (which one is real?). The host (or a single player
+## game) makes them; joined computers get them from the host (MP.decoy_spawned).
 func _decoy(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	var n := clampi(int(e.get("count", 1)), 1, 3)
 	var dur := clampf(float(e.get("duration", 8.0)), 2.0, 20.0)
-	var color := _col(e)
-	var look := _look_of(c)
+	var color := _illusion_col(e, ctx)
 	var fwd := c.forward()
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
 	var right := fwd.cross(Vector3.UP)
-	for i in n:
-		while decoys.size() >= MAX_DECOYS:
-			var old: Decoy = decoys[0]
-			decoys.remove_at(0)
-			if is_instance_valid(old):
-				old.vanish(false)
-		var side := (float(i) - (n - 1) * 0.5) * 2.2 + (1.2 if n == 1 else 0.0)
-		var p := c.global_position + right * side
-		p.y = sp.ground_at(p.x, p.z, p.y + 1.5)
-		var d := Decoy.new()
-		d.name = "Decoy%d" % _next_serial()
-		Game.I.main.add_child(d)
-		d.global_position = p
-		var dir := (fwd + right * (side * 0.12)).normalized()
-		d.setup(c, look, dur, dir, color, _serial)
-		Game.I.actors.append(d)
-		decoys.append(d)
-		Game.I.vfx.burst(d.center(), 24, color, Color.WHITE, 3.0, 0.3, 0.5)
 	stats.decoys = int(stats.get("decoys", 0)) + n
-	# the caster slips aside in a puff
+	# the caster blurs for a moment: a puff, a shimmer and a whisper
 	Game.I.vfx.smoke(c.global_position + Vector3(0, 0.8, 0), Vector3(0, 0.5, 0), Color(0.6, 0.6, 0.65), 1.2, 0.9, 0.35)
+	for i in 16:
+		Game.I.vfx.glow(c.global_position + Vector3(randf_range(-0.4, 0.4), randf() * 1.8, randf_range(-0.4, 0.4)),
+			Vector3(randf_range(-1, 1), 0.3, randf_range(-1, 1)), color.lerp(Color.WHITE, 0.4), 0.05, randf_range(0.4, 0.8), 1.5)
 	Game.I.audio.sfx("whisper", c.center(), 0.6)
 	Game.I.audio.sfx("blink", c.center(), 0.4, 1.3)
+	if Game.I.mp.puppet():
+		return
+	var look := Look.appearance(c)
+	var first := -1.0 if randf() < 0.5 else 1.0
+	for i in n:
+		while decoys.size() >= MAX_DECOYS:
+			_drop_decoy(decoys[0])
+		var side := (float(i) - (n - 1) * 0.5) * 2.0 if n > 1 else first
+		if n == 2:
+			side = -1.0 if i == 0 else 1.0
+		var p := c.global_position + right * side * 0.45
+		p.y = sp.ground_at(p.x, p.z, p.y + 1.5)
+		var dir := (fwd + right * side * (0.5 if n > 1 or side != 0.0 else 0.0)).normalized()
+		var d := make_decoy(c, look, p, dir, dur, color, _next_serial(), false)
+		Game.I.mp.decoy_spawned(d, c)
 
 
-## Host: a decoy fell; everybody else sees it burst too.
-func decoy_died(d: Decoy) -> void:
+## A copy in the world (IllusionLook look). puppet: the host runs it, this one follows (MP).
+func make_decoy(c: Actor, look: Dictionary, p: Vector3, dir: Vector3, dur: float, color: Color, id: int, puppet: bool) -> Decoy:
+	var d := Decoy.new()
+	d.name = "Decoy%d" % id
+	d.net_id = id
+	d.puppet = puppet
+	Game.I.main.add_child(d)
+	d.global_position = p
+	d.setup(c, look, dur, dir, color, id)
+	Game.I.actors.append(d)
+	decoys.append(d)
+	return d
+
+
+## Host: a decoy fell; everybody else sees it shatter too.
+func decoy_died(d: Decoy, dir := Vector3.ZERO) -> void:
 	decoys.erase(d)
 	stats.decoy_deaths = int(stats.get("decoy_deaths", 0)) + 1
-	if Game.I.mp.active and Game.I.mp.is_host:
-		Game.I.mp.kinds_event("decoy", d.global_position)
+	Game.I.mp.decoy_end(d.net_id, true, dir)
 
 
-## Network: the host says a decoy near pos burst.
+## Host: a decoy's time is up (or a newer one replaced it).
+func decoy_ended(d: Decoy) -> void:
+	decoys.erase(d)
+	Game.I.mp.decoy_end(d.net_id, false, Vector3.ZERO)
+
+
+func _drop_decoy(d) -> void:
+	decoys.erase(d)
+	if is_instance_valid(d):
+		decoy_ended(d)
+		d.vanish(true)
+
+
+## Network (joined computers): the host made a decoy of caster c (null when it is not known here).
+func net_decoy(id: int, c: Actor, pos: Vector3, y: float, dir: Vector3, dur: float, color: Color, look_net: Dictionary) -> void:
+	for d in decoys:
+		if is_instance_valid(d) and d.net_id == id:
+			return
+	var look := Look.from_net(look_net)
+	if c != null and c == Game.I.player:
+		look = Look.appearance(c)      # my own copy: as my body looks here
+	var d := make_decoy(c, look, pos, dir, dur, color, id, true)
+	d.yaw = y
+	d.rig.rotation.y = y
+
+
+## Network: the host's decoys now: [[id, pos, yaw, velocity, casts, swings], ...].
+func net_decoy_states(list: Array) -> void:
+	for s in list:
+		if not (s is Array) or (s as Array).size() < 6:
+			continue
+		for d in decoys:
+			if is_instance_valid(d) and d.net_id == int(s[0]):
+				d.net_state(s[1], float(s[2]), s[3], int(s[4]), int(s[5]))
+				d.net_updates += 1
+				break
+
+
+## Network: the host says a decoy broke (killed) or ended.
+func net_decoy_end(id: int, killed: bool, dir: Vector3) -> void:
+	for d in decoys.duplicate():
+		if is_instance_valid(d) and d.net_id == id:
+			decoys.erase(d)
+			if killed:
+				stats.decoy_deaths = int(stats.get("decoy_deaths", 0)) + 1
+				d.burst(dir)
+			else:
+				d.vanish(true)
+			return
+
+
+## Network (old message): the host says a decoy near pos burst.
 func net_event(kind: String, pos: Vector3) -> void:
 	if kind == "decoy":
 		var best: Decoy = null
@@ -841,6 +1229,8 @@ func net_event(kind: String, pos: Vector3) -> void:
 			best.burst()
 
 
+## Mirror images: copies that stand at the caster's sides, move with it and repeat its spells weakly.
+## Every computer makes its own (they follow the caster, so they stand alike everywhere).
 func _mirror(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	for m in mirrors.duplicate():
@@ -848,23 +1238,33 @@ func _mirror(e: Dictionary, ctx: Dictionary) -> void:
 			_end_mirror(m)
 	var n := clampi(int(e.get("count", 3)), 2, 4)
 	var dur := clampf(float(e.get("duration", 8.0)), 2.0, 20.0)
-	var color := _col(e)
-	var look := _look_of(c)
+	var color := _illusion_col(e, ctx)
+	var look := Look.appearance(c)
+	var mat := Look.shimmer_mat(color.lerp(Color(0.85, 0.92, 1.0), 0.4), 1.25)
 	var rigs: Array = []
 	var offs: Array = []
+	var flick: Array = []
 	for i in n:
-		var rg := Rig.make(look[0], look[1], look[2], look[3])
+		var rg := Look.make_rig(look)
 		add_child(rg)
+		Look.finish_rig(rg, look)
+		Look.dress(rg, mat)
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var row := i / 2
 		offs.append(Vector3(side * (1.6 + row * 1.3), 0, 0.8 + row * 1.2))
 		rigs.append(rg)
-	var m := {caster = c, rigs = rigs, offs = offs, t = 0.0, dur = dur, color = color, c2 = _c2(ctx), painted = false}
+		flick.append(randf_range(0.5, 3.0))
+	var m := {caster = c, rigs = rigs, offs = offs, t = 0.0, dur = dur, color = color, c2 = _c2(ctx), mat = mat, flick = flick, look = look}
 	mirrors.append(m)
 	_place_mirror(m, 0.0)
 	for rg in rigs:
-		Game.I.vfx.burst(rg.global_position + Vector3(0, 1, 0), 20, color, Color.WHITE, 3.0, 0.3, 0.5)
-	Game.I.audio.sfx("shatter", c.center(), 0.4, 1.5)
+		# each image peels off the caster: a streak of shards and motes from the caster to its place
+		var from: Vector3 = c.center()
+		var to: Vector3 = (rg as Rig).global_position + Vector3(0, 1.0, 0)
+		for k in 10:
+			Game.I.vfx.glow(from.lerp(to, k / 9.0) + Vfx.rand_dir() * 0.15, Vector3(0, 0.3, 0), color.lerp(Color.WHITE, 0.5), 0.07, 0.4 + k * 0.03, 2.0)
+		Game.I.vfx.burst(to, 14, color, Color.WHITE, 2.0, 0.25, 0.4)
+	Game.I.audio.sfx("shatter", c.center(), 0.3, 1.6)
 	Game.I.audio.sfx("whisper", c.center(), 0.5)
 	stats.mirrors = n
 
@@ -893,16 +1293,31 @@ func _update_mirror(m: Dictionary, dt: float) -> bool:
 	if c == null or not c.alive or m.t >= m.dur:
 		_end_mirror(m)
 		return false
-	if not m.painted and m.t > 0.05:
-		# the rig builds its meshes on the first frame: paint them as shimmering copies then
-		m.painted = true
-		for rg in m.rigs:
-			if is_instance_valid(rg):
-				paint_rig(rg, ghost_mat(m.color.lerp(Color.WHITE, 0.35), 1.0))
 	_place_mirror(m, dt)
-	if randf() < 0.3:
+	var fade_in := minf(1.0, m.t / 0.3)
+	var fl := 0.0
+	for i in m.rigs.size():
+		var rg: Rig = m.rigs[i]
+		if not is_instance_valid(rg):
+			continue
+		# each image flickers on its own now and then (the tell)
+		m.flick[i] -= dt
+		var f := 0.0
+		if m.flick[i] < 0.0:
+			f = clampf(1.0 + m.flick[i] / 0.2, 0.0, 1.0)
+			if m.flick[i] < -0.2:
+				m.flick[i] = randf_range(2.0, 4.5)
+		fl = maxf(fl, f)
+		var tr := maxf(1.0 - fade_in, f * 0.4)
+		for mi in rg._meshes:
+			if is_instance_valid(mi):
+				(mi as GeometryInstance3D).transparency = tr
+		Look.keep(rg, m.mat)
+	(m.mat as ShaderMaterial).set_shader_parameter("flicker", fl)
+	if randf() < 0.15:
 		var rg: Rig = m.rigs[randi() % m.rigs.size()]
-		Game.I.vfx.glow(rg.global_position + Vector3(randf() - 0.5, randf() * 1.8, randf() - 0.5) * 0.8, Vector3(0, 0.4, 0), m.color, 0.05, 0.6, 0.5)
+		if is_instance_valid(rg):
+			Game.I.vfx.glow(rg.global_position + Vector3(randf() - 0.5, randf() * 1.8, randf() - 0.5) * 0.8, Vector3(0, 0.4, 0), m.color, 0.04, 0.6, 0.5)
 	return true
 
 
@@ -910,7 +1325,7 @@ func _end_mirror(m: Dictionary) -> void:
 	mirrors.erase(m)
 	for rg in m.rigs:
 		if is_instance_valid(rg):
-			Game.I.vfx.burst(rg.global_position + Vector3(0, 1, 0), 16, m.color, Color.WHITE, 3.0, 0.25, 0.4)
+			Look.shatter((rg as Rig).global_position, float(m.look.get("height", 1.8)), m.look, m.color, Vector3.ZERO, 0.5)
 			rg.queue_free()
 
 
@@ -967,8 +1382,19 @@ func _echo_spell(spell: Dictionary, f: float) -> Dictionary:
 func _invisible(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	var dur := clampf(float(e.get("duration", 8.0)), 2.0, 20.0)
-	var color := _col(e)
-	invis[c.get_instance_id()] = {actor = c, t = 0.0, dur = dur, color = color}
+	var color := _illusion_col(e, ctx)
+	var key := c.get_instance_id()
+	if invis.has(key):
+		_free_haze(invis[key])
+	var v := {actor = c, t = 0.0, dur = dur, color = color, haze = []}
+	# a faint bend in the air where the wizard stands (the careful eye's tell); not in my own view
+	if not (c == Game.I.player and Game.I.player.camera and Game.I.player.camera.current):
+		for i in 3:
+			var hz := sp.fx.haze_node(0.62 - i * 0.06, 0.0)
+			c.add_child(hz)
+			hz.position = Vector3(0, c.height * (0.25 + i * 0.32), 0)
+			v.haze.append(hz)
+	invis[key] = v
 	Game.I.vfx.burst(c.center(), 40, color, Color.WHITE, 2.5, 0.25, 0.7, Vector3.ZERO, 1.0, {spread = 1.0})
 	Game.I.vfx.shockwave(c.center(), color, 2.0, 0.4, 0.06)
 	Game.I.audio.sfx("whisper", c.center(), 0.7)
@@ -980,9 +1406,17 @@ func is_invisible(a: Actor) -> bool:
 	return a != null and invis.has(a.get_instance_id())
 
 
+func _free_haze(v: Dictionary) -> void:
+	for hz in v.get("haze", []):
+		if is_instance_valid(hz):
+			hz.queue_free()
+	v.haze = []
+
+
 func _reveal(key: int) -> void:
 	var v: Dictionary = invis[key]
 	invis.erase(key)
+	_free_haze(v)
 	var a = v.actor
 	if is_instance_valid(a):
 		_set_cloak(a, 0.0)
@@ -1013,15 +1447,24 @@ func _update_invis(dt: float) -> void:
 			continue
 		var k := minf(1.0, v.t / 0.5) * minf(1.0, (v.dur - v.t) / 0.4 + 0.05)
 		_set_cloak(a, k)
-		if randf() < 0.12:
-			Game.I.vfx.glow(a.center() + Vfx.rand_dir() * 0.5, Vector3(0, 0.3, 0), v.color * 0.5, 0.04, 0.5, 0.5)
+		# the bend in the air is stronger while it moves
+		var hs := Vector2(a.velocity.x, a.velocity.z).length()
+		for hz in v.haze:
+			if is_instance_valid(hz):
+				(hz as GeometryInstance3D).set_instance_shader_parameter("strength", k * (0.018 + minf(hs, 6.0) * 0.006))
+		if randf() < 0.06 + minf(hs, 6.0) * 0.02:
+			Game.I.vfx.glow(a.center() + Vfx.rand_dir() * 0.5, Vector3(0, 0.3, 0), v.color * 0.6, 0.035, 0.5, 0.5)
 
 
+## A phantom army: spectral knights (their own armor and tabards, see-through, with a cold rim of light)
+## march out in rows and foes in front of them flee.
 func _army(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	var n := clampi(int(e.get("count", 8)), 3, 12)
 	var dur := clampf(float(e.get("duration", 8.0)), 2.0, 20.0)
-	var color := _col(e, Color("9fc8ff"))
+	var color := _illusion_col(e, ctx)
+	if e.get("color") == null:
+		color = Color("9fc8ff")
 	var fwd := c.forward()
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
@@ -1029,22 +1472,27 @@ func _army(e: Dictionary, ctx: Dictionary) -> void:
 	var rigs: Array = []
 	var offs: Array = []
 	var per_row := mini(n, 6)
+	var mat := Look.shimmer_mat(color.lerp(Color.WHITE, 0.15), 2.6)
 	for i in n:
 		var row := i / per_row
 		var col := i % per_row
 		var x := (float(col) - (per_row - 1) * 0.5) * 1.7 + (0.85 if row % 2 == 1 else 0.0)
 		var off := right * x - fwd * row * 1.9 + fwd * 2.5
-		var rg := Rig.make("knight", color.darkened(0.3), color, "sword")
+		var rg := Rig.make("knight", color.darkened(0.55).lerp(Color(0.3, 0.32, 0.36), 0.4), color, "sword" if i % 3 != 2 else "spear")
 		add_child(rg)
+		Look.dress(rg, mat)
+		Look.spectral(rg, 1.0, false)
 		var p := c.global_position + off
 		p.y = sp.ground_at(p.x, p.z, p.y + 2.0)
-		rg.global_position = p
+		rg.global_position = p - Vector3(0, 1.6, 0)
 		rg.rotation.y = atan2(-fwd.x, -fwd.z)
 		rigs.append(rg)
 		offs.append(off)
 		Game.I.vfx.smoke(p + Vector3(0, 0.4, 0), Vector3(0, 1.0, 0), color.darkened(0.5), 1.3, 1.2, 0.35)
-	armies.append({rigs = rigs, t = 0.0, dur = dur, dir = fwd, team = ctx.team, caster = c, color = color, tick = 0.0, painted = false,
-		speed = 3.2})
+		for k in 6:
+			Game.I.vfx.glow(p + Vector3(randf_range(-0.5, 0.5), 0.05, randf_range(-0.5, 0.5)), Vector3(0, randf_range(1.5, 3.0), 0), color, 0.07, 0.8, 0.6)
+	armies.append({rigs = rigs, t = 0.0, dur = dur, dir = fwd, team = ctx.team, caster = c, color = color, tick = 0.0, mat = mat,
+		speed = 3.2, rise = 0.6})
 	sp.fx.runes(c.global_position + fwd * 2.5, 4.0, color, _c2(ctx), 1.2, true, Vector3.UP, 6.0, 2.0)
 	Game.I.audio.play("horn", c.center(), 0.6)
 	Game.I.audio.sfx("step_armor", c.global_position + fwd * 3.0, 0.8, 0.8)
@@ -1060,31 +1508,33 @@ func _update_army(a: Dictionary, dt: float) -> bool:
 				Game.I.vfx.smoke(rg.global_position + Vector3(0, 1, 0), Vector3(0, 0.8, 0), a.color.darkened(0.4), 1.2, 1.0, 0.3)
 				rg.queue_free()
 		return false
-	if not a.painted and a.t > 0.05:
-		a.painted = true
-		for rg in a.rigs:
-			if is_instance_valid(rg):
-				paint_rig(rg, ghost_mat(a.color, 1.3))
+	(a.mat as ShaderMaterial).set_shader_parameter("strength", 2.6 * fade)
 	var mid := Vector3.ZERO
 	var n := 0
+	var rise := clampf(a.t / a.rise, 0.0, 1.0)
 	for rg in a.rigs:
 		if not is_instance_valid(rg):
 			continue
 		var r: Rig = rg
-		var p: Vector3 = r.global_position + a.dir * a.speed * dt
+		var p: Vector3 = r.global_position + a.dir * a.speed * dt * rise
 		p = sp.clamp_bounds(p, 2.0)
-		var gy := sp.ground_at(p.x, p.z, p.y + 1.5)
-		p.y = lerpf(p.y, gy, minf(1.0, dt * 10.0))
+		var gy := sp.ground_at(p.x, p.z, p.y + 3.5)
+		# they climb out of the ground first, then march
+		var want := gy - 1.6 * pow(1.0 - rise, 2.0)
+		p.y = lerpf(p.y, want, minf(1.0, dt * 12.0)) if rise >= 1.0 else want
 		r.global_position = p
-		r.animate(dt, a.speed, true, true)
-		for mi in r.find_children("*", "MeshInstance3D", true, false):
-			var m = (mi as MeshInstance3D).material_override
-			if m is ShaderMaterial:
-				(m as ShaderMaterial).set_shader_parameter("alpha", fade)
+		r.animate(dt, a.speed * rise, true, true)
+		var tr := 1.0 - fade * 0.62
+		for mi in r._meshes:
+			if is_instance_valid(mi):
+				(mi as GeometryInstance3D).transparency = tr
+		Look.keep(r, a.mat)
 		mid += p
 		n += 1
 		if randf() < 0.15:
 			Game.I.vfx.smoke(p + Vector3(randf() - 0.5, 0.1, randf() - 0.5), -a.dir * 0.5 + Vector3(0, 0.3, 0), a.color.darkened(0.5), 0.7, 0.9, 0.25)
+		if randf() < 0.06:
+			Game.I.vfx.glow(p + Vector3(randf() - 0.5, randf() * 1.8, randf() - 0.5) * 0.7, Vector3(0, 0.5, 0), a.color, 0.05, 0.7, 0.5)
 	if n == 0:
 		return false
 	mid /= n
@@ -1093,7 +1543,7 @@ func _update_army(a: Dictionary, dt: float) -> bool:
 	if a.tick <= 0.0:
 		a.tick = 0.3
 		for x in Game.I.actors:
-			if not is_instance_valid(x) or not x.alive or x.team == a.team:
+			if not is_instance_valid(x) or not x.alive or x.team == a.team or x is Decoy:
 				continue
 			var to: Vector3 = x.global_position - mid
 			to.y = 0.0
@@ -1317,6 +1767,11 @@ func on_strike(a: Actor) -> void:
 	var key := a.get_instance_id()
 	if invis.has(key):
 		_reveal(key)
+	for mr in mirrors:
+		if mr.caster == a:
+			for rg in mr.rigs:
+				if is_instance_valid(rg):
+					(rg as Rig).play_swing()
 	var m := morph_of(a)
 	if m:
 		m.on_strike()
@@ -1334,6 +1789,7 @@ func tick(dt: float) -> void:
 	_update_fear(dt)
 	_update_summoned(dt)
 	_tick_risers(dt)
+	_tick_allies(dt)
 	_update_bleeds(dt)
 	for key in morphs.keys():
 		var m: Morph = morphs[key]

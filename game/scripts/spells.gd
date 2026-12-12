@@ -809,6 +809,8 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 		pos = c.center()
 	else:
 		pos = _clamp_along_ray(ctx, 40.0) if ctx.root else ctx.point
+		if ctx.root:
+			pos = kinds.shell_point(ctx.pos, pos, ctx.team)   # aimed into a foe's barrier: it goes off on the shell
 	var R := float(e.get("radius", 4.0))
 	var color := col(e)
 	var c2 := spell_col2(ctx)
@@ -826,6 +828,7 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 	vfx.shake = minf(2.0, vfx.shake + maxf(0.0, 1.0 - pd / (R * 4.0 + 4.0)) * (0.3 + R / 8.0) * intensity(ctx))
 	var dmg := float(e.get("damage", 20.0))
 	var kb := float(e.get("knockback", 10.0))
+	var guard: Array = kinds.blast_guard(pos, R, ctx.team, maxf(dmg, absf(kb) * 0.5))   # barriers in reach take the blast
 	for a in actors():
 		if not a.alive:
 			continue
@@ -835,6 +838,8 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 		var fall := 1.0 - 0.5 * minf(1.0, d / R)
 		var away: Vector3 = a.center() - pos
 		away = Vector3.UP if away.length_squared() < 0.01 else away.normalized()
+		if a.team != ctx.team and kinds.sheltered(guard, pos, a):
+			continue
 		if a.team != ctx.team:
 			if dmg > 0.0:
 				a.take_damage(dmg * fall, c, color)
@@ -859,6 +864,8 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 	if zones.size() >= LIMITS.zones:
 		_remove_zone(zones[0])
 	var pos := place(e, ctx, true)
+	if ctx.root and e.get("at", "aim") != "self":
+		pos = kinds.shell_point(ctx.pos, pos, ctx.team, true)   # aimed into a foe's barrier: it pools outside
 	var R := float(e.get("radius", 4.0))
 	var color := col(e)
 	var node := Node3D.new()
@@ -1004,6 +1011,7 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 	if tick:
 		z.tick = 0.25
 	var c: Actor = z.ctx.caster if is_instance_valid(z.ctx.caster) else null
+	var guard: Array = kinds.blast_guard(pos, R, z.ctx.team, float(e.get("dps", 8.0)) * 0.25 if tick else 0.0)
 	for a in actors():
 		if not a.alive:
 			continue
@@ -1012,6 +1020,8 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 		var dz: float = pos.z - ap.z
 		var d := sqrt(dx * dx + dz * dz)
 		if d > R + a.radius or ap.y - pos.y > 3.0 + lift * 0.4 or ap.y < pos.y - 1.5:
+			continue
+		if a.team != z.ctx.team and kinds.sheltered(guard, pos + Vector3(0, 0.6, 0), a):
 			continue
 		if a.team != z.ctx.team:
 			if pull != 0.0 and d > 0.3:
