@@ -31,12 +31,15 @@ const K_SUMMON := {"name": "Ossa Probatio", "element": "death", "colors": ["#c0f
 	{"type": "summon", "kind": "creature", "creature": "skeleton", "count": 2, "duration": 10, "level": 1, "at": "self"}]}
 const K_DECOY := {"name": "Imago Probatio", "element": "arcane", "colors": ["#a070ff", "#ffffff"], "effects": [
 	{"type": "illusion", "kind": "decoy", "count": 1, "duration": 6}]}
+const K_REVIVE := {"name": "Surge Probatio", "element": "holy", "colors": ["#fff0a0", "#ffffff"], "effects": [
+	{"type": "support", "kind": "revive", "target": "allies", "amount": 40}]}
 const K_HOST := {"name": "Alae Hospitis", "element": "fire", "colors": ["#ff6020", "#ffd060"], "effects": [
 	{"type": "morph", "parts": ["wings", "claws"], "duration": 12},
 	{"type": "barrier", "shape": "bubble", "at": "self", "duration": 6, "hp": 100}]}
 
 var role := ""
 var kseen := {}         # what this side saw of the spell kinds (remote = the other computer's)
+var killing := false
 var t := 0.0
 var gt := -1.0          # time since the match started
 var step := 0
@@ -135,7 +138,7 @@ func _host(_dt: float, g: Game, mp: MP) -> void:
 	if g.player.alive:
 		g.player.hp = maxf(g.player.hp, g.player.max_hp * 0.6)
 	for rp in mp.peers.values():
-		rp.invuln = 1.0
+		rp.invuln = 0.0 if killing else 1.0
 	if mp.peers.size() > 0:
 		had_peer = true
 		for id in mp.info:
@@ -158,6 +161,20 @@ func _host(_dt: float, g: Game, mp: MP) -> void:
 		g.player.mana = g.player.max_mana
 		var ok := g.cast_spell(Rules.normalize_spell(K_HOST))
 		print("MPTEST host casts its morph and bubble: ", ok)
+	# co-op: the client falls, the host raises it with a revive spell (well before the normal respawn)
+	if mp.mode == "coop" and step == 2 and gt > 20.0:
+		step = 3
+		killing = true
+		for rp in mp.peers.values():
+			rp.invuln = 0.0
+			rp.take_damage(9999.0, null)
+			print("MPTEST host strikes the client down: alive ", rp.alive)
+		killing = false
+	if step == 3 and gt > 21.0:
+		step = 4
+		g.player.mana = g.player.max_mana
+		g.player.cooldowns.clear()
+		print("MPTEST host casts a revive: ", g.cast_spell(Rules.normalize_spell(K_REVIVE)))
 	if had_peer and mp.peers.is_empty() and gone_t < 0.0:
 		gone_t = t
 	if (gone_t > 0.0 and t > gone_t + 2.0) or t > 170.0:
@@ -285,7 +302,7 @@ func _client(_dt: float, g: Game, mp: MP) -> void:
 		step = 9
 		g.player.mana = g.player.max_mana
 		print("MPTEST client casts a decoy: ", g.cast_spell(Rules.normalize_spell(K_DECOY)))
-	if step == 9 and gt > wait + 12.0:
+	if step == 9 and gt > wait + 15.0:
 		step = 10
 		_client_report(mp)
 		get_tree().quit()
@@ -355,6 +372,13 @@ func _watch_kinds(g: Game) -> void:
 		if is_instance_valid(d) and is_instance_valid(d.source):
 			kseen["decoy_" + ("remote" if d.source is RemotePlayer else "local")] = true
 	kseen.charges = int(k.stats.get("charges", 0))
+	if role == "client":
+		if not g.player.alive and not kseen.has("died"):
+			kseen.died = snappedf(gt, 0.1)
+		if g.player.alive and kseen.has("died") and not kseen.has("raised"):
+			kseen.raised = snappedf(gt, 0.1)
+	elif int(g.mp.diag.get("revives", 0)) > 0:
+		kseen.revives = int(g.mp.diag.revives)
 
 
 ## host = the side that runs the creatures; the client casts the barrier, morph, summon and decoy.
@@ -369,6 +393,11 @@ func _kinds_report(side: String, host_side: bool) -> Array:
 		fails.append("kinds creatures")
 	if int(kseen.get("charges", 0)) < 1:
 		fails.append("kinds horn charge")
+	if Game.I.mp.mode == "coop":
+		if host_side and int(kseen.get("revives", 0)) < 1:
+			fails.append("kinds revive")
+		if not host_side and (not kseen.has("raised") or float(kseen.raised) - float(kseen.died) > 3.0):
+			fails.append("kinds revived in time")
 	# the host's own morph, seen on the other side too
 	if not kseen.has("morph_" + ("local" if host_side else "remote")):
 		fails.append("kinds host morph")

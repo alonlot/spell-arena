@@ -433,7 +433,7 @@ func support(e: Dictionary, ctx: Dictionary) -> void:
 		"allies":
 			for a in Game.I.actors:
 				if is_instance_valid(a) and a.team == c.team and (a.alive or kind == "revive") and not (a is Decoy) \
-						and a.global_position.distance_to(c.global_position) <= R:
+						and a.global_position.distance_to(c.global_position) <= (R if a.alive else maxf(R, 60.0)):
 					list.append(a)
 		_:
 			list = [c]
