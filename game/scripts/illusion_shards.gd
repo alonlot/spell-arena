@@ -48,7 +48,7 @@ static func _mat(c: Color, glow: Color) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.metallic = 0.35
 	m.roughness = 0.06
-	m.specular = 0.9
+	m.metallic_specular = 0.9
 	m.rim_enabled = true
 	m.rim = 0.9
 	m.rim_tint = 0.2
