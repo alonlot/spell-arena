@@ -104,6 +104,13 @@ export class Forge {
     return 'offline keyword spells (no Claude)';
   }
 
+  /** The model's name for the status line (the CLI alias, the API model id, or "offline"). */
+  modelName() {
+    if (this.backend === 'api') return this.api.model || this.api.pinned || `newest ${this.api.family}`;
+    if (this.backend === 'cli') return CLI_MODEL;
+    return 'offline';
+  }
+
   _slot(fn) {
     return new Promise((resolve, reject) => {
       const go = () => {

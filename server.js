@@ -224,7 +224,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/status') {
       const b = books.of(pid);
-      sendJson(res, 200, { model: forge.describe(), backend: forge.backend, claude: forge.status, spells: Object.keys(b.spell).length,
+      sendJson(res, 200, { model: forge.modelName(), forge: forge.describe(), backend: forge.backend, claude: forge.status, spells: Object.keys(b.spell).length,
         enchantments: Object.keys(b.enchant).length, speech: speechReady(), budget: forge.backend === 'api' ? forge.spend.status() : null });
       return;
     }

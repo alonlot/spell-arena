@@ -39,6 +39,7 @@ func _ready() -> void:
 		add_child(at)
 	if args.has("mptest"):
 		add_child(load("res://scripts/mptest.gd").new())
+	if args.has("dedicated") or args.has("dtest"): add_child(load("res://scripts/dedicated.gd").new())   # SHIP: dedicated server
 	if args.has("demo"):
 		add_child(load("res://scripts/demo.gd").new())
 	if args.has("trailer"):

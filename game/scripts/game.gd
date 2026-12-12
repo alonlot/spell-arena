@@ -194,7 +194,7 @@ func load_book() -> void:
 	var st := await net.get_json("/api/status")
 	var b := await net.get_json("/api/spellbook")
 	if b.has("error") or st.has("error"):
-		ui.set_status("[color=#ff9080]Cannot reach the spell server at %s.[/color]\nStart it in the repository folder with: [code]npm start[/code]\nYou can play, but new spells cannot be forged." % net.base)
+		ui.set_status(net.offline_status())   # SHIP hook: online/local server message (net.gd)
 		return
 	var list: Array = []
 	for k in b.get("spells", {}):
@@ -211,8 +211,8 @@ func load_book() -> void:
 		SpellLook.warm(recent[i], main)
 	rebuild_pages()
 	show_page(pages.size() if not pages.is_empty() else 0, false)
-	ui.set_status("Spell forge: [code]claude -p --model %s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
-		st.get("model", "?"), book.size(), enchants.size(),
+	ui.set_status("Spell forge: [code]%s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
+		st.get("forge", "claude -p --model %s" % st.get("model", "?")),   # SHIP hook: the server says which forge book.size(), enchants.size(),
 		"" if voice.available() else "\n[color=#ffc080]No microphone found. Press Enter to type spells.[/color]"])
 
 

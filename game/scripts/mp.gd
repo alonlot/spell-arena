@@ -130,6 +130,9 @@ var _sent_sounds := {}      # sound ids whose files this computer already sent
 var _got_sounds := {}       # host: peer -> number of sound sets received
 var _warmed := {}           # spells (by JSON hash) whose look was compiled already
 var _sky_t := 0.0
+## SHIP: a dedicated server (game --dedicated, see dedicated.gd): the host runs the match but is not a
+## player (no entry in info, its own wizard is parked out of the game).
+var dedicated := false
 
 
 # ================================================================ Track
@@ -287,11 +290,16 @@ func host(m: String, pname: String, port := PORT) -> String:
 	my_name = _clean_name(pname)
 	info = {1: _new_info(my_name)}
 	info[1].ready = true
+	if dedicated:   # SHIP: the host is not a player
+		info.clear()
 	phase = "lobby"
 	chat_log.clear()
 	_weapons.clear()
 	g().show_lobby()
-	chat_sys("You host a [b]%s[/b] game on port %d. Friends join with your address." % [_mode_name(mode), port])
+	if dedicated:
+		chat_sys("A dedicated [b]%s[/b] server. The match starts when every player is ready." % _mode_name(mode))
+	else:
+		chat_sys("You host a [b]%s[/b] game on port %d. Friends join with your address." % [_mode_name(mode), port])
 	return ""
 
 
@@ -370,6 +378,18 @@ func _clear_world() -> void:
 	_hist.clear()
 	_windup_seen.clear()
 	_respawns.clear()
+
+
+## SHIP: a dedicated host's own wizard leaves the game: not an actor (foes, spells and dungeons ignore
+## it), invisible, nothing collides with it.
+func _park_host() -> void:
+	var p := g().player
+	g().actors.erase(p)
+	p.alive = false
+	p.hp = 0.0
+	p.visible = false
+	p.collision_layer = 0
+	p.invuln = 1e9
 
 
 ## Leave and show the menu with a message.
@@ -625,6 +645,8 @@ func start_match(force := false) -> bool:
 	_clear_world()
 	g().start(_game_mode(mode))
 	g().player.team = team_for(1)
+	if dedicated:
+		_park_host()
 	for id in info:
 		if id != 1:
 			_add_remote(id, g().player.global_position)
@@ -925,7 +947,7 @@ func tick(dt: float) -> void:
 		_send_decoys(dt)
 	_check_weapon()
 	_send_t -= dt
-	if _send_t <= 0.0:
+	if _send_t <= 0.0 and not dedicated:   # SHIP: a dedicated host has no wizard to send
 		_send_t = SEND_RATE
 		var p := g().player
 		var swinging := p.swing_t >= 0.0 and p.swing_t < 0.1
@@ -1062,6 +1084,8 @@ func _status_pack(a: Actor) -> Dictionary:
 
 func _make_snapshot() -> Dictionary:
 	var pl := {1: [g().player.hp, g().player.shield, g().player.alive, _status_pack(g().player)]}
+	if dedicated:
+		pl.clear()
 	for id in peers:
 		var rp: RemotePlayer = peers[id]
 		pl[id] = [rp.hp, rp.shield, rp.alive, _status_pack(rp)]
