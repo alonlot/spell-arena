@@ -30,16 +30,33 @@ const RULES = [
     fx: () => ({ type: 'explosion', at: 'self', radius: 7, damage: 4, knockback: 35 }) },
 ];
 
+// Latin names like the forged spells: a noun for what the spell does + the element in the genitive
+// ("Pila Ignis" = ball of fire). The holy keyword rule uses light (Lucis).
+const ELEMENT_GENITIVE = {
+  fire: 'Ignis', ice: 'Glaciei', lightning: 'Fulguris', arcane: 'Arcani', nature: 'Naturae', shadow: 'Umbrae',
+  holy: 'Lucis', water: 'Aquae', earth: 'Terrae', wind: 'Venti', void: 'Vacui', blood: 'Sanguinis', chaos: 'Chai',
+};
+const EFFECT_NOUN = {
+  projectile: 'Pila', beam: 'Radius', explosion: 'Ictus', zone: 'Circulus', chain: 'Catena', rain: 'Imber',
+  wall: 'Murus', summon: 'Custos', heal: 'Medela', shield: 'Scutum', blink: 'Saltus', buff: 'Vigor', light: 'Lumen',
+};
+
+export function latinName(element, effect) {
+  let noun = EFFECT_NOUN[effect && effect.type] || 'Pila';
+  if (effect && effect.type === 'projectile' && ['shard', 'spear', 'bolt'].includes(effect.shape)) noun = 'Hasta';
+  if (effect && effect.type === 'projectile' && (effect.count || 1) > 1) noun = 'Sagittae';
+  return `${noun} ${ELEMENT_GENITIVE[element] || 'Arcani'}`;
+}
+
 export function fallbackSpell(incantation) {
   const text = incantation.toLowerCase();
   const hits = RULES.filter((r) => r.k.some((k) => text.includes(k)));
   const chosen = hits.length ? hits.slice(0, 3) : [{ element: 'arcane', fx: () => ({ type: 'projectile', count: 3, spread: 10, speed: 40, damage: 8, homing: 0.4 }) }];
-  const words = incantation.split(/\s+/).filter(Boolean).slice(0, 4)
-    .map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  const effects = chosen.map((r) => r.fx());
   return {
-    name: words || 'Arcane Missile',
+    name: latinName(chosen[0].element, effects[0]),
     flavor: 'Forged offline from raw keywords. Start claude to unlock real spellcraft.',
     element: chosen[0].element,
-    effects: chosen.map((r) => r.fx()),
+    effects,
   };
 }

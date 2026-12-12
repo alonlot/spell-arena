@@ -58,8 +58,12 @@ test('fallback and presets are valid spells', () => {
   for (const words of ['fire storm', 'heal me', 'zzz']) {
     const s = normalizeSpell(fallbackSpell(words), words);
     assert.ok(s.effects.length >= 1);
+    // a short Latin name (noun + genitive), never the spoken English words
+    assert.match(s.name, /^[A-Z][a-z]+ [A-Z][a-z]+$/);
+    assert.ok(!s.name.toLowerCase().includes(words.split(' ')[0]), s.name);
   }
   assert.ok(Object.keys(PRESETS).length >= 10);
+  for (const p of Object.values(PRESETS)) assert.match(p.name, /^[A-Z][a-z]+( [A-Z][a-z]+)?$/);
 });
 
 test('enchantments are clamped and statuses are short', () => {

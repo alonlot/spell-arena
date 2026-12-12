@@ -1,7 +1,7 @@
 {
  "presets": {
   "emberBolt": {
-   "name": "Ember Bolt",
+   "name": "Telum Ignis",
    "flavor": "",
    "incantation": "ember bolt",
    "element": "fire",
@@ -13,7 +13,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 15,
    "cooldown": 0.6,
@@ -63,7 +68,7 @@
    ]
   },
   "frostShards": {
-   "name": "Frost Shards",
+   "name": "Fragmenta Gelu",
    "flavor": "",
    "incantation": "frost shards",
    "element": "ice",
@@ -75,7 +80,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 18,
    "cooldown": 0.7,
@@ -112,7 +122,7 @@
    ]
   },
   "arcMissiles": {
-   "name": "Arcane Missiles",
+   "name": "Sagittae Arcanae",
    "flavor": "",
    "incantation": "arcane missiles",
    "element": "arcane",
@@ -124,7 +134,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 14,
    "cooldown": 0.5,
@@ -157,7 +172,7 @@
    ]
   },
   "zap": {
-   "name": "Zap",
+   "name": "Ictus Fulminis",
    "flavor": "",
    "incantation": "zap",
    "element": "lightning",
@@ -169,7 +184,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 16,
    "cooldown": 0.6,
@@ -194,7 +214,7 @@
    ]
   },
   "boulder": {
-   "name": "Boulder Toss",
+   "name": "Saxum Volans",
    "flavor": "",
    "incantation": "boulder toss",
    "element": "earth",
@@ -206,7 +226,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 14,
    "cooldown": 0.5,
@@ -239,7 +264,7 @@
    ]
   },
   "meteor": {
-   "name": "Meteor Call",
+   "name": "Casus Stellae",
    "flavor": "",
    "incantation": "meteor",
    "element": "fire",
@@ -251,7 +276,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 26,
    "cooldown": 1,
@@ -294,7 +324,7 @@
    ]
   },
   "stoneWall": {
-   "name": "Stone Wall",
+   "name": "Murus Lapideus",
    "flavor": "",
    "incantation": "stone wall",
    "element": "earth",
@@ -306,7 +336,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 12,
    "cooldown": 0.4,
@@ -331,7 +366,7 @@
    ]
   },
   "ward": {
-   "name": "Ward",
+   "name": "Scutum Lucis",
    "flavor": "",
    "incantation": "ward",
    "element": "holy",
@@ -343,7 +378,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 16,
    "cooldown": 0.6,
@@ -371,7 +411,7 @@
    ]
   },
   "blinkAway": {
-   "name": "Blink",
+   "name": "Saltus Arcanus",
    "flavor": "",
    "incantation": "blink",
    "element": "arcane",
@@ -383,7 +423,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 11,
    "cooldown": 0.4,
@@ -401,7 +446,7 @@
    ]
   },
   "voidOrb": {
-   "name": "Void Orb",
+   "name": "Orbis Vacui",
    "flavor": "",
    "incantation": "void orb",
    "element": "void",
@@ -413,7 +458,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 16,
    "cooldown": 0.6,
@@ -478,7 +528,7 @@
    ]
   },
   "toxicCloud": {
-   "name": "Toxic Cloud",
+   "name": "Nubes Venenata",
    "flavor": "",
    "incantation": "toxic cloud",
    "element": "nature",
@@ -490,7 +540,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 14,
    "cooldown": 0.5,
@@ -543,7 +598,7 @@
    ]
   },
   "sunLance": {
-   "name": "Sun Lance",
+   "name": "Lancea Solis",
    "flavor": "",
    "incantation": "sun lance",
    "element": "holy",
@@ -555,7 +610,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 13,
    "cooldown": 0.5,
@@ -577,7 +637,7 @@
    ]
   },
   "bubble": {
-   "name": "Bubble Trap",
+   "name": "Bulla Captiva",
    "flavor": "",
    "incantation": "bubble trap",
    "element": "water",
@@ -589,7 +649,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 12,
    "cooldown": 0.4,
@@ -626,7 +691,7 @@
    ]
   },
   "stormCrown": {
-   "name": "Storm Crown",
+   "name": "Corona Tempestatis",
    "flavor": "",
    "incantation": "storm crown",
    "element": "lightning",
@@ -638,7 +703,12 @@
     "intensity": 1,
     "trail": "auto",
     "sky": "none",
-    "sfx": "auto"
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
    },
    "manaCost": 13,
    "cooldown": 0.5,
@@ -744,9 +814,9 @@
   ]
  ],
  "defensive": [
-  "ward",
-  "stoneWall",
-  "blinkAway"
+  "Scutum Lucis",
+  "Murus Lapideus",
+  "Saltus Arcanus"
  ],
  "elementColors": {
   "fire": [
