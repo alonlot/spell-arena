@@ -34,7 +34,7 @@ func _ready() -> void:
 	_wind.autoplay = true
 	add_child(_wind)
 	# On Linux the voice needs speech-dispatcher; without it Godot has no synthesizer.
-	var tts_ok := DisplayServer.get_name() != "headless" and ProjectSettings.get_setting("audio/general/text_to_speech", false)
+	var tts_ok: bool = DisplayServer.get_name() != "headless" and ProjectSettings.get_setting("audio/general/text_to_speech", false)
 	if OS.get_name() == "Linux" and not FileAccess.file_exists("/usr/lib/x86_64-linux-gnu/libspeechd.so.2"):
 		tts_ok = false
 	if tts_ok:

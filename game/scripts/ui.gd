@@ -65,6 +65,11 @@ func _ready() -> void:
 	_build_gameover()
 	_build_typebox()
 	_make_map_texture()
+	# nothing on the HUD takes mouse clicks (they go to the game)
+	for c in screens.hud.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in screens.map.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 # ---------------------------------------------------------------- theme helpers

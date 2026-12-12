@@ -589,12 +589,11 @@ func toggle_map() -> void:
 
 
 # ---------------------------------------------------------------- input
-func _unhandled_input(ev: InputEvent) -> void:
-	if typing:
+## Menu keys come first, so a focused list or button in the book cannot eat Tab or Esc.
+func _input(ev: InputEvent) -> void:
+	if typing or not ev is InputEventKey:
 		return
-	if ev is InputEventMouseMotion and state == "playing" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.look(ev.relative.x, ev.relative.y, sens)
-		return
+	var handled := true
 	if ev.is_action_pressed("pause"):
 		if map_open:
 			toggle_map()
@@ -604,12 +603,23 @@ func _unhandled_input(ev: InputEvent) -> void:
 			pause()
 		elif state == "paused":
 			resume()
-		return
-	if ev.is_action_pressed("book") and not ev.is_echo():
+		else:
+			handled = false
+	elif ev.is_action_pressed("book") and not ev.is_echo() and (state == "playing" or book_open):
 		toggle_book()
-		return
-	if ev.is_action_pressed("map") and not ev.is_echo():
+	elif ev.is_action_pressed("map") and not ev.is_echo() and (state == "playing" or map_open):
 		toggle_map()
+	else:
+		handled = false
+	if handled:
+		get_viewport().set_input_as_handled()
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if typing:
+		return
+	if ev is InputEventMouseMotion and state == "playing" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		player.look(ev.relative.x, ev.relative.y, sens)
 		return
 	if state != "playing":
 		if ev.is_action_released("ptt"):
