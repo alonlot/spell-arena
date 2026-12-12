@@ -844,7 +844,8 @@ func _spawn_creature(c: Actor, team: int, owner_peer: int, kind: String, level: 
 	var mine := summoned.filter(func(s: Dictionary) -> bool: return s.owner == c and is_instance_valid(s.bot) and s.bot.alive)
 	if mine.size() >= MAX_CREATURES:
 		_despawn(mine[0])
-	var nm := "%s of %s" % [kind.replace("_", " ").capitalize(), str(c.get("display_name")) if c.get("display_name") != null else Game.I.mp.my_name]
+	var who := str(c.get("display_name")) if c.get("display_name") != null else str(Game.I.mp.my_name)
+	var nm := "%s's %s" % [who, kind.replace("_", " ").capitalize()]
 	var opts := {pos = pos, tier = clampi(roundi(level), 0, 2), creature = kind, team = team, owner_peer = owner_peer, level = level,
 		summoned = true, knight = true, name = nm, look = randi() % 5, rise_in = true, sc = color.to_html(false), sc2 = c2.to_html(false), st = st}
 	var bot: Actor = Game.I.spawn_bot(opts)
