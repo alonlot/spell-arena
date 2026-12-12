@@ -17,6 +17,7 @@ var spells: Spells
 var vfx: Vfx
 var ui: UI
 var audio: GameAudio
+var music: Music
 var net: Net
 var voice: Voice
 var mp: MP
@@ -70,6 +71,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	main.add_child(spells)
 	audio = GameAudio.new()
 	add_child(audio)
+	music = Music.new()
+	add_child(music)
+	music.follow(self)
 	net = Net.new()
 	add_child(net)
 	voice = Voice.new()
@@ -333,7 +337,6 @@ func next_wave() -> void:
 			var set: Array = kits[tier]
 			spawn_bot({pos = spawn_point(), tier = tier, kit = set[randi() % set.size()]})
 	ui.feed("[b]Wave %d[/b]" % w)
-	audio.play("horn", player.global_position, 0.6)
 
 
 func _spawn_dummy(pos: Vector3) -> void:

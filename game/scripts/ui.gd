@@ -820,6 +820,14 @@ func _build_pause() -> void:
 	s.value = 1.0
 	s.value_changed.connect(func(x): Game.I.sens = x)
 	v.add_child(s)
+	v.add_child(_label("Music volume", 18))
+	var ms := HSlider.new()
+	ms.min_value = 0.0
+	ms.max_value = 1.0
+	ms.step = 0.05
+	ms.value = Game.I.music.volume if Game.I.music else 0.8
+	ms.value_changed.connect(func(x): if Game.I.music: Game.I.music.set_volume(x))
+	v.add_child(ms)
 	var cb := CheckBox.new()
 	cb.text = "Enemies speak their spells (text to speech)"
 	cb.button_pressed = true
