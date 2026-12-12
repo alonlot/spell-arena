@@ -1,20 +1,18 @@
-// Spell Arena server: the spell forge, speech-to-text and the online room list for the game.
-// It also serves the old browser version of the game (public/).
-//
-// Local development:  npm start              (forge with `claude -p`, only this computer can connect)
-// Online server:      see deploy/ and the README "Run your own server" (Claude API key, HOST=0.0.0.0,
-//                     PUBLIC_SERVER=1, SERVER_CODE, limits). Every setting is explained in .env.example.
+// Spell Arena server: the spell forge (`claude -p`) and speech-to-text for the game.
+// The game starts it by itself on the computer that hosts (scripts/local_server.gd) and relays the
+// requests of the other players of the match over the game connection, so it only listens on this
+// computer (HOST=127.0.0.1). For development: npm start. It also serves the old browser version (public/).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transcribe, warmup, speechReady } from './server/transcribe.js';
+import { transcribe, warmup, speechReady, speechProgress } from './server/transcribe.js';
+import { CLI_MODEL } from './server/forge_cli.js';
 import { startSpellSounds, handleSoundRequest, soundsEnabled, configure as configureSounds } from './server/spell_sounds.js';
 import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
 import { Forge } from './server/forge.js';
 import { Books } from './server/books.js';
-import { Lobby } from './server/lobby.js';
-import { clientIp, playerId, codeOk, makeLimits, takeBoth } from './server/guard.js';
+import { clientIp, playerId, makeLimits, takeBoth, isLoopback } from './server/guard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -31,9 +29,16 @@ const MAX_AUDIO_BYTES = 16000 * 2 * (Number(process.env.SPEECH_MAX_SECONDS) || 3
 fs.mkdirSync(DATA, { recursive: true });
 configureSounds({ dataDir: DATA });
 
+// LOG_FILE: the game starts this server as a child process and reads its log from this file.
+if (process.env.LOG_FILE) {
+  const out = fs.createWriteStream(process.env.LOG_FILE, { flags: 'w' });
+  for (const k of ['log', 'warn', 'error']) {
+    const orig = console[k].bind(console);
+    console[k] = (...a) => { orig(...a); out.write(a.map(String).join(' ') + '\n'); };
+  }
+}
 const forge = new Forge({ dataDir: DATA });
 const books = new Books(DATA);
-const lobby = new Lobby();
 const limits = makeLimits();
 
 // Generated sounds of a spell (server/spell_sounds.js); a no-op without an ElevenLabs key.
@@ -121,7 +126,7 @@ async function handleForge(req, res, url, ip, pid) {
   // only real forges count against the limits (cache answers are free)
   const lim = takeBoth(limits.forgeIp, limits.forgePlayer, ip, pid);
   if (!lim.ok) { tooMany(res, lim.retryAfter, 'new spells'); return; }
-  if (!limits.forgeDay.take(pid || ip)) {
+  if ((pid || !isLoopback(ip)) && !limits.forgeDay.take(pid || ip)) {
     sendJson(res, 429, { error: 'You forged many spells today. New words get offline spells until tomorrow; your book still works.' });
     return;
   }
@@ -151,40 +156,21 @@ async function handleTranscribe(req, res, url, ip, pid) {
   sendJson(res, 200, { text });
 }
 
-function needsCode(p) {
-  // free without a code: health, the room list, static files
-  return p.startsWith('/api/') && p !== '/api/health' && p !== '/api/rooms' && !p.startsWith('/api/sounds/');
-}
-
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   const ip = clientIp(req);
   const pid = playerId(req);
   try {
-    if (p.startsWith('/api/') && !limits.otherIp.take(ip).ok) { tooMany(res, 5, 'requests'); return; }
+    if (p.startsWith('/api/') && !isLoopback(ip) && !limits.otherIp.take(ip).ok) { tooMany(res, 5, 'requests'); return; }
     if (p === '/api/health') {
-      sendJson(res, 200, { ok: true, version: VERSION, needsCode: Boolean(process.env.SERVER_CODE), forge: forge.backend,
-        speech: speechReady(), public: books.public });
+      sendJson(res, 200, { ok: true, version: VERSION, pid: process.pid, forge: forge.describe(), claude: forge.hasClaude(),
+        speech: speechReady(), speechProgress: speechProgress() });
       return;
     }
-    // the room list: dedicated servers send heartbeats (POST), players read it (GET)
-    if (p === '/api/rooms') {
-      if (req.method === 'GET') {
-        if (!codeOk(req)) { sendJson(res, 401, { error: 'This server needs an access code.' }); return; }
-        sendJson(res, 200, { rooms: lobby.list() });
-        return;
-      }
-      if (req.method === 'POST' || req.method === 'DELETE') {
-        if (!lobby.allowed(req, ip)) { sendJson(res, 403, { error: 'not allowed to register rooms' }); return; }
-        const body = await readJson(req, 4096);
-        if (req.method === 'DELETE') { sendJson(res, 200, { ok: lobby.remove(body.id) }); return; }
-        try { sendJson(res, 200, { room: lobby.heartbeat(body, ip) }); } catch (e) { sendJson(res, 400, { error: e.message }); }
-        return;
-      }
-    }
-    if (needsCode(p) && !codeOk(req)) {
-      sendJson(res, 401, { error: 'This server needs an access code (wrong or missing code).' });
+    // host check (setup screen): a tiny real claude -p call
+    if (p === '/api/selftest' && req.method === 'POST') {
+      sendJson(res, 200, await forge.selftest());
       return;
     }
     if (handleSoundRequest(req, res, url)) return;
@@ -224,8 +210,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/status') {
       const b = books.of(pid);
-      sendJson(res, 200, { model: forge.modelName(), forge: forge.describe(), backend: forge.backend, claude: forge.status, spells: Object.keys(b.spell).length,
-        enchantments: Object.keys(b.enchant).length, speech: speechReady(), budget: forge.backend === 'api' ? forge.spend.status() : null });
+      sendJson(res, 200, { model: CLI_MODEL, forge: forge.describe(), claude: forge.status, spells: Object.keys(b.spell).length,
+        enchantments: Object.keys(b.enchant).length, speech: speechReady() });
       return;
     }
     if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
@@ -241,12 +227,26 @@ const server = http.createServer(async (req, res) => {
 server.requestTimeout = 120000;
 server.headersTimeout = 20000;
 
+// Started by the game: quit when the game is gone (a crash must not leave the server running).
+const PARENT = Number(process.env.PARENT_PID) || 0;
+if (PARENT) {
+  setInterval(() => {
+    try { process.kill(PARENT, 0); } catch (e) {
+      if (e.code === 'ESRCH') { console.log('The game is gone: stopping the spell server.'); process.exit(0); }
+    }
+  }, 3000).unref();
+}
+
+server.on('error', (e) => {
+  console.error(`Cannot start the spell server on ${HOST}:${PORT}: ${e.message}`);
+  process.exit(e.code === 'EADDRINUSE' ? 3 : 1);
+});
+
 server.listen(PORT, HOST, () => {
   if (process.env.NO_STT !== '1') warmup();
   const local = HOST === '127.0.0.1' || HOST === 'localhost';
   console.log(`\n  Spell Arena server is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${local ? '  (this computer only)' : ''}\n`);
-  console.log(`  Spell forge: ${forge.describe()}${forge.backend === 'api' ? `, daily cap $${forge.spend.cap}` : ''}`);
-  console.log(`  Spellbooks:  ${books.public ? 'one per player + a shared forge cache' : 'shared'} in ${DATA}`);
-  console.log(`  Access code: ${process.env.SERVER_CODE ? 'required' : 'none'} · room registration: ${lobby.secret ? 'with LOBBY_SECRET' : 'private network only'}`);
+  console.log(`  Spell forge: ${forge.describe()}   (set SPELL_MODEL=sonnet for richer spells)`);
+  console.log(`  Spellbook:   ${DATA} (${Object.keys(books.shared.spell).length} spells, ${Object.keys(books.shared.enchant).length} enchantments)`);
   console.log(`  Sounds:      ${soundsEnabled() ? 'generated per spell (ElevenLabs)' : 'built-in (set ELEVENLABS_API_KEY for generated spell sounds)'}\n`);
 });

@@ -1,4 +1,4 @@
-// Spell forge through the Claude Code CLI (`claude -p`): local development without an API key.
+// The Claude Code CLI (`claude -p`) for the spell forge. The host must have Claude Code installed and logged in.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +24,7 @@ export function cliAvailable() {
 }
 
 /** One `claude -p` call with the system prompt in a file. Resolves {text, cost, usage}. */
-export function runClaude(prompt, systemFile) {
+export function runClaude(prompt, systemFile, timeoutMs = TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const args = ['-p', '--output-format', 'json', '--model', CLI_MODEL, '--system-prompt-file', systemFile];
     if (useFullFlags) args.push(...FULL_FLAGS);
@@ -37,7 +37,7 @@ export function runClaude(prompt, systemFile) {
     });
     let out = '';
     let err = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('claude timed out')); }, TIMEOUT_MS);
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('claude timed out')); }, timeoutMs);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
     child.on('error', (e) => { clearTimeout(timer); reject(new Error(`cannot start "${CLAUDE_BIN}": ${e.message}`)); });
@@ -46,7 +46,7 @@ export function runClaude(prompt, systemFile) {
       if (code !== 0 && useFullFlags && /unknown option|unrecognized/i.test(err)) {
         // Older Claude Code: retry with the minimal flag set.
         useFullFlags = false;
-        runClaude(prompt, systemFile).then(resolve, reject);
+        runClaude(prompt, systemFile, timeoutMs).then(resolve, reject);
         return;
       }
       let parsed;

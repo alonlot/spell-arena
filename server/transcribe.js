@@ -16,8 +16,20 @@ async function load() {
       } catch {
         throw new Error('speech-to-text is not installed: run "npm install" in the spell-arena folder');
       }
+      // the game keeps the model in its user folder (MODEL_CACHE_DIR), not next to the program
+      if (process.env.MODEL_CACHE_DIR) tf.env.cacheDir = process.env.MODEL_CACHE_DIR;
       const t0 = Date.now();
-      pipe = await tf.pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8' });
+      const files = {};
+      const progress_callback = (p) => {
+        if (p && p.file && typeof p.total === 'number' && p.total > 0) {
+          files[p.file] = [Number(p.loaded) || 0, p.total];
+          let a = 0; let b = 0;
+          for (const [l, t] of Object.values(files)) { a += l; b += t; }
+          progress = { loaded: a, total: b };
+        }
+      };
+      pipe = await tf.pipeline('automatic-speech-recognition', MODEL, { dtype: 'q8', progress_callback });
+      progress = null;
       console.log(`  Speech-to-text ready: ${MODEL} (${Date.now() - t0} ms)`);
       return pipe;
     })().catch((e) => { loading = null; throw e; });
@@ -33,6 +45,12 @@ export function speechReady() {
 }
 
 let failed = false;
+let progress = null;   // {loaded, total} bytes while the model downloads
+
+/** Download progress of the speech model: {loaded, total} bytes, or null. */
+export function speechProgress() {
+  return progress;
+}
 
 export function warmup() {
   load().catch((e) => { failed = true; console.log(`  Speech-to-text not available: ${e.message}`); });

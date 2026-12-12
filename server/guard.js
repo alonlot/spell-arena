@@ -1,5 +1,4 @@
-// Protection for an online server (the API key costs money): access code, rate limits, client ids.
-import crypto from 'node:crypto';
+// Limits for the host's spell server: every player of a match forges and speaks through it.
 
 /** The caller's address. Behind a reverse proxy set TRUST_PROXY=1 to read X-Forwarded-For. */
 export function clientIp(req, trustProxy = process.env.TRUST_PROXY === '1') {
@@ -14,14 +13,6 @@ export function clientIp(req, trustProxy = process.env.TRUST_PROXY === '1') {
 export function playerId(req) {
   const id = String(req.headers['x-player-id'] || '').toLowerCase();
   return /^[0-9a-f]{16,32}$/.test(id) ? id : '';
-}
-
-/** true when the request carries the server code (or the server has none). Timing-safe. */
-export function codeOk(req, code = process.env.SERVER_CODE || '') {
-  if (!code) return true;
-  const got = Buffer.from(String(req.headers['x-server-code'] || ''));
-  const want = Buffer.from(code);
-  return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
 /**
@@ -82,9 +73,16 @@ export function makeLimits() {
   };
 }
 
-/** Check an IP bucket and a player bucket together. {ok, retryAfter}. */
+export function isLoopback(ip) {
+  return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost';
+}
+
+/**
+ * Check an IP bucket and a player bucket together. {ok, retryAfter}. Calls from this computer (the
+ * host's game, which also relays its players' requests) skip the IP bucket: the player bucket counts.
+ */
 export function takeBoth(ipLim, plLim, ip, pid) {
-  const a = ipLim.take(ip);
+  const a = isLoopback(ip) ? { ok: true, retryAfter: 0 } : ipLim.take(ip);
   if (!a.ok) return a;
   return pid ? plLim.take(pid) : a;
 }

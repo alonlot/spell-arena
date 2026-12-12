@@ -1,9 +1,11 @@
 // Spellbooks kept by the server.
-// - Local mode (default): one shared book per kind in data/spellbook.json and data/enchantments.json,
-//   as before. It is also the forge cache: the same words give the same spell.
-// - Public mode (PUBLIC_SERVER=1, the online server): every player has their own book
-//   (data/players/<player id>.json, by the x-player-id header) and a shared forge cache
-//   (data/forge-cache.json) answers words that anybody forged before, so they cost nothing.
+// - The host's own book (requests without a player id): data/spellbook.json and data/enchantments.json,
+//   as before.
+// - Players who forge through the host (their game sends x-player-id over the game connection, see
+//   mp.gd SHIP section): one book each in data/players/<player id>.json, so friends' spells do not end
+//   up in the host's book.
+// - A shared forge cache (data/forge-cache.json): words that anybody forged before give the same spell
+//   at once, without a new claude call.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,15 +15,14 @@ export const MAX_PER_PLAYER = Number(process.env.BOOK_MAX_PER_PLAYER) || 400;
 export const MAX_CACHE = Number(process.env.FORGE_CACHE_MAX) || 20000;
 
 export class Books {
-  constructor(dataDir, isPublic = process.env.PUBLIC_SERVER === '1') {
+  constructor(dataDir) {
     this.dir = dataDir;
-    this.public = isPublic;
     this.files = { spell: path.join(dataDir, 'spellbook.json'), enchant: path.join(dataDir, 'enchantments.json') };
     this.shared = { spell: load(this.files.spell), enchant: load(this.files.enchant) };
     this.cacheFile = path.join(dataDir, 'forge-cache.json');
-    this.cache = isPublic ? load(this.cacheFile) : null;   // "spell:<key>" -> spell
+    this.cache = load(this.cacheFile);   // "spell:<key>" -> spell
     this.playerDir = path.join(dataDir, 'players');
-    if (isPublic) fs.mkdirSync(this.playerDir, { recursive: true });
+    fs.mkdirSync(this.playerDir, { recursive: true });
     this.players = new Map();   // id -> {spell, enchant}
     this._timers = {};
   }
@@ -33,7 +34,7 @@ export class Books {
 
   /** The book of one caller: {spell: {...}, enchant: {...}}. */
   of(pid) {
-    if (!this.public || !pid) return this.shared;
+    if (!pid) return this.shared;
     let b = this.players.get(pid);
     if (!b) {
       const d = load(path.join(this.playerDir, pid + '.json'));
@@ -45,7 +46,7 @@ export class Books {
   }
 
   save(pid, kind) {
-    if (!this.public || !pid) {
+    if (!pid) {
       this._later('shared:' + kind, this.files[kind], () => this.shared[kind]);
       return;
     }
@@ -65,19 +66,16 @@ export class Books {
   cached(kind, key, pid) {
     const own = this.of(pid)[kind][key];
     if (own) return own;
-    if (this.cache) return this.cache[kind + ':' + key] || null;
-    return null;
+    return this.cache[kind + ':' + key] || null;
   }
 
   remember(kind, key, spell, pid) {
     this.of(pid)[kind][key] = spell;
     this.save(pid, kind);
-    if (this.cache) {
-      this.cache[kind + ':' + key] = spell;
-      const keys = Object.keys(this.cache);
-      if (keys.length > MAX_CACHE) delete this.cache[keys[0]];
-      this._later('cache', this.cacheFile, () => this.cache);
-    }
+    this.cache[kind + ':' + key] = spell;
+    const keys = Object.keys(this.cache);
+    if (keys.length > MAX_CACHE) delete this.cache[keys[0]];
+    this._later('cache', this.cacheFile, () => this.cache);
   }
 
   /** Names in the caller's spellbook (the forge avoids names that sound alike). */
