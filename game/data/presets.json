@@ -743,6 +743,210 @@
      ]
     }
    ]
+  },
+  "holyDome": {
+   "name": "Tholus Sanctus",
+   "flavor": "",
+   "incantation": "holy dome",
+   "element": "holy",
+   "colors": [
+    "#ffe9a0",
+    "#ffffff"
+   ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
+   },
+   "manaCost": 21,
+   "cooldown": 0.8,
+   "power": 34,
+   "effects": [
+    {
+     "type": "barrier",
+     "color": "#ffe9a0",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "shape": "dome",
+     "at": "self",
+     "radius": 4,
+     "length": 8,
+     "duration": 8,
+     "hp": 160,
+     "blocks": "enemy",
+     "absorb": false
+    }
+   ]
+  },
+  "mendingCircle": {
+   "name": "Circulus Medicus",
+   "flavor": "",
+   "incantation": "mending circle",
+   "element": "nature",
+   "colors": [
+    "#5fe04a",
+    "#d8ff7a"
+   ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
+   },
+   "manaCost": 13,
+   "cooldown": 0.5,
+   "power": 12,
+   "effects": [
+    {
+     "type": "support",
+     "color": "#5fe04a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "kind": "aura",
+     "target": "allies",
+     "radius": 7,
+     "amount": 10,
+     "duration": 8,
+     "stat": "regen"
+    }
+   ]
+  },
+  "boneCall": {
+   "name": "Ossa Surgite",
+   "flavor": "",
+   "incantation": "raise the dead",
+   "element": "shadow",
+   "colors": [
+    "#5a2a8a",
+    "#1a0a2a"
+   ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
+   },
+   "manaCost": 18,
+   "cooldown": 0.7,
+   "power": 25,
+   "effects": [
+    {
+     "type": "summon",
+     "color": "#5a2a8a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "kind": "creature",
+     "at": "aim",
+     "creature": "skeleton",
+     "count": 3,
+     "duration": 15,
+     "level": 1
+    }
+   ]
+  },
+  "falseSelf": {
+   "name": "Imago Fallax",
+   "flavor": "",
+   "incantation": "false self",
+   "element": "arcane",
+   "colors": [
+    "#b45cff",
+    "#ff9cf5"
+   ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
+   },
+   "manaCost": 23,
+   "cooldown": 0.9,
+   "power": 39,
+   "effects": [
+    {
+     "type": "illusion",
+     "color": "#b45cff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "kind": "decoy",
+     "count": 2,
+     "duration": 8
+    },
+    {
+     "type": "illusion",
+     "color": "#b45cff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "kind": "invisible",
+     "count": 1,
+     "duration": 4
+    }
+   ]
+  },
+  "phoenixWings": {
+   "name": "Alae Phoenicis",
+   "flavor": "",
+   "incantation": "phoenix wings",
+   "element": "fire",
+   "colors": [
+    "#ff6a1a",
+    "#ffd23a"
+   ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto",
+    "core": "auto",
+    "impact": "auto",
+    "density": 1,
+    "trailLength": 1,
+    "glow": 1
+   },
+   "manaCost": 17,
+   "cooldown": 0.6,
+   "power": 24,
+   "effects": [
+    {
+     "type": "morph",
+     "color": "#ff6a1a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "parts": [
+      "wings",
+      "scorpion_tail"
+     ],
+     "duration": 20,
+     "material": "solid"
+    }
+   ]
   }
  },
  "kits": [

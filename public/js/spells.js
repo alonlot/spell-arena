@@ -160,6 +160,11 @@ export class SpellSystem {
       case 'blink': return this.blink(e, ctx);
       case 'buff': return this.buff(e, ctx);
       case 'light': return this.light(e, ctx);
+      // The newer kinds are made for the native game; the browser plays a simple stand-in.
+      case 'barrier': return this.shield({ ...e, amount: Math.round(e.hp * 0.5), reflect: false }, ctx);
+      case 'support': return this.support(e, ctx);
+      case 'illusion': return this.buff({ ...e, stat: 'speed', amount: 0.4, duration: e.duration }, ctx);
+      case 'morph': return this.buff({ ...e, stat: e.parts.includes('wings') ? 'jump' : 'damage', amount: 0.5, duration: e.duration }, ctx);
     }
   }
 
@@ -767,8 +772,22 @@ export class SpellSystem {
   }
 
   // ---------- summons ----------
+  // Browser stand-in for the native game's support spells: the caster gets the help.
+  support(e, ctx) {
+    const c = ctx.caster;
+    switch (e.kind) {
+      case 'haste': return this.buff({ ...e, stat: 'speed', amount: Math.min(1, e.amount / 40), duration: e.duration || 6 }, ctx);
+      case 'aura': return this.buff({ ...e, stat: e.stat || 'regen', amount: Math.min(1, e.amount / 20), duration: e.duration || 8 }, ctx);
+      case 'mana': c.mana = Math.min(c.maxMana || 100, c.mana + e.amount); return this.buff({ ...e, stat: 'manaRegen', amount: 0.2, duration: 1 }, ctx);
+      case 'cleanse': if (c.statuses && c.statuses.clear) c.statuses.clear(); return this.heal({ ...e, amount: 5, duration: 0 }, ctx);
+      default: return this.heal({ ...e, duration: 0 }, ctx);
+    }
+  }
+
   summon(e, ctx) {
     const c = ctx.caster;
+    // creatures are a native-game kind: here they come as small turrets
+    if (e.kind === 'creature') e = { ...e, kind: 'turret', size: 0.4, interval: 1.2, damage: 4 * e.level, fire: [] };
     for (let i = 0; i < e.count; i++) {
       if (this.summons.length >= LIMITS.summons) break;
       const group = new THREE.Group();

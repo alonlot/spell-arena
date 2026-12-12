@@ -36,6 +36,17 @@ const RAW = {
   stormCrown: { name: 'Corona Tempestatis', incantation: 'storm crown', element: 'lightning', effects: [
     { type: 'summon', kind: 'turret', at: 'self', count: 1, duration: 6, interval: 1.4,
       fire: [{ type: 'chain', jumps: 1, range: 6, damage: 6 }] }] },
+  // the newer kinds (not in enemy kits; the spell book and the tests use them)
+  holyDome: { name: 'Tholus Sanctus', incantation: 'holy dome', element: 'holy', effects: [
+    { type: 'barrier', shape: 'dome', at: 'self', radius: 4, duration: 8, hp: 160, blocks: 'enemy' }] },
+  mendingCircle: { name: 'Circulus Medicus', incantation: 'mending circle', element: 'nature', effects: [
+    { type: 'support', kind: 'aura', target: 'allies', radius: 7, amount: 10, duration: 8, stat: 'regen' }] },
+  boneCall: { name: 'Ossa Surgite', incantation: 'raise the dead', element: 'shadow', effects: [
+    { type: 'summon', kind: 'creature', creature: 'skeleton', count: 3, duration: 15, level: 1 }] },
+  falseSelf: { name: 'Imago Fallax', incantation: 'false self', element: 'arcane', effects: [
+    { type: 'illusion', kind: 'decoy', count: 2, duration: 8 }, { type: 'illusion', kind: 'invisible', duration: 4 }] },
+  phoenixWings: { name: 'Alae Phoenicis', incantation: 'phoenix wings', element: 'fire', effects: [
+    { type: 'morph', parts: ['wings', 'scorpion_tail'], duration: 20 }] },
 };
 
 export const PRESETS = Object.fromEntries(Object.entries(RAW).map(([k, v]) => [k, normalizeSpell(v, v.incantation)]));
