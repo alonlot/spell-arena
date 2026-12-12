@@ -1,6 +1,6 @@
 class_name Music
 extends Node
-## Adaptive music. States: "menu", "explore", "battle", "boss", "silent". Each state has a few
+## Adaptive music. States: "menu", "explore", "battle", "boss", "dungeon", "silent". Each state has a few
 ## tracks; one is picked at random (never the same one twice in a row) and the next one
 ## crossfades in when it ends, so a state can run for a long time. Seamless loops (their
 ## .ogg.import has loop=true) repeat until they have played at least MIN_PLAY seconds.
@@ -17,6 +17,7 @@ const TRACKS := {
 	"explore": ["explore_bards_tale", "explore_old_tower_inn", "explore_rising_moon", "explore_field_of_dreams"],
 	"battle": ["battle_theme_a", "battle_determined_pursuit", "battle_fantasy_choir_2", "battle_laments_of_the_war"],
 	"boss": ["boss_epic_boss_battle", "boss_fantasy_choir_3"],
+	"dungeon": ["dungeon_dungeon_ambience", "dungeon_echoes_of_the_past"],
 }
 const STINGS := {
 	"wave_start": "sting_wave_start",
@@ -296,6 +297,8 @@ func _follow_tick(dt: float) -> void:
 		elif mode == "pvp":
 			play_state("battle")
 			set_intensity(1.0)
+		elif mode == "dungeon":
+			_dungeon_tick(boss, near)
 		elif mode == "battle":
 			if enemies > 0 and _g_enemies == 0 and wave >= _g_wave:
 				if auto_stings and wave > 0:
@@ -317,3 +320,19 @@ func _follow_tick(dt: float) -> void:
 	_g_enemies = enemies
 	_g_wave = wave
 	_g_mode = mode
+
+
+## Dungeons mode: the vale plays the explore music; underground a dark ambient bed, muffled
+## until monsters close in (the low-pass opens with them), and the boss music for the boss.
+func _dungeon_tick(boss: bool, near: int) -> void:
+	var dg: Node = _game.get("dungeon")
+	var inside: bool = dg != null and bool(dg.get("inside"))
+	if not inside:
+		play_state("explore")
+		set_intensity(1.0)
+	elif boss and near > 0:
+		play_state("boss")
+		set_intensity(clampf(0.75 + 0.08 * near, 0.0, 1.0))
+	else:
+		play_state("dungeon")
+		set_intensity(clampf(0.42 + 0.14 * near, 0.0, 1.0))

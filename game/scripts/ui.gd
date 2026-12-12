@@ -82,6 +82,7 @@ func _ready() -> void:
 	_build_lobby()
 	_build_chatbox()
 	_build_scoreboard()
+	_build_dungeon_ui()
 	_make_map_texture()
 	# nothing on the HUD takes mouse clicks (they go to the game)
 	for c in screens.hud.find_children("*", "Control", true, false):
@@ -385,6 +386,8 @@ func _process(dt: float) -> void:
 			wave_label.text = ("Wave %d · %d slain" % [g.wave, g.kills]) if g.wave > 0 else "The enemy gathers ..."
 		elif g.mode == "pvp":
 			wave_label.text = g.mp.score_line()
+		elif g.mode == "dungeon":
+			wave_label.text = _dungeon_line()
 		else:
 			wave_label.text = "Practice"
 		if g.mp.active:
@@ -632,6 +635,7 @@ func _world_to_map(p: Vector3, rect: Rect2, view_min: Vector2, view_size: float)
 
 func _draw_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float, big: bool) -> void:
 	var g := Game.I
+	_dungeon_markers(c, rect, view_min, view_size, big)
 	for pk in g.pickups:
 		var q := _world_to_map(pk.global_position, rect, view_min, view_size)
 		c.draw_circle(q, 4.0 if big else 3.0, Color(1.0, 0.85, 0.4))
@@ -655,6 +659,8 @@ func _draw_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float,
 func _draw_minimap() -> void:
 	var g := Game.I
 	if g == null or map_tex == null:
+		return
+	if _dungeon_minimap():
 		return
 	var view := 120.0
 	var pp := g.player.global_position
@@ -683,6 +689,8 @@ func _build_map() -> void:
 		var vs := bigmap.size
 		var side := minf(vs.x, vs.y) - 100.0
 		var rect := Rect2((vs - Vector2(side, side)) / 2.0, Vector2(side, side))
+		if _dungeon_bigmap(rect):
+			return
 		bigmap.draw_texture_rect(map_tex, rect, false)
 		bigmap.draw_rect(rect, GOLD, false, 4.0)
 		var full := TD.MAP_HALF * 2.0
@@ -749,6 +757,7 @@ func _build_menu() -> void:
 	var b1 := _button(v, "Battle", func(): Game.I.start("battle"))
 	b1.custom_minimum_size = Vector2(320, 54)
 	b1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_dungeon_menu_button(v)
 	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
 	b2.custom_minimum_size = Vector2(320, 54)
 	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -785,13 +794,14 @@ func _build_mp_menu(v: VBoxContainer) -> void:
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 10)
 	v.add_child(row2)
-	for m in [["Host co-op", "coop"], ["Host PvP", "pvp"], ["Host practice", "practice"]]:
+	for m in [["Host co-op", "coop"], ["Host dungeons", "dungeon"], ["Host PvP", "pvp"], ["Host practice", "practice"]]:
 		var mode: String = m[1]
 		var b := _button(row2, m[0], func():
 			var err: String = Game.I.mp.host(mode, name_edit.text)
 			if err != "":
 				set_status("[color=#ff9080]%s[/color]" % err))
-		b.custom_minimum_size = Vector2(150, 46)
+		b.custom_minimum_size = Vector2(128, 46)
+		b.visible = mode in MP.MODES
 	var bj := _button(row2, "Join", func():
 		var err: String = Game.I.mp.join(addr.text.strip_edges(), name_edit.text)
 		if err != "":
@@ -848,7 +858,7 @@ func _build_gameover() -> void:
 	v.add_child(t)
 	go_text = _rich(20, true)
 	v.add_child(go_text)
-	_button(v, "Try again", func(): Game.I.start(Game.I.mode))
+	_button(v, "Try again", func(): Game.I.retry())
 	_button(v, "Main menu", func(): Game.I.to_menu())
 
 
@@ -1176,3 +1186,187 @@ func _score_bb() -> String:
 		var c := "#fff0c0" if r[4] else "#e8e0d0"
 		s += "[cell][color=%s]%s[/color]   [/cell][cell]%d[/cell][cell]%d[/cell][cell]%d ms[/cell]" % [c, r[0], r[1], r[2], r[3]]
 	return s + "[/table]"
+
+
+# ---------------------------------------------------------------- dungeons
+var dg_panel: VBoxContainer
+var dg_obj: RichTextLabel
+var dg_flasks: RichTextLabel
+var dg_boss: VBoxContainer
+var dg_boss_name: Label
+var dg_boss_bar: ProgressBar
+var dg_reward: PanelContainer
+var dg_reward_text: RichTextLabel
+var _dg_reward_t := 0.0
+var _dg_info := {}
+
+
+func _dungeon_menu_button(v: VBoxContainer) -> void:
+	var b := _button(v, "Dungeons", func(): Game.I.start("dungeon"))
+	b.custom_minimum_size = Vector2(320, 54)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.tooltip_text = "The vale without the war: explore the Crypt, the Spider Caves and the Sunken Ruins"
+
+
+func _build_dungeon_ui() -> void:
+	var h: Control = screens.hud
+	dg_panel = VBoxContainer.new()
+	dg_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	dg_panel.position = Vector2(-420, 330)
+	dg_panel.custom_minimum_size = Vector2(400, 0)
+	dg_panel.add_theme_constant_override("separation", 2)
+	h.add_child(dg_panel)
+	dg_obj = _rich(18)
+	dg_obj.custom_minimum_size = Vector2(400, 0)
+	dg_panel.add_child(dg_obj)
+	dg_flasks = _rich(18)
+	dg_flasks.custom_minimum_size = Vector2(400, 0)
+	dg_panel.add_child(dg_flasks)
+	dg_panel.visible = false
+	# boss bar, top center under the toasts
+	dg_boss = VBoxContainer.new()
+	dg_boss.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	dg_boss.position = Vector2(-330, 104)
+	dg_boss.custom_minimum_size = Vector2(660, 0)
+	dg_boss.add_theme_constant_override("separation", 3)
+	h.add_child(dg_boss)
+	dg_boss_name = _label("", 24, title_font)
+	dg_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dg_boss_name.modulate = Color(1.0, 0.82, 0.6)
+	dg_boss.add_child(dg_boss_name)
+	dg_boss_bar = _bar(Color(0.7, 0.12, 0.08))
+	dg_boss_bar.custom_minimum_size = Vector2(660, 16)
+	dg_boss.add_child(dg_boss_bar)
+	dg_boss.visible = false
+	# reward panel (stays a while; the game goes on behind it)
+	dg_reward = PanelContainer.new()
+	dg_reward.set_anchors_preset(Control.PRESET_CENTER)
+	dg_reward.position = Vector2(-340, -250)
+	dg_reward.custom_minimum_size = Vector2(680, 0)
+	dg_reward_text = _rich(20, true)
+	dg_reward_text.custom_minimum_size = Vector2(640, 0)
+	dg_reward.add_child(dg_reward_text)
+	dg_reward.visible = false
+	h.add_child(dg_reward)
+	for c in [dg_panel, dg_boss, dg_reward]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for k in c.find_children("*", "Control", true, false):
+			k.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t := Timer.new()
+	t.wait_time = 0.1
+	t.autostart = true
+	t.timeout.connect(func():
+		_dg_reward_t -= 0.1
+		dg_reward.modulate.a = clampf(_dg_reward_t, 0.0, 1.0)
+		dg_reward.visible = _dg_reward_t > 0.0)
+	add_child(t)
+
+
+## Called by dungeon.gd every frame: {} when the player is not in a dungeon.
+func dungeon_hud(info: Dictionary) -> void:
+	_dg_info = info
+	var on := not info.is_empty()
+	dg_panel.visible = on
+	if not on:
+		dg_boss.visible = false
+		return
+	dg_obj.text = "[right][color=#d8c8a8]%s[/color][/right]" % info.obj
+	dg_flasks.text = "[right][color=#ff8070]♥[/color] %d  [color=#a09080][b]F[/b][/color]     [color=#80a0ff]◆[/color] %d  [color=#a09080][b]G[/b][/color][/right]" % [info.hp, info.mana]
+	var b: float = info.boss
+	dg_boss.visible = b >= 0.0
+	if b >= 0.0:
+		dg_boss_name.text = "%s%s" % [String(info.boss_name).capitalize(), ["", "", "  ·  enraged", "  ·  desperate"][clampi(int(info.phase), 0, 3)]]
+		dg_boss_bar.max_value = 1.0
+		dg_boss_bar.value = b
+
+
+func _dungeon_line() -> String:
+	if _dg_info.is_empty():
+		return "Dungeons"
+	return "%s\nLevel %d · %s" % [_dg_info.name, _dg_info.level, _dg_info.rooms]
+
+
+func dungeon_reward(bb: String) -> void:
+	dg_reward_text.text = bb
+	_dg_reward_t = 14.0
+	dg_reward.visible = true
+
+
+## Entrance markers on the vale maps (a ring and the dungeon's mark).
+func _dungeon_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float, big: bool) -> void:
+	var g := Game.I
+	var es = g.structures.get("dungeon_entrances")
+	if not (es is Dictionary) or g.dungeon == null or g.dungeon.inside:
+		return
+	for id in es:
+		var e: Dictionary = es[id]
+		var q := _world_to_map(e.pos, rect, view_min, view_size)
+		if not rect.grow(8.0).has_point(q):
+			continue
+		var col: Color = Dungeon.DEFS[id].color if Dungeon.DEFS.has(id) else Color.WHITE
+		var r := 7.0 if big else 5.0
+		c.draw_circle(q, r + 2.5, Color(0, 0, 0, 0.75))
+		c.draw_arc(q, r, 0.0, TAU, 20, col, 2.0, true)
+		# a little doorway glyph
+		c.draw_rect(Rect2(q + Vector2(-r * 0.35, -r * 0.2), Vector2(r * 0.7, r * 0.75)), col)
+		c.draw_circle(q + Vector2(0, -r * 0.2), r * 0.35, col)
+		if big:
+			var nm: String = e.get("name", id)
+			var w := title_font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+			c.draw_string_outline(title_font, q + Vector2(-w / 2.0, -14), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 5, Color(0, 0, 0, 0.85))
+			c.draw_string(title_font, q + Vector2(-w / 2.0, -14), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, col)
+
+
+## Inside a dungeon the maps show the rooms you have seen.
+func _dungeon_draw(c: Control, rect: Rect2, center: Vector2, view: float, big: bool) -> void:
+	var g := Game.I
+	var md: Dictionary = g.dungeon.map_data()
+	var vmin := center - Vector2(view, view) / 2.0
+	c.draw_rect(rect, Color(0.05, 0.045, 0.05))
+	var col_dim := Color(0.32, 0.29, 0.27)
+	var col_seen := Color(0.55, 0.5, 0.44)
+	var seen := {}
+	for i in md.rooms.size():
+		if md.rooms[i].seen:
+			seen[i] = true
+	for cs in md.cors:
+		if not seen.has(cs[2]) and not seen.has(cs[3]):
+			continue
+		var a := _world_to_map(Vector3(cs[0].x, 0, cs[0].y), rect, vmin, view)
+		var b := _world_to_map(Vector3(cs[1].x, 0, cs[1].y), rect, vmin, view)
+		c.draw_line(a, b, col_dim, maxf(2.0, DungeonGen.DOOR_W / view * rect.size.x), true)
+	for r in md.rooms:
+		if not r.seen:
+			continue
+		var pts := PackedVector2Array()
+		for p in r.poly:
+			pts.append(_world_to_map(Vector3(p.x, 0, p.y), rect, vmin, view))
+		var fill := col_seen
+		if r.state == "active":
+			fill = Color(0.6, 0.25, 0.2)
+		elif r.kind == "boss":
+			fill = fill.lerp(Color(0.6, 0.2, 0.15), 0.35)
+		c.draw_colored_polygon(pts, fill)
+		pts.append(pts[0])
+		c.draw_polyline(pts, Color(0, 0, 0, 0.8), 1.5, true)
+	_draw_markers(c, rect, vmin, view, big)
+	c.draw_rect(rect, GOLD.darkened(0.3), false, 3.0)
+
+
+func _dungeon_minimap() -> bool:
+	var g := Game.I
+	if g.dungeon == null or not g.dungeon.inside:
+		return false
+	var pp := g.player.global_position
+	_dungeon_draw(minimap, Rect2(Vector2.ZERO, minimap.size), Vector2(pp.x, pp.z), 70.0, false)
+	return true
+
+
+func _dungeon_bigmap(rect: Rect2) -> bool:
+	var g := Game.I
+	if g.dungeon == null or not g.dungeon.inside:
+		return false
+	var md: Dictionary = g.dungeon.map_data()
+	_dungeon_draw(bigmap, rect, Vector2(md.origin.x, md.origin.z), float(md.size) + 20.0, true)
+	bigmap.draw_string(title_font, rect.position + Vector2(0, -14), "%s   (M to close)" % g.dungeon.def().name, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GOLD)
+	return true

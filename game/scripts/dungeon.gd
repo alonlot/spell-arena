@@ -888,7 +888,7 @@ func _spikes(t: Dictionary, d: Dictionary, ph: float, host: bool) -> void:
 			game.audio.sfx("metal", node.global_position, 0.35, 1.6)
 			game.vfx.burst(node.global_position + Vector3(0, 0.1, 0), 10, Color("8a7a66"), Color("5a5048"), 1.0, 0.8, 0.8, Vector3.UP, 1.0, {additive = false, spread = 2.0})
 		if was < 0.75 and ph >= 0.75:
-			game.audio.sfx("blade", node.global_position, 0.7, 0.8)
+			game.audio.sfx("spikes", node.global_position, 0.85)
 	if host and ph >= 0.76 and ph < 0.9:
 		_hurt_in(t, node.global_position + Vector3(0, 0.5, 0), Vector3(float(t.w) * 0.5 - 0.1, 0.6, 1.2), node.global_basis, 22.0 + cur_level * 3.0, Vector3(0, 6.0, 0))
 
@@ -903,7 +903,7 @@ func _blade(t: Dictionary, d: Dictionary, tt: float, host: bool) -> void:
 	var was: bool = d.get("was", false)
 	d.was = near_bottom
 	if near_bottom and not was and node.is_visible_in_tree():
-		game.audio.sfx("whoosh", node.global_position + Vector3(0, 1.0, 0), 0.6, 0.7)
+		game.audio.sfx("pendulum", node.global_position + Vector3(0, 1.0, 0), 0.75)
 	if host and absf(ang) < 0.32:
 		var blade_pos := node.global_position + node.global_basis * Vector3(sin(ang) * 3.3, DungeonGen.DOOR_TOP - 0.15 - cos(ang) * 3.3, 0)
 		var vel := node.global_basis * Vector3(cos(tt * w + float(t.phase)) * 8.0, 2.0, 0)
@@ -934,7 +934,7 @@ func _firejet(t: Dictionary, d: Dictionary, ph: float, host: bool) -> void:
 				for k in 3:
 					game.vfx.flame(np2 + dirv * 0.2, dirv * randf_range(7.0, 10.0) + Vector3(randf() - 0.5, randf() * 0.6, randf() - 0.5), Color(1.0, 0.5, 0.15), randf_range(0.35, 0.6), 0.28)
 			if was < 0.68:
-				game.audio.sfx("fire_loop", node.global_position, 0.8, 1.0)
+				game.audio.sfx("firejet", node.global_position, 0.9)
 		if host:
 			_hurt_in(t, node.global_position + Vector3(0, 1.0, 0), Vector3(DungeonGen.DOOR_W * 0.5, 0.6, 0.5), node.global_basis, 14.0 + cur_level * 2.0,
 				Vector3.ZERO, {type = "burn", duration = 2.0, strength = 0.4}, 0.5)
@@ -999,8 +999,8 @@ func _rockfall(t: Dictionary, d: Dictionary, dt: float, host: bool) -> void:
 			st.hit = true
 			if node.is_visible_in_tree():
 				game.vfx.burst(node.global_position + Vector3(0, 0.3, 0), 30, Color("8a7d6c"), Color("5a5048"), 4.0, 1.0, 1.0, Vector3.UP, 1.0, {additive = false, spread = 2.0})
-				game.audio.sfx("debris", node.global_position, 1.0)
-				game.audio.sfx("crunch", node.global_position, 0.8, 0.8)
+				game.audio.sfx("rockfall", node.global_position, 1.0)
+				game.audio.sfx("debris", node.global_position, 0.7, 0.8)
 				if game.player.global_position.distance_to(node.global_position) < 10.0:
 					game.vfx.shake = minf(1.0, game.vfx.shake + 0.35)
 			if host:
@@ -1219,7 +1219,7 @@ func map_data() -> Dictionary:
 		rs.append({poly = r.poly, seen = visited.has(r.id), state = rooms_state[r.id], kind = r.kind})
 	var cs: Array = []
 	for c in gen.cors:
-		cs.append([Vector2(c.p0.x, c.p0.z), Vector2(c.p0.x, c.p0.z) + Vector2(c.dir.x, c.dir.z) * float(c.len)])
+		cs.append([Vector2(c.p0.x, c.p0.z), Vector2(c.p0.x, c.p0.z) + Vector2(c.dir.x, c.dir.z) * float(c.len), int(c.a), int(c.b)])
 	return {rooms = rs, cors = cs, origin = gen.origin, size = DungeonGen.S * DungeonGen.N}
 
 
@@ -1370,7 +1370,7 @@ func d_rise(rid: int, pos: Vector3, src: String) -> void:
 				var tw := lid.create_tween()
 				tw.tween_property(lid, "position", lid.position + lid.global_basis.z * 0.7 + Vector3(0, -0.3, 0), 0.5).set_trans(Tween.TRANS_QUAD)
 				tw.parallel().tween_property(lid, "rotation:z", 0.5, 0.5)
-				game.audio.sfx("wall_stone", pos, 0.6, 1.3)
+				game.audio.sfx("stone_grind", pos, 0.8)
 			game.vfx.burst(pos + Vector3(0, 0.7, 0), 24, Color("8a8070"), Color("4a4440"), 2.5, 1.0, 1.2, Vector3.UP, 0.7, {additive = false, spread = 1.4})
 		"web", "ceiling":
 			game.vfx.burst(pos + Vector3(0, 4.0, 0), 20, Color("d8d8d0"), Color("a0a098"), 2.0, 0.4, 1.4, Vector3.DOWN, 0.6, {additive = false, spread = 1.0})
@@ -1418,8 +1418,8 @@ func d_chest(id: int, loot: Array) -> void:
 	(ch.light as OmniLight3D).light_energy = 2.5
 	var p: Vector3 = ch.pos
 	game.vfx.burst(p + Vector3(0, 0.8, 0), 40, Color(1.0, 0.85, 0.4), Color.WHITE, 3.0, 0.4, 1.0, Vector3.UP, 0.6)
-	game.audio.sfx("enchant", p, 0.8)
-	game.audio.play("pickup", p)
+	game.audio.sfx("chest", p, 0.9)
+	game.audio.sfx("enchant", p, 0.5, 1.0, 0.4)
 	_spawn_loot(id, loot)
 	print("dungeon: chest %d opened, %d items" % [id, loot.size()])
 
@@ -1465,6 +1465,7 @@ func d_cleared(id: String, secs: int, kills: int, new_level: int) -> void:
 	if kit and kit.parts.portal:
 		var pn: Node3D = kit.parts.portal
 		pn.visible = true
+		game.audio.loop_on(pn, "beam_portal", -4.0, 28.0)
 		game.vfx.burst(pn.global_position + Vector3(0, 2, 0), 60, DEFS[id].color, Color.WHITE, 5.0, 0.6, 1.2)
 	game.music.sting("wave_clear")
 	var lines := "[font_size=34][color=#f0d890]✦ %s is cleared ✦[/color][/font_size]\n\n" % DEFS[id].name

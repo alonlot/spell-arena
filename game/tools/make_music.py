@@ -41,6 +41,8 @@ TRACKS = {
 	"battle_laments_of_the_war": (OGA + "Lament%20of%20the%20War%20-%20Lossless%20FLAC.flac", None, "battle", False, -16.0, None),
 	"boss_epic_boss_battle": (OGA + "Juhani%20Junkala%20-%20Epic%20Boss%20Battle%20%5BSeamlessly%20Looping%5D.wav", None, "boss", True, -16.0, None),
 	"boss_fantasy_choir_3": (OGA + "FantasyChoir24bit.zip", "Fantasy Choir 3.wav", "boss", False, -16.0, None),
+	"dungeon_dungeon_ambience": (OGA + "dungeon002_0.ogg", None, "dungeon", False, -18.0, None),
+	"dungeon_echoes_of_the_past": (OGA + "echoes_of_the_past.wav", None, "dungeon", False, -18.0, None),
 	"sting_wave_start": ("gen:horn", None, "sting", False, -14.0, None),
 	"sting_wave_clear": ("gen:clear", None, "sting", False, -14.0, None),
 	"sting_defeat": ("gen:defeat", None, "sting", False, -14.0, None),
