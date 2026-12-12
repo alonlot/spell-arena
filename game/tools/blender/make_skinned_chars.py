@@ -436,9 +436,8 @@ def finish(base, pieces, name, keep_body_faces=None, body_mat=None):
         drop += comp
     drop = list(set(drop))
     allm = sorted(set(m for m in out_mats if m))
-    for i, f in enumerate(bm.faces):
-        if out_mats[i]:
-            f.material_index = allm.index(out_mats[i])
+    dropset = set(drop)
+    keep_idx = [allm.index(out_mats[i]) for i, f in enumerate(bm.faces) if f not in dropset]
     bmesh.ops.delete(bm, geom=drop, context='FACES')
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context='VERTS')
@@ -446,6 +445,10 @@ def finish(base, pieces, name, keep_body_faces=None, body_mat=None):
     me.materials.clear()
     for m in allm:
         me.materials.append(mat(m))
+    # set the slots only now: the source mesh has fewer slots and indices past them get clamped
+    assert len(keep_idx) == len(me.polygons)
+    me.polygons.foreach_set('material_index', keep_idx)
+    me.update()
     metric_uv(body)
     objs = [body]
     for pc in pieces + knuckles:
@@ -900,8 +903,8 @@ def build_wizard(name='wizard', archmage=False, hat=True):
     blen = 0.34 if archmage else 0.27
     for k in range(nk):
         t = k / (nk - 1)
-        z = hc.z - 0.04 - blen * t
-        w = 0.066 * (1 - t) ** 0.75 + 0.007 + 0.01 * math.sin(t * math.pi)
+        z = hc.z - 0.05 - blen * t
+        w = 0.06 * (1 - t) ** 0.75 + 0.007 + 0.01 * math.sin(t * math.pi)
         d = 0.038 * (1 - 0.65 * t) + 0.008
         y = hc.y - hr.y * 0.6 - 0.055 * math.sin(t * math.pi * 0.6)
         ring = []
@@ -915,10 +918,17 @@ def build_wizard(name='wizard', archmage=False, hat=True):
     beard.cap(ids[0], (hc.x, br[0][0].y + 0.02, br[0][0].z + 0.01), 'c_beard')
     rigid(beard, {'Head': 1.0})
     P.append(beard)
+    yf = hc.y - hr.y + 0.05          # the front of the face
     for s in (1, -1):
-        eye = sphere_piece('eye', (hc.x + s * 0.034, hc.y - hr.y + 0.035, hc.z - 0.005), (0.011, 0.006, 0.007), 'c_eye', 8, 5)
-        rigid(eye, {'Head': 1.0})
-        P.append(eye)
+        eye = sphere_piece('eye', (hc.x + s * 0.034, yf - 0.013, hc.z - 0.005), (0.009, 0.005, 0.006), 'c_eye', 8, 5)
+        brow = sphere_piece('brow', (hc.x + s * 0.037, yf - 0.014, hc.z + 0.017), (0.026, 0.013, 0.009), 'c_beard', 8, 5)
+        mous = sphere_piece('moustache', (hc.x + s * 0.03, yf - 0.03, hc.z - 0.055), (0.036, 0.017, 0.013), 'c_beard', 8, 5)
+        for pc in (eye, brow, mous):
+            rigid(pc, {'Head': 1.0})
+            P.append(pc)
+    nose = sphere_piece('nose', (hc.x, yf - 0.018, hc.z - 0.03), (0.013, 0.02, 0.027), 'c_skin', 8, 6)
+    rigid(nose, {'Head': 1.0})
+    P.append(nose)
     if not archmage and hat:
         # wide-brimmed pointed hat over the hood
         hat = Piece('hat')

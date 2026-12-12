@@ -140,7 +140,7 @@ func _build() -> void:
 		over["c_robe"] = CharMats.tinted("c_robe", robe)
 		over["c_hat"] = CharMats.tinted("c_hat", robe.darkened(0.1))
 		over["c_robe_trim"] = CharMats.tinted("c_robe_trim", trim.lerp(Color(0.85, 0.7, 0.4), 0.45))
-		over["c_eye"] = CharMats.plain(trim, 0.3, 0.0, trim, 7.0)
+		over["c_eye"] = CharMats.plain(trim, 0.3, 0.0, trim, 3.0)
 		over["c_gem"] = CharMats.plain(trim, 0.1, 0.0, trim, 3.0)
 	var scene: PackedScene = load(MODELS % _variant)
 	model = scene.instantiate()
