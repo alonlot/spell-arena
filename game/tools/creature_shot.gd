@@ -36,7 +36,9 @@ func _process(_dt: float) -> bool:
 	if f == 3:
 		g.ui.visible = false
 		if args.has("hour"):
-			g.world.set_time_of_day(float(args.hour), true)
+			var wn := _find_method(main, "set_time_of_day")
+			if wn:
+				wn.call("set_time_of_day", float(args.hour), true)
 		for a in g.actors.duplicate():
 			if a is Enemy:
 				a.global_position += Vector3(0, -60, 0)
@@ -65,13 +67,31 @@ func _process(_dt: float) -> bool:
 			elif e2.ai:
 				e2.ai.atk_len = float(s[5])
 				e2.ai._start(int(s[2]), float(s[3]), String(s[4]), float(s[5]))
+	if args.has("trace") and f > 3 and f % 15 == 0:
+		for a2 in g.actors:
+			if a2 is Enemy and a2.creature != "":
+				var r: Vector3 = a2.global_position - base
+				print("T%d %s t%d %.1f,%.1f,%.1f hp%d %s" % [f, a2.creature, a2.team, r.x, r.y, r.z, int(a2.hp), a2.ai.state if a2.ai else ""])
+	if f >= shot - 3 and g.spells and g.spells.fx:
+		g.spells.fx.set("_blur", 0.0)      # no radial blur from nearby blasts in the still
+		g.spells.fx.set("_chroma", 0.0)
 	if f > shot + 5:
 		quit()
 	return false
 
 
+func _find_method(n: Node, m: String) -> Node:
+	if n.has_method(m):
+		return n
+	for c in n.get_children():
+		var r := _find_method(c, m)
+		if r:
+			return r
+	return null
+
+
 func _ground(p: Vector3) -> Vector3:
-	return Vector3(p.x, Game.I.spells.ground_at(p.x, p.z, p.y + 20.0), p.z)
+	return Vector3(p.x, Game.I.spells.ground_at(p.x, p.z, p.y + 3.0), p.z)
 
 
 ## A posed creature (not in the actor list: no brain, no physics).
@@ -136,14 +156,14 @@ func _scene(n: int) -> void:
 	match n:
 		1:
 			var col := _fight("stone_colossus", c + Vector3(-3.0, 0, -6.0), 1, {level = 0.7})
-			var q := _fight("spider_queen", c + Vector3(5.5, 0, -7.5), 2, {level = 0.7})
+			var q := _fight("spider_queen", c + Vector3(3.8, 0, -6.0), 2, {level = 0.7})
 			for i in 3:
 				_fight("wolf", c + Vector3(-1.5 + i * 1.4, 0, -1.5 - i * 0.7), 2)
 			_fight("giant_spider", c + Vector3(2.5, 0, -3.0), 2)
 			_fight("skeleton", c + Vector3(-5.0, 0, -2.0), 1)
 			staged.append([col, 14, 1, 0.5, "slam", 1.5])
 			staged.append([q, 30, 3, 0.6, "roar", 1.0])
-			_cam(c + Vector3(1.5, 4.5, 9.0), c + Vector3(0.5, 1.4, -5.0), 62.0)
+			_cam(c + Vector3(1.0, 2.8, 4.8), c + Vector3(0.0, 1.3, -4.5), 62.0)
 		2:
 			var bl := _fight("bone_lord", c + Vector3(-3.5, 0, -6.5), 1, {level = 0.7})
 			var li := _fight("lich", c + Vector3(4.0, 0, -8.0), 2, {level = 0.7})
@@ -152,12 +172,12 @@ func _scene(n: int) -> void:
 			_fight("knight_fallback_test", c + Vector3(2.0, 0, -1.0), 1)
 			staged.append([bl, 40, 3, 0.4, "cast_enter", 1.3])
 			staged.append([bl, 8, 2, 0.4, "roar", 1.5])
-			_cam(c + Vector3(0.5, 3.2, 8.0), c + Vector3(0.0, 1.6, -5.5), 62.0)
+			_cam(c + Vector3(0.5, 2.6, 4.6), c + Vector3(0.0, 1.5, -5.0), 62.0)
 			if li:
 				pass
 		3:
-			var tr := _fight("treant", c + Vector3(-4.0, 0, -7.0), 1)
-			var go := _fight("golem", c + Vector3(4.5, 0, -8.0), 2)
+			var tr := _fight("treant", c + Vector3(-3.2, 0, -5.0), 1)
+			var go := _fight("golem", c + Vector3(3.2, 0, -5.5), 2)
 			_fight("slime", c + Vector3(-1.0, 0, -3.0), 2, {variant = "red"})
 			_fight("slime", c + Vector3(1.2, 0, -2.0), 2, {variant = "blue"})
 			_fight("ghoul", c + Vector3(-2.0, 0, -1.0), 1)
@@ -165,4 +185,4 @@ func _scene(n: int) -> void:
 				_fight("bat", c + Vector3(1.0 + i, 0, -5.0 + i), 1)
 			staged.append([tr, 16, 1, 0.5, "cast_shoot", 1.2])
 			staged.append([go, 20, 2, 0.5, "throw", 1.1])
-			_cam(c + Vector3(0.5, 3.6, 8.5), c + Vector3(0.0, 1.4, -5.0), 62.0)
+			_cam(c + Vector3(0.5, 2.8, 4.8), c + Vector3(0.0, 1.3, -4.5), 62.0)
