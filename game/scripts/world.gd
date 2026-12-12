@@ -26,6 +26,7 @@ var _water_mat: ShaderMaterial
 var _fog_mats: Array = []        # [FogMaterial, base density]
 var _fireflies: Array = []
 var _applied := -100.0
+var _sky_restore := 0
 var _tod := {}                   # the blended values last applied (for tests and other scripts)
 
 const DAY_HOUR := 13.0
@@ -59,6 +60,10 @@ func set_time_of_day(hour: float, instant := false) -> void:
 	if instant:
 		time_of_day = _target_hour
 		_apply_time(time_of_day)
+		# full sky radiance update for a jump, then back to the cheap incremental mode
+		if env and env.sky:
+			env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+			_sky_restore = 3
 
 
 ## A preset name ("day", "dusk", "night", "dawn") or an hour as text.
@@ -85,6 +90,10 @@ func darkness() -> float:
 
 
 func _process(dt: float) -> void:
+	if _sky_restore > 0:
+		_sky_restore -= 1
+		if _sky_restore == 0:
+			env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	if _cycle:
 		_target_hour = fposmod(_target_hour + dt * 24.0 / (_minutes_per_day * 60.0), 24.0)
 		time_of_day = _target_hour
@@ -94,7 +103,7 @@ func _process(dt: float) -> void:
 			# about 4 seconds for a big change, eased
 			var step := signf(diff) * minf(absf(diff), maxf(absf(diff) * dt * 1.2, dt * 0.6))
 			time_of_day = fposmod(time_of_day + step, 24.0)
-	if absf(time_of_day - _applied) > 0.002:
+	if absf(time_of_day - _applied) > 0.01:
 		_apply_time(time_of_day)
 
 
