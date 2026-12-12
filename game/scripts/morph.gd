@@ -50,7 +50,7 @@ var mat_skin: Material
 var style := "arcane"
 var wings: Array = []         # MorphParts.Wing (third person)
 var fp_wings: Array = []
-var wing_pose := [1.3, 0.5, 2.5, -0.4]
+var wing_pose := [1.2, 0.5, 2.6, -1.0]
 var flap := 0.0
 var tail: MorphParts.Chain
 var fp_tail: MorphParts.Chain
@@ -72,6 +72,7 @@ var charge_hit: Array = []
 var ability_cd := {}
 var ending := -1.0
 var _skel: Skeleton3D
+var _attach: Array = []       # bone attachments made for claws and horns
 var _bones := {}
 var _layers: Node3D
 var _floor_angle := -1.0
@@ -230,6 +231,7 @@ func _bone_attach(bone: String) -> BoneAttachment3D:
 	var ba := BoneAttachment3D.new()
 	ba.bone_name = bone
 	_skel.add_child(ba)
+	_attach.append(ba)
 	return ba
 
 
@@ -466,7 +468,7 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 		flying = false
 		var hs := Vector2(_vel.x, _vel.z).length()
 		var b := sin(t * 1.6) * 0.04
-		target = [1.25 + b, 0.55, 2.45, -0.45 - hs * 0.01]
+		target = [1.2 + b, 0.5, 2.6, -1.0 - hs * 0.01]
 	elif up:
 		flying = true
 		flap += dt * TAU * 2.3
@@ -951,11 +953,12 @@ func finish(_instant: bool) -> void:
 			c.queue_free()
 	claws.clear()
 	if is_instance_valid(horns):
-		if horns.get_parent() is BoneAttachment3D:
-			horns.get_parent().queue_free()
-		else:
-			horns.queue_free()
+		horns.queue_free()
 	horns = null
+	for ba in _attach:
+		if is_instance_valid(ba):
+			ba.queue_free()
+	_attach.clear()
 	if is_instance_valid(actor) and _floor_angle >= 0.0 and actor is CharacterBody3D:
 		(actor as CharacterBody3D).floor_max_angle = _floor_angle
 	flying = false

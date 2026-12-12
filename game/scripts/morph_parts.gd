@@ -28,7 +28,8 @@ uniform float dissolve = 0.0;
 uniform float flicker = 0.0;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 void fragment() {
-	vec3 c = COLOR.rgb * tint.rgb;
+	// vertex colors hold sRGB palette colors: to linear, or everything comes out pale
+	vec3 c = pow(COLOR.rgb, vec3(2.2)) * tint.rgb;
 	float n = texture(noise_tex, UV * vec2(1.7, 3.1)).r;
 	float pat = 1.0;
 	float edge = 0.0;
@@ -64,7 +65,7 @@ void fragment() {
 	ROUGHNESS = rough;
 	float f = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 3.0);
 	float fl = 1.0 + flicker * (0.35 * sin(TIME * 13.0 + UV.y * 9.0 + n * 6.0));
-	EMISSION = (c * pat * glow * fl + rim_color.rgb * f * rim + rim_color.rgb * edge * glow * 0.3);
+	EMISSION = (c * pat * glow * fl + rim_color.rgb * f * rim * 0.6 + rim_color.rgb * edge * glow * 0.3);
 	%s
 }
 """ % [", depth_draw_always" if transparent else "",
@@ -332,7 +333,7 @@ class Wing:
 				length *= 0.6 + t * 5.0
 			var width := lerpf(0.16, 0.12, t) * span
 			var ca := c1.lerp(c2, t * 0.4)
-			var cb := c2.lerp(c3, smoothstep(0.55, 1.0, t))
+			var cb := c2.lerp(c3, smoothstep(0.55, 1.0, t) * 0.45)
 			_feather(base, dir, length, width, nrm, 0.004 * i * 0.3, ca, cb)
 			if t > 0.9:
 				tips.append(base + dir * length)

@@ -185,8 +185,9 @@ func _begin(k: int) -> void:
 			cp = spot.pos - fwd * 7.0 + spot.side * 4.0 + Vector3(0, 3.0, 0)
 			mid = spot.pos + Vector3(0, 3.5, 0)
 		"wide":
-			cp = spot.pos - fwd * 6.0 + spot.side * 7.0 + Vector3(0, 4.5, 0)
-			mid = spot.pos + fwd * 6.0
+			# high behind the caster, looking down the field
+			cp = spot.pos - fwd * 7.0 - spot.side * 3.0 + Vector3(0, 7.0, 0)
+			mid = spot.pos + fwd * 5.0
 	for f in ts.get("foes", []):
 		var fd: Dictionary = f
 		var fp: Vector3 = spot.pos + fwd * float(fd.get("dist", 12.0)) + spot.side * float(fd.get("side", 0.0))
