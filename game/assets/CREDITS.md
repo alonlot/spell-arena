@@ -57,12 +57,30 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 - Trees, bushes, weapons, knight and wizard: Blender scripts in `game/tools/blender/`
 - Leaf, pine and grass atlases: `game/tools/make_foliage_atlas.py`
 - Castle, village and other buildings: built in code in `game/scripts/structures.gd`
-- Ambient sounds, wind, flight loops, choir, whisper and howl layers: made in code in `game/scripts/audio.gd`
+- UI blips, the spell-weaving hum, choir and howl layers and a few fallback sounds: made in code in `game/scripts/audio.gd`
 - Spell shaders, rune circles, decal textures: `game/shaders/fx/` and `game/scripts/spell_fx.gd`
+
+## Sound effects generated with ElevenLabs
+
+Sound effects generated with ElevenLabs Sound Effects for this game. The files `sfx/<category>_g<n>.ogg`
+are made from text prompts by `game/tools/gen_sfx.py` (it holds every prompt and cuts, loops and
+loudness-matches the takes). Generated categories:
+
+- Spells, per element (fire, ice, lightning, arcane, nature, shadow, holy, water, earth, wind, void, blood, chaos):
+  casts `cast_*`, small impacts `imp_*`, big explosions `blast_*` and `boom`, flight loops `fly_*`
+- Spell kinds: `chain`, beam loops `beam_*`, `shield_up`, `shield_hit`, `heal`, `blink`, `wall_stone`, `wall_ice`,
+  `wall_energy`, `summon`, `rain_fire`, `rain_ice`, `thunder`, `shatter`, `freeze`, `charge`
+- Combat: `swing`, `hit_armor`, `hit_flesh`, `hit_wood`, `bow`, `bow_draw`, `bodyfall`, footsteps `step_stone`,
+  `step_grass`, `step_wood`, `step_armor`
+- Voices (wordless): `grunt`, `pain`, `death`, `chant`, `whisper`
+- Interface: `page`, `forged`, `horn`, `fanfare`, `pickup`, `enchant`, `heartbeat`, `fizzle`
+- Ambience loops: `amb_wind`, `amb_forest`, `amb_river`, `amb_torch`, `amb_battle`
 
 ## Sound effects (CC0), https://opengameart.org
 
-The files in `sfx/` are cut, trimmed and loudness-matched from these packs by `game/tools/make_sfx.py`:
+The CC0 files `sfx/<category>_<n>.ogg` play as extra variations next to the generated ones (`imp_*`,
+`boom`, `heal`, `shatter`, `thunder`, `page`) or alone (`whoosh`, `fire_cast`, `fire_loop`, `zap`, `debris`,
+`crunch`, `splash`, `gong`, `metal`, `wood`, `blade`, `flesh`). The files in `sfx/` are cut, trimmed and loudness-matched from these packs by `game/tools/make_sfx.py`:
 
 - 150 Combat Sound Effects (`150gameeffectsounds.zip`), /content/150-combat-sound-effects. A CC0 collection with sounds from CoMiGo (Bleeps and Bloops), Kenney (Impact Sounds, RPG Audio, Sci-fi Sounds), Kronbits (200 Free SFX) and lentikula (Basic, Druid and Healing Spell Impacts). See the LICENSES.txt file in the pack.
 - 80 CC0 RPG SFX, /content/80-cc0-rpg-sfx

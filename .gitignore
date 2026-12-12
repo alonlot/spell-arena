@@ -9,3 +9,4 @@ game/assets/src/ambientcg/
 game/export/
 __pycache__/
 game/assets/src/sfx_raw/
+game/assets/src/sfx_gen/
