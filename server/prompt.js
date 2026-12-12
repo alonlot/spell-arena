@@ -32,7 +32,7 @@ Effect types:
     cone from the hand), radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2 Hz, shadows bool, blind 0-1 (dazzles enemies looking at it) }
 
 Status: { type "burn"|"poison"|"freeze"|"slow"|"stun"|"levitate"|"blind"|"shrink"|"weaken", duration 0.3-6, strength 0.1-1 }
-"at":"aim" inside onHit/onExpire/fire means "at the impact point". Nest at most 3 levels deep.
+"at":"aim" inside onHit/onExpire/fire means "at the impact point". onExpire does NOT run when it hits: a payload that must always happen goes in both. Nest at most 3 levels deep.
 Any effect can have "style": one of the element names, to make that part look and sound like another element
 (a fire meteor whose onHit has "style":"earth" bursts into rocks; a holy beam with a "style":"lightning" chain).
 

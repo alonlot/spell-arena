@@ -484,8 +484,9 @@ static func _template(variant: String, lit: bool, fns: Dictionary) -> String:
 			code += "\tvec2 q = UV * 2.0 - 1.0; float s_r = length(q) * 0.7071; float s_a = atan(q.y, q.x); vec2 s_uv = UV * uv_scale;\n"
 			code += "\tfloat s_fres = pow(1.0 - nv, 2.0); float mask = 1.0;\n"
 		"beam":
+			# soft silhouette: a column of light, not a hard-edged tube
 			code += "\tfloat s_r = sqrt(max(0.0, 1.0 - nv * nv)); float s_a = UV.x * 6.2831853 - 3.14159265; vec2 s_uv = UV * uv_scale;\n"
-			code += "\tfloat s_fres = pow(1.0 - nv, 2.0); float mask = 1.0;\n"
+			code += "\tfloat s_fres = pow(1.0 - nv, 2.0); float mask = smoothstep(0.0, 0.75, nv);\n"
 		_:
 			code += "\tfloat s_r = sqrt(max(0.0, 1.0 - nv * nv)); float s_a = atan(NORMAL.y, NORMAL.x); vec2 s_uv = UV * uv_scale;\n"
 			code += "\tfloat s_fres = pow(1.0 - nv, 2.0); float mask = 1.0;\n"

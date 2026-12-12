@@ -420,7 +420,9 @@ func build_form(form: Node3D, style: String, color: Color, c2: Color, size: floa
 	root.add_child(form)
 	var glow: float = lk.get("glow", 1.0)
 	var ca := bright(color, c2).lerp(c2, 0.2)
-	var h := halo_node(ca, lk.get("accent", c2), minf(size * 1.4 + 0.15, size * 0.9 + 0.45), glow * 0.7, 0.5, 0, 0.0095)
+	# a soft glow around the body; kept dim so it does not wash the composed shape out into a white blob
+	var dark: bool = lk.get("core", "auto") in ["void", "smoky"]
+	var h := halo_node(ca, lk.get("accent", c2), minf(size * 1.2 + 0.15, size * 0.8 + 0.4), glow * (0.3 if dark else 0.5), 0.0 if dark else 0.25, 0, 0.0095)
 	root.add_child(h)
 	if size >= 0.28 and (style == "fire" or lk.get("core", "auto") == "smoky"):
 		root.add_child(haze_node(size * 1.7 + 0.2, 0.025))

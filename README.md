@@ -241,6 +241,9 @@ python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
 godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
 # GDScript copy of the spell rules must match spell-schema.js (prints "mismatches 0")
 bash tools/check_spell_rules.sh
+# cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
+# add --out /abs/prefix --times 0.3,1.0 with xvfb-run (no --headless) to save side-view screenshots
+godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice
 ```
 
 Server side: `npm test` (spell schema, custom looks, prompt size).

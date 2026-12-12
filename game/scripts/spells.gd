@@ -641,7 +641,7 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var outer := MeshInstance3D.new()
 	outer.mesh = cm
-	outer.material_override = Vfx.fresnel_mat(color, 3.0)
+	outer.material_override = Vfx.fresnel_mat(color, 3.0 if smat == null else 1.2)
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(core)
 	node.add_child(outer)
@@ -1345,11 +1345,23 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 		if summons.size() >= LIMITS.summons:
 			break
 		var node := Node3D.new()
-		var core := MeshInstance3D.new()
-		core.mesh = _shapes.star if kind == "turret" else _shapes.orb
-		var smat := SpellFx.surface_mat(SpellFx.look_of(ctx.spell, e), "sphere")
-		core.material_override = smat if smat else fx.core_mat(style(e, ctx), color, spell_col2(ctx), 3.0)
-		core.scale = Vector3.ONE * (maxf(0.6, size * 1.6) if kind == "turret" else size)
+		var lk := SpellFx.look_of(ctx.spell, e)
+		var smat := SpellFx.surface_mat(lk, "sphere")
+		var core: Node3D
+		var is_form := false
+		if not lk.form.is_empty():
+			# custom look: the spell's composed body (vfx.form) instead of the plain star or orb
+			var fnode := SpellShapes.build(lk.form, lk.pal, smat, lk.seed + i)
+			if fnode:
+				var body := fx.build_form(fnode, style(e, ctx), color, spell_col2(ctx), maxf(0.9, size * 2.4) if kind == "turret" else maxf(0.6, size * 1.8), lk)
+				core = body.node
+				is_form = true
+		if core == null:
+			var mi := MeshInstance3D.new()
+			mi.mesh = _shapes.star if kind == "turret" else _shapes.orb
+			mi.material_override = smat if smat else fx.core_mat(style(e, ctx), color, spell_col2(ctx), 3.0)
+			mi.scale = Vector3.ONE * (maxf(0.6, size * 1.6) if kind == "turret" else size)
+			core = mi
 		node.add_child(core)
 		var rg: MeshInstance3D = null
 		if kind == "turret":
@@ -1361,7 +1373,7 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 			lights.request(node, Vector3.ZERO, SpellFx.bright(color, spell_col2(ctx)), 1.4, 7.0, style(e, ctx), 0.0, 1.2)
 		add_child(node)
 		var s := {e = e, ctx = ctx, node = node, core = core, ring = rg, t = 0.0, fire_t = randf_range(0.2, 0.6),
-			angle = float(i) / count * TAU, hit_cd = {}, pos = Vector3.ZERO, color = color, kind = kind, size = size}
+			angle = float(i) / count * TAU, hit_cd = {}, pos = Vector3.ZERO, color = color, kind = kind, size = size, form = is_form}
 		if kind == "turret":
 			var p := place(e, ctx, true)
 			if e.get("at", "aim") == "self" or count > 1:
@@ -1394,8 +1406,12 @@ func _update_summon(s: Dictionary, dt: float) -> bool:
 			s.circle.queue_free()
 		return false
 	var pulse := 1.0 + sin(s.t * 6.0) * 0.1
-	s.core.rotation.y += dt * 2.0
-	s.core.rotation.x += dt * 1.3
+	if s.form:
+		if s.kind == "turret":
+			s.core.rotation.y += dt * 1.2
+	else:
+		s.core.rotation.y += dt * 2.0
+		s.core.rotation.x += dt * 1.3
 	if s.kind == "turret":
 		s.ring.rotation = Vector3(s.t * 1.7, s.t * 1.1, 0)
 		s.node.global_position = s.pos + Vector3(0, sin(s.t * 2.0) * 0.2, 0)
@@ -1424,6 +1440,9 @@ func _update_summon(s: Dictionary, dt: float) -> bool:
 		var ctr := c.center()
 		var p := Vector3(ctr.x + cos(s.angle) * R, ctr.y + sin(s.angle * 2.0) * 0.3, ctr.z + sin(s.angle) * R)
 		s.node.global_position = p
+		if s.form:
+			# a composed body faces where it flies (forms point along -Z)
+			s.node.look_at(p + Vector3(-sin(s.angle), 0, cos(s.angle)), Vector3.UP)
 		if s.has("trail_r"):
 			fx.trail_push(s.trail_r, p)
 		if randf() < 0.4:
@@ -1636,6 +1655,15 @@ func light(e: Dictionary, ctx: Dictionary) -> void:
 			node.add_child(core)
 	if halo:
 		node.add_child(halo)
+	if not lk.form.is_empty() and kind in ["orb", "wisp"]:
+		# custom look: the spell's composed body (a lantern, a crystal ...) inside the glow
+		var fnode := SpellShapes.build(lk.form, lk.pal, SpellFx.surface_mat(lk, "sphere"), lk.seed)
+		if fnode:
+			for ch in node.get_children():
+				if ch != halo:
+					ch.queue_free()
+			fnode.scale = Vector3.ONE * (0.32 + energy * 0.03) * (0.8 if kind == "wisp" else 1.0)
+			node.add_child(fnode)
 	var ring: MeshInstance3D = null
 	if kind == "halo" and c:
 		ring = fx.halo_node(cb, acc, 1.2, glow, 1.0, 2, 0.0)
