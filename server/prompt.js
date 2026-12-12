@@ -26,6 +26,8 @@ Effect types:
 - shield: { amount 5-80, duration 1-12, reflect bool (reflects enemy projectiles back) }
 - blink: { distance 2-30, direction "forward"|"back"|"up"|"aim"|"random" }  (teleport the caster; "aim" = to the crosshair)
 - buff: { stat "speed"|"jump"|"damage"|"regen"|"manaRegen"|"lifesteal", amount 0.1-1.5, duration 1-15 }
+- light: { at "aim"|"self"|"follow" (follow = floats at the caster's shoulder), kind "orb"|"wisp"|"flare" (shot up, hangs)|"halo"|"spot" (a
+    cone from the hand), radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2 Hz, shadows bool, blind 0-1 (dazzles enemies looking at it) }
 
 Status: { type "burn"|"poison"|"freeze"|"slow"|"stun"|"levitate"|"blind"|"shrink"|"weaken", duration 0.3-6, strength 0.1-1 }
 "at":"aim" inside onHit/onExpire/fire means "at the impact point". Nest at most 3 levels deep.

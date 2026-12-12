@@ -159,6 +159,7 @@ export class SpellSystem {
       case 'shield': return this.shield(e, ctx);
       case 'blink': return this.blink(e, ctx);
       case 'buff': return this.buff(e, ctx);
+      case 'light': return this.light(e, ctx);
     }
   }
 
@@ -940,6 +941,18 @@ export class SpellSystem {
       this.game.vfx.puff({ x: c.pos.x + Math.cos(a) * 0.8, y: c.pos.y + i * 0.06, z: c.pos.z + Math.sin(a) * 0.8 }, e.color, 0.6, 0.7, { x: 0, y: 1.5, z: 0 });
     }
     this.game.audio.chime(c.center);
+  }
+
+  // A simple version of the native game's light spells: a pooled light and a glow burst where it is cast.
+  light(e, ctx) {
+    const c = ctx.caster;
+    const pos = e.at === 'aim' && e.kind !== 'halo' && e.kind !== 'spot'
+      ? this.place(e, ctx, true).clone().add(new THREE.Vector3(0, e.kind === 'flare' ? 10 : 2.5, 0))
+      : c.center.clone().add(new THREE.Vector3(0, 1, 0));
+    const l = this.game.vfx.claimLight(null, e.color, Math.min(6, e.energy * 2), e.radius);
+    if (l) l.position.copy(pos);
+    this.game.vfx.burst({ pos, count: 16, color: e.color, color2: ctx.spell.colors[1], speed: 2, size: 0.5, life: 0.6 });
+    this.timers.push({ t: Math.min(e.duration, 30), go: () => this.game.vfx.releaseLight(l) });
   }
 
   // ---------- tick ----------

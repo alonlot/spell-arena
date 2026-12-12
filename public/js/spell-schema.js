@@ -3,7 +3,7 @@
 
 export const EFFECT_TYPES = [
   'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
-  'wall', 'summon', 'heal', 'shield', 'blink', 'buff',
+  'wall', 'summon', 'heal', 'shield', 'blink', 'buff', 'light',
 ];
 export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
 export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent', 'bird', 'meteor', 'blade', 'bolt', 'skull'];
@@ -13,6 +13,8 @@ export const SUMMON_KINDS = ['turret', 'orbiter'];
 export const BLINK_DIRS = ['forward', 'back', 'up', 'aim', 'random'];
 export const WALL_SHAPES = ['line', 'ring'];
 export const AT_VALUES = ['self', 'aim'];
+export const LIGHT_AT = ['aim', 'self', 'follow'];
+export const LIGHT_KINDS = ['orb', 'wisp', 'flare', 'halo', 'spot'];
 export const ELEMENTS = ['fire', 'ice', 'lightning', 'arcane', 'nature', 'shadow', 'holy', 'water', 'earth', 'wind', 'void', 'blood', 'chaos'];
 
 export const ELEMENT_COLORS = {
@@ -215,6 +217,19 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
       };
     case 'blink':
       return { ...base, distance: num(e.distance, 2, 30, 10), direction: pick(e.direction, BLINK_DIRS, 'forward') };
+    case 'light':
+      return {
+        ...base,
+        at: pick(e.at, LIGHT_AT, 'aim'),
+        kind: pick(e.kind, LIGHT_KINDS, 'orb'),
+        radius: num(e.radius, 2, 40, 10),
+        energy: num(e.energy, 0.2, 8, 2),
+        duration: num(e.duration, 1, 120, 20),
+        flicker: num(e.flicker, 0, 1, 0.2),
+        pulse: num(e.pulse, 0, 2, 0),
+        shadows: bool(e.shadows),
+        blind: num(e.blind, 0, 1, 0),
+      };
     case 'buff':
       return {
         ...base,
@@ -255,6 +270,7 @@ export function effectPower(e) {
     case 'shield': p = e.amount * 0.5 * (e.reflect ? 1.6 : 1); break;
     case 'blink': p = 6 + e.distance * 0.3; break;
     case 'buff': p = 6 + e.amount * e.duration * 2; break;
+    case 'light': p = 3 + e.radius * 0.1 + e.duration * 0.04 + e.blind * 14; break;
   }
   return p * e.repeat;
 }

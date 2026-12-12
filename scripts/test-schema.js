@@ -92,6 +92,14 @@ test('look fields are clamped and defaulted', () => {
   assert.equal(d.vfx.core, 'auto');
 });
 
+test('light effects are clamped', () => {
+  const s = normalizeSpell({ effects: [{ type: 'light', at: 'follow', kind: 'spot', radius: 999, energy: -1, duration: 1e5, blind: 3, shadows: 'yes' },
+    { type: 'light', at: 'nowhere', kind: 'sun' }] });
+  const [a, b] = s.effects;
+  assert.deepEqual([a.at, a.kind, a.radius, a.energy, a.duration, a.blind, a.shadows], ['follow', 'spot', 40, 0.2, 120, 1, false]);
+  assert.deepEqual([b.at, b.kind, b.radius, b.flicker, b.pulse], ['aim', 'orb', 10, 0.2, 0]);
+});
+
 test('garbage enchantment gives a safe default', () => {
   for (const raw of [null, 'x', { onHit: 'no' }]) {
     const en = normalizeEnchant(raw, 'enchant it');
