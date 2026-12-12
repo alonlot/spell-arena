@@ -7,6 +7,7 @@ extends Node3D
 const LIMITS := {projectiles = 260, beams = 12, zones = 14, walls = 40, summons = 24}
 const WORLD_MASK := 1
 const ALIGNED := ["shard", "spear", "crescent"]
+const FACING := ["bird", "skull", "bolt", "blade"]
 
 var timers: Array = []         # {t, fn}
 var projectiles: Array = []
@@ -18,6 +19,7 @@ var arcs: Array = []
 var _shapes := {}
 var _mat_cache := {}
 var _lit := 0
+var fx: SpellFx
 
 
 func _ready() -> void:
@@ -30,6 +32,8 @@ func _ready() -> void:
 	var disc := CylinderMesh.new(); disc.top_radius = 0.5; disc.bottom_radius = 0.5; disc.height = 0.08; disc.radial_segments = 20
 	var cres := TorusMesh.new(); cres.inner_radius = 0.3; cres.outer_radius = 0.5; cres.rings = 20; cres.ring_segments = 6
 	_shapes = {orb = orb, shard = shard, spear = spear, ring = ring, cube = cube, star = star, disc = disc, crescent = cres}
+	fx = SpellFx.new()
+	add_child(fx)
 
 
 func clear() -> void:
@@ -47,6 +51,7 @@ func clear() -> void:
 	for a in arcs:
 		a.node.queue_free()
 	timers.clear(); projectiles.clear(); beams.clear(); zones.clear(); walls.clear(); summons.clear(); arcs.clear()
+	fx.clear()
 
 
 # ---------------------------------------------------------------- helpers
@@ -71,6 +76,14 @@ func col(e: Dictionary, key := "color", def := Color.WHITE) -> Color:
 func spell_col2(ctx: Dictionary) -> Color:
 	var c: Array = ctx.spell.get("colors", ["#ffffff", "#ffffff"])
 	return Color(c[1]) if c.size() > 1 else Color.WHITE
+
+
+func style(e: Dictionary, ctx: Dictionary) -> String:
+	return SpellFx.style_of(e, ctx.spell)
+
+
+func intensity(ctx: Dictionary) -> float:
+	return float(SpellFx.look(ctx.spell).get("intensity", 1.0))
 
 
 func actors() -> Array:
@@ -123,10 +136,10 @@ func clamp_bounds(p: Vector3, m := 1.0) -> Vector3:
 # ---------------------------------------------------------------- entry point
 func cast(caster: Actor, spell: Dictionary) -> void:
 	var aim := caster.get_aim()
-	var c0 := Color(spell.colors[0]) if spell.has("colors") else Color.WHITE
-	Game.I.audio.play("cast", aim.origin)
-	Game.I.vfx.burst(aim.origin, 25, c0, spell_col2({spell = spell}), 4.0, 0.5, 0.35, aim.dir, 0.6)
-	Game.I.vfx.flash(aim.origin, c0, 8.0, 6.0, 0.2)
+	if caster == Game.I.player:
+		Game.I.player.cast_anim = 1.0
+	Game.I.audio.cast_sound(spell, aim.origin)
+	fx.cast_flourish(caster, aim.origin, aim.dir, spell)
 	var ctx := {caster = caster, spell = spell, team = caster.team, depth = 1, root = true,
 		pos = aim.origin, dir = aim.dir, point = aim.point, target = aim.target, hit_actor = null}
 	run_list(spell.get("effects", []), ctx)
@@ -234,21 +247,26 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 	var size := float(e.get("size", 0.4))
 	var color := col(e)
 	var plain: bool = e.get("plain", false)
+	var shape: String = e.get("shape", "orb")
+	var st := style(e, ctx)
+	var c2 := spell_col2(ctx)
 	var node := Node3D.new()
-	var mi := MeshInstance3D.new()
-	mi.mesh = _shapes.get(e.get("shape", "orb"), _shapes.orb)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mi: Node3D
+	var wings: Array = []
 	if plain:
-		mi.mesh = _shapes.spear
-		mi.material_override = Mats.get_mat("wood")
-		mi.scale = Vector3(size * 0.25, size * 0.9, size * 0.25)
-		mi.rotation.x = -PI / 2.0
+		var arrow := MeshInstance3D.new()
+		arrow.mesh = _shapes.spear
+		arrow.material_override = Mats.get_mat("wood")
+		arrow.scale = Vector3(size * 0.25, size * 0.9, size * 0.25)
+		arrow.rotation.x = -PI / 2.0
+		arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(arrow)
+		mi = arrow
 	else:
-		mi.material_override = glow_mat(color)
-		mi.scale = Vector3.ONE * size
-		if e.get("shape", "orb") in ALIGNED:
-			mi.rotation.x = -PI / 2.0
-	node.add_child(mi)
+		var body := fx.build_projectile(shape, st, color, c2, size, _shapes)
+		node.add_child(body.node)
+		mi = body.mesh
+		wings = body.wings
 	var light: OmniLight3D = null
 	if size >= 0.3 and not plain and _lit < 10:
 		light = OmniLight3D.new()
@@ -259,6 +277,8 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 		_lit += 1
 	add_child(node)
 	node.global_position = pos
+	if not plain and size >= 0.35:
+		Game.I.audio.flight_loop(st, shape, node)
 	var side := dir.cross(Vector3.UP)
 	if side.length_squared() < 1e-4:
 		side = Vector3(1, 0, 0)
@@ -268,8 +288,15 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 		core = pos, pos = pos, vel = dir * float(e.get("speed", 30.0)), t = 0.0, life = float(e.get("lifetime", 3.0)),
 		bounces = int(e.get("bounces", 0)), hit = [], node = node, mesh = mi, light = light, side = side,
 		up2 = side.cross(dir).normalized(), phase = randf() * 6.0, dead = false,
-		homing_target = null, homing_t = 0.0, returning = false, color = color, color2 = spell_col2(ctx), size = size,
+		homing_target = null, homing_t = 0.0, returning = false, color = color, color2 = c2, size = size,
+		shape = shape, style = st, wings = wings, trail_mode = "none",
 	}
+	if not plain and e.get("trail", true):
+		var mode: String = SpellFx.look(ctx.spell).get("trail", "auto")
+		p.trail_mode = "auto" if mode == "ribbon" else mode
+		var want_ribbon: bool = mode == "ribbon" or (mode == "auto" and SpellFx.STYLES[st].ribbon)
+		if want_ribbon and projectiles.size() < 60:
+			p.trail_r = fx.trail_new(color.lerp(c2, 0.3), size * 0.45, 0.18 + size * 0.15)
 	projectiles.append(p)
 	return p
 
@@ -278,6 +305,8 @@ func _kill_projectile(p: Dictionary) -> void:
 	if p.dead and not is_instance_valid(p.node):
 		return
 	p.dead = true
+	if p.has("trail_r"):
+		fx.trail_end(p.trail_r)
 	if p.light:
 		_lit -= 1
 		p.light = null
@@ -341,29 +370,27 @@ func _update_projectile(p: Dictionary, dt: float) -> void:
 		return
 	if p.life <= 0.0:
 		run_list(e.get("onExpire", []), child(p.ctx, p.pos, p.vel))
-		Game.I.vfx.burst(p.pos, 10, p.color, p.color2, 3.0, p.size * 1.5, 0.3)
+		if not e.get("plain", false):
+			fx.impact(p.pos, -p.vel.normalized(), p.color, p.color2, p.style, p.size * 0.7)
 		_kill_projectile(p)
 		return
 	var node: Node3D = p.node
 	node.global_position = p.pos
-	var shape: String = e.get("shape", "orb")
-	if shape in ALIGNED or e.get("plain", false):
+	var shape: String = p.shape
+	if shape in ALIGNED or shape in FACING or e.get("plain", false):
 		if p.vel.length() > 0.01:
 			var up := Vector3.UP if absf(p.vel.normalized().y) < 0.99 else Vector3.RIGHT
 			node.look_at(p.pos + p.vel, up)
-		if not e.get("plain", false):
+		if shape in ALIGNED and not e.get("plain", false):
 			p.mesh.rotation.z = p.t * 8.0
 	elif shape == "disc":
 		p.mesh.rotation.y += dt * 25.0
-	else:
+	elif shape == "orb" or shape == "cube" or shape == "star" or shape == "ring":
 		p.mesh.rotation.x += dt * 4.0
 		p.mesh.rotation.y += dt * 6.0
-	if e.get("trail", true) and not e.get("plain", false):
-		var n := mini(4, 1 + floori(p.size * 3.0))
-		for i in n:
-			var o: Vector3 = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.3 * p.size
-			Game.I.vfx.puff(p.pos + o, p.color if randf() < 0.6 else p.color2, p.size * randf_range(1.4, 2.4), randf_range(0.2, 0.45),
-				Vector3(randf_range(-0.5, 0.5), randf_range(-0.2, 0.6), randf_range(-0.5, 0.5)))
+	fx.animate_projectile(p, dt)
+	if not e.get("plain", false):
+		fx.projectile_tick(p, dt)
 
 
 func _collide_projectile(p: Dictionary, prev: Vector3) -> void:
@@ -426,9 +453,9 @@ func _projectile_hit_actor(p: Dictionary, a: Actor) -> void:
 		a.knockback(p.vel.normalized(), kb)
 	if e.get("plain", false):
 		Game.I.audio.play("thud", p.pos)
-	else:
-		Game.I.audio.play("hit", p.pos)
-	Game.I.vfx.burst(p.pos, int(14 + p.size * 10), p.color, p.color2, 5.0, maxf(0.4, p.size), 0.35)
+	if not e.get("plain", false):
+		fx.impact(p.pos, -p.vel.normalized(), p.color, p.color2, p.style, maxf(0.3, p.size))
+		Game.I.audio.impact_sound(p.style, p.pos, p.size)
 	run_list(e.get("onHit", []), child(p.ctx, p.pos, p.vel, a))
 
 
@@ -439,7 +466,9 @@ func _impact(p: Dictionary, normal: Vector3) -> void:
 		Game.I.vfx.burst(pos, 6, Color("8a7a60"), Color("5a4a3a"), 2.0, 0.3, 0.5, normal, 0.9, {additive = false, gravity = 6.0})
 		Game.I.audio.play("thud", pos)
 	else:
-		Game.I.vfx.burst(pos, int(12 + p.size * 10), p.color, p.color2, 4.0, maxf(0.4, p.size), 0.35, normal, 0.9)
+		fx.impact(pos, normal, p.color, p.color2, p.style, maxf(0.3, p.size), normal.y > 0.5)
+		if e.get("onHit", []).is_empty():
+			Game.I.audio.impact_sound(p.style, pos, p.size)
 	var on_hit: Array = e.get("onHit", [])
 	if not on_hit.is_empty():
 		var v: Vector3 = p.vel
@@ -461,7 +490,9 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	var cm := CylinderMesh.new()
 	cm.top_radius = 1.0; cm.bottom_radius = 1.0; cm.height = 1.0; cm.radial_segments = 12
 	core.mesh = cm
-	core.material_override = glow_mat(color.lerp(Color.WHITE, 0.5), 3.0)
+	var st := style(e, ctx)
+	var bmat := fx.beam_mat(color, spell_col2(ctx), st)
+	core.material_override = bmat
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var outer := MeshInstance3D.new()
 	outer.mesh = cm
@@ -476,9 +507,10 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	add_child(light)
 	add_child(node)
 	beams.append({e = e, ctx = ctx, t = 0.0, node = node, core = core, outer = outer, tick = 0.0, dir = ctx.dir,
-		root = ctx.root, origin = ctx.pos, light = light, color = color})
+		root = ctx.root, origin = ctx.pos, light = light, color = color, style = st, mat = bmat, mark = 0.0,
+		circle = fx.runes(ctx.pos, 0.5, color, spell_col2(ctx), float(e.get("duration", 1.5)), false, ctx.dir, 6.0, 2.5)})
 	ctx.caster.channeling = maxf(ctx.caster.channeling, float(e.get("duration", 1.5)))
-	Game.I.audio.play("zap", ctx.pos)
+	Game.I.audio.beam_start(st, ctx.pos)
 
 
 func _update_beam(b: Dictionary, dt: float) -> bool:
@@ -489,6 +521,8 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 	if b.t >= dur or (b.root and (c == null or not c.can_act())):
 		b.node.queue_free()
 		b.light.queue_free()
+		if is_instance_valid(b.circle):
+			b.circle.queue_free()
 		return false
 	var origin: Vector3 = b.origin
 	if b.root and c:
@@ -531,12 +565,44 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
 	node.basis = Basis.looking_at(dir, up) * Basis(Vector3.RIGHT, PI / 2.0)
 	var fade := minf(1.0, (dur - b.t) * 5.0)
-	b.core.scale = Vector3(w * 0.45 * flick * fade, length, w * 0.45 * flick * fade)
-	b.outer.scale = Vector3(w * 1.4 * flick, length, w * 1.4 * flick)
+	var grow := minf(1.0, b.t * 8.0)
+	b.core.scale = Vector3(w * 1.1 * flick * fade * grow, length, w * 1.1 * flick * fade * grow)
+	b.outer.scale = Vector3(w * 1.6 * flick * grow, length, w * 1.6 * flick * grow)
+	b.mat.set_shader_parameter("length_m", length)
+	b.mat.set_shader_parameter("alpha", fade)
 	b.light.global_position = end
-	Game.I.vfx.burst(end, 3, b.color, spell_col2(b.ctx), 5.0, 0.5 + w, 0.25)
+	if is_instance_valid(b.circle):
+		var up2 := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
+		b.circle.global_transform = Transform3D(Basis.looking_at(-dir, up2), origin + dir * 0.4)
+	var c2 := spell_col2(b.ctx)
+	var vfx: Vfx = Game.I.vfx
+	var back := -dir
+	if not h.is_empty() and target == null:
+		back = h.normal
+	for i in 2:
+		vfx.streak(end, (back + Vfx.rand_dir() * 0.9).normalized() * randf_range(4.0, 9.0), c2 if randf() < 0.5 else b.color, 0.08 + w * 0.2, 0.35, 9.0)
+	vfx.glow(end, Vector3.ZERO, b.color, 1.2 + w * 3.0, 0.08)
+	match b.style:
+		"fire", "chaos":
+			vfx.flame(end, back * 2.0 + Vector3(0, 1.5, 0), b.color, 0.8 + w * 2.0, 0.4)
+			if randf() < 0.3:
+				vfx.smoke(end, Vector3(0, 1.5, 0), SpellFx.STYLES.fire.smoke, 1.0, 1.5, 0.4)
+		"lightning":
+			if randf() < 0.3:
+				fx.bolt(origin, end, b.color, 0.06 + w * 0.2, 0.08, false)
+		"ice":
+			if randf() < 0.2:
+				vfx.debris("ice", end, 1, 4.0, 0.3, 1.0, back, 0.8)
+		"shadow", "void":
+			vfx.smoke(end, back, SpellFx.STYLES.shadow.smoke, 1.0 + w, 0.6, 0.6)
+		"water", "blood":
+			vfx.drop(end, (back + Vfx.rand_dir()).normalized() * 4.0, b.color, 0.2, 0.6)
 	if randf() < 0.5:
-		Game.I.vfx.puff(origin + dir * randf() * length, b.color, 0.3 + w, 0.3)
+		vfx.glow(origin + dir * randf() * length, Vfx.rand_dir() * 0.5, b.color, 0.2 + w, 0.3)
+	b.mark -= dt
+	if b.mark <= 0.0 and not h.is_empty() and target == null and h.normal.y > 0.5:
+		b.mark = 0.5
+		fx.decal(end, SpellFx.STYLES[b.style].decal, 1.6 + w * 2.0, 8.0, b.color)
 	return true
 
 
@@ -557,14 +623,11 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 	var color := col(e)
 	var c2 := spell_col2(ctx)
 	var vfx: Vfx = Game.I.vfx
-	vfx.shell(pos, color, R, 0.35 + R * 0.02, 0.55)
-	vfx.ring(Vector3(pos.x, ground_at(pos.x, pos.z, pos.y + 0.5) + 0.06, pos.z), c2, R * 1.2, 0.5)
-	vfx.burst(pos, int(20 + R * 14), color, c2, R * 3.2, 0.6 + R * 0.12, 0.55, Vector3.ZERO, 1.0, {drag = 3.0})
-	vfx.burst(pos, int(4 + R * 2), Color("9a8f9a"), Color("6a6470"), R * 1.2, 0.8 + R * 0.12, 1.0, Vector3.ZERO, 1.0, {additive = false, up = 1.5, drag = 2.5})
-	vfx.flash(pos, color, 20.0 + R * 6.0, R * 4.0, 0.4)
-	Game.I.audio.play("explosion", pos, minf(1.0, 0.4 + R / 10.0))
+	var st := style(e, ctx)
+	fx.explosion(pos, R, color, c2, st, intensity(ctx))
+	Game.I.audio.explosion_sound(st, pos, R * intensity(ctx), SpellFx.look(ctx.spell).get("sfx", "auto"))
 	var pd := Game.I.player.center().distance_to(pos)
-	vfx.shake = minf(2.0, vfx.shake + maxf(0.0, 1.0 - pd / (R * 4.0 + 4.0)) * (0.3 + R / 8.0))
+	vfx.shake = minf(2.0, vfx.shake + maxf(0.0, 1.0 - pd / (R * 4.0 + 4.0)) * (0.3 + R / 8.0) * intensity(ctx))
 	var dmg := float(e.get("damage", 20.0))
 	var kb := float(e.get("knockback", 10.0))
 	for a in actors():
@@ -591,7 +654,7 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 	if dmg >= 8.0 or absf(kb) >= 15.0:
 		for p in projectiles:
 			if not p.dead and p.team != ctx.team and p.pos.distance_to(pos) < R * 0.8:
-				vfx.burst(p.pos, 8, p.color, Color.WHITE, 3.0, 0.4, 0.25)
+				fx.impact(p.pos, Vector3.UP, p.color, Color.WHITE, p.style, 0.3)
 				_kill_projectile(p)
 
 
@@ -627,6 +690,21 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 	for m in [disc, rg, inner]:
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(m)
+	var st := style(e, ctx)
+	var c2 := spell_col2(ctx)
+	# glowing mist that fills the zone (seen when volumetric fog is on)
+	var fog := FogVolume.new()
+	fog.shape = RenderingServer.FOG_VOLUME_SHAPE_CYLINDER
+	fog.size = Vector3(R * 2.0, 2.4, R * 2.0)
+	fog.position.y = 0.9
+	var fm := FogMaterial.new()
+	fm.density = 0.35 if st in ["shadow", "void"] else 0.18
+	fm.albedo = SpellFx.STYLES[st].smoke
+	fm.emission = color * (0.05 if st in ["shadow", "void"] else 0.35)
+	fm.height_falloff = 1.2
+	fm.edge_fade = 0.4
+	fog.material = fm
+	node.add_child(fog)
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = 1.2
@@ -635,12 +713,17 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 	node.add_child(light)
 	add_child(node)
 	node.global_position = pos + Vector3(0, 0.12, 0)
-	zones.append({e = e, ctx = ctx, pos = pos, node = node, disc = disc, dmat = dmat, ring = rg, inner = inner, t = 0.0, tick = 0.0, color = color, R = R})
-	Game.I.audio.play("whoosh", pos)
+	var circle := fx.runes(pos, R, color, c2, float(e.get("duration", 5.0)), true, Vector3.UP, 5.0 + float(randi() % 4), 2.2)
+	zones.append({e = e, ctx = ctx, pos = pos, node = node, disc = disc, dmat = dmat, ring = rg, inner = inner, t = 0.0, tick = 0.0,
+		color = color, R = R, style = st, fog = fm, circle = circle})
+	fx.decal(pos, SpellFx.STYLES[st].decal, R * 2.0, float(e.get("duration", 5.0)) + 4.0, color)
+	Game.I.audio.zone_sound(st, pos)
 
 
 func _remove_zone(z: Dictionary) -> void:
 	z.node.queue_free()
+	if is_instance_valid(z.circle):
+		z.circle.queue_free()
 	zones.erase(z)
 
 
@@ -658,9 +741,12 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 	z.inner.rotation.y += dt * (signf(pull) * 2.5 if pull != 0.0 else 0.6)
 	z.ring.rotation.y -= dt * 0.4
 	z.node.scale = Vector3.ONE * maxf(0.01, f)
+	z.fog.density = (0.35 if z.style in ["shadow", "void"] else 0.18) * f
 	var R: float = z.R
 	var pos: Vector3 = z.pos
-	for i in ceili(R * 1.2):
+	var vfx: Vfx = Game.I.vfx
+	var c2 := spell_col2(z.ctx)
+	for i in ceili(R * 0.8):
 		var a := randf() * TAU
 		var r := sqrt(randf()) * R
 		var v := Vector3(0, randf_range(0.8, 2.5) + lift * 0.3, 0)
@@ -668,7 +754,34 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 			var k := -1.0 if pull > 0.0 else 1.0
 			v.x = cos(a) * k * 2.0 - sin(a) * 2.0
 			v.z = sin(a) * k * 2.0 + cos(a) * 2.0
-		Game.I.vfx.puff(Vector3(pos.x + cos(a) * r, pos.y + 0.1, pos.z + sin(a) * r), z.color if randf() < 0.6 else spell_col2(z.ctx), randf_range(0.4, 0.9), randf_range(0.5, 1.1), v)
+		var at := Vector3(pos.x + cos(a) * r, pos.y + 0.1, pos.z + sin(a) * r)
+		match z.style:
+			"fire", "chaos":
+				if randf() < 0.6:
+					vfx.flame(at, v * 0.8, z.color, randf_range(0.6, 1.2), randf_range(0.4, 0.8), 1.0, 0.4)
+				elif randf() < 0.3:
+					vfx.smoke(at + Vector3(0, 1.0, 0), v * 0.5, SpellFx.STYLES.fire.smoke, 1.0, 2.0, 0.3)
+			"ice", "water":
+				if randf() < 0.4:
+					vfx.smoke(at, Vector3(v.x * 0.3, 0.2, v.z * 0.3), SpellFx.STYLES[z.style].smoke, 1.0, 1.8, 0.18)
+				vfx.glow(at, v * 0.4, c2.lerp(Color.WHITE, 0.5), 0.15, 1.2, 0.5)
+			"shadow", "void":
+				vfx.smoke(at, v * 0.5, SpellFx.STYLES.shadow.smoke, randf_range(0.8, 1.4), randf_range(1.0, 1.6), 0.55)
+				if randf() < 0.3:
+					vfx.glow(at, v, c2, 0.3, 0.8)
+			"lightning":
+				vfx.glow(at, v, z.color, 0.3, 0.6)
+				if randf() < 0.06:
+					fx.bolt(at, at + Vector3(randf_range(-2, 2), randf_range(1, 3), randf_range(-2, 2)), z.color, 0.05, 0.12, false)
+			"nature":
+				vfx.glow(at, v * 0.5, z.color, 0.3, 1.0)
+				if randf() < 0.05:
+					vfx.debris("leaf", at + Vector3(0, 2, 0), 1, 1.0, 0.3, 2.5, Vector3.UP, 1.0, z.color.lerp(Color(0.4, 0.7, 0.2), 0.5))
+			"earth":
+				if randf() < 0.4:
+					vfx.smoke(at, v * 0.3, SpellFx.STYLES.earth.smoke, 1.0, 1.5, 0.3)
+			_:
+				vfx.puff(at, z.color if randf() < 0.6 else c2, randf_range(0.4, 0.9), randf_range(0.5, 1.1), v)
 	z.tick -= dt
 	var tick: bool = z.tick <= 0.0
 	if tick:
@@ -746,7 +859,7 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 	var color := col(e)
 	for i in pts.size() - 1:
 		add_arc(pts[i], pts[i + 1], color, spell_col2(ctx))
-	Game.I.audio.play("zap", ctx.pos)
+	Game.I.audio.chain_sound(ctx.pos)
 	var c: Actor = ctx.caster if is_instance_valid(ctx.caster) else null
 	for i in targets.size():
 		var a: Actor = targets[i]
@@ -755,12 +868,17 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 			a.take_damage(dmg, c, color)
 		if e.get("status") is Dictionary:
 			a.apply_status(e.status, c)
-		Game.I.vfx.burst(a.center(), 18, color, Color.WHITE, 6.0, 0.5, 0.3)
-		Game.I.vfx.flash(a.center(), color, 12.0, 8.0, 0.2)
+		fx.impact(a.center(), Vector3.UP, color, Color.WHITE, style(e, ctx), 0.5)
 		run_list(e.get("onHit", []), child(ctx, a.center(), ctx.dir, a))
 
 
 func add_arc(a: Vector3, b: Vector3, color: Color, color2: Color) -> void:
+	fx.bolt(a, b, color.lerp(color2, 0.25), 0.12, 0.35)
+	fx.bolt(a, b, Color.WHITE * 0.8, 0.04, 0.25, false)
+	Game.I.vfx.flash(b, color, 10.0, 8.0, 0.25)
+
+
+func _add_arc_old(a: Vector3, b: Vector3, color: Color, color2: Color) -> void:
 	var n := maxi(6, ceili(a.distance_to(b) * 1.5))
 	var node := Node3D.new()
 	var bm := BoxMesh.new()
@@ -810,10 +928,18 @@ func rain(e: Dictionary, ctx: Dictionary) -> void:
 	var R := float(e.get("radius", 5.0))
 	var color := col(e)
 	Game.I.vfx.ring(c + Vector3(0, 0.08, 0), color, R, maxf(0.6, float(e.get("duration", 2.0))))
+	var st := style(e, ctx)
+	fx.runes(c, R, color, spell_col2(ctx), float(e.get("duration", 2.0)) + 0.6, true, Vector3.UP, 7.0, 1.6)
+	var cloud: Color = SpellFx.STYLES[st].smoke.lerp(Color(0.15, 0.15, 0.18), 0.6)
+	for i in int(8 + R * 2):
+		var a0 := randf() * TAU
+		var r0 := sqrt(randf()) * R * 1.1
+		Game.I.vfx.smoke(Vector3(c.x + cos(a0) * r0, c.y + randf_range(17, 21), c.z + sin(a0) * r0), Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.3, 0.3)),
+			cloud, R * 0.45 + 2.0, float(e.get("duration", 2.0)) + 2.5, 0.75, 0.3)
 	var drop := {
 		type = "projectile", color = e.get("color", "#ffffff"), count = 1, spread = 0, speed = float(e.get("speed", 30.0)),
 		size = float(e.get("size", 0.5)), damage = float(e.get("damage", 8.0)), gravity = 0.3, homing = 0, bounces = 0,
-		pierce = false, lifetime = 4.0, knockback = 3.0, path = "straight", shape = e.get("shape", "shard"), trail = true,
+		pierce = false, lifetime = 4.0, knockback = 3.0, path = "straight", shape = e.get("shape", "shard"), trail = true, style = e.get("style"),
 		status = e.get("status"), onHit = e.get("onHit", []), onExpire = [],
 	}
 	var count := clampi(int(e.get("count", 12)), 1, 40)
@@ -872,11 +998,19 @@ func _add_wall_segment(e: Dictionary, ctx: Dictionary, pos: Vector3, yaw: float,
 	bm.subdivide_height = maxi(1, roundi(h / 1.5))
 	var mi := MeshInstance3D.new()
 	mi.mesh = bm
+	var st := style(e, ctx)
+	var look := fx.wall_mat(st, color, spell_col2(ctx))
 	var mat: ORMMaterial3D = (Mats.get_mat("rock") as ORMMaterial3D).duplicate()
 	mat.albedo_color = color.lerp(Color(0.6, 0.58, 0.62), 0.55)
 	mat.emission_enabled = true
 	mat.emission = color * 0.35
-	mi.material_override = mat
+	if look.mat:
+		mi.material_override = look.mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if look.kind == "energy" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if look.kind == "energy":
+			(look.mat as ShaderMaterial).set_shader_parameter("scale", Vector2(length / 2.0, (h + sink) / 2.0))
+	else:
+		mi.material_override = mat
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	var cs := CollisionShape3D.new()
@@ -891,12 +1025,19 @@ func _add_wall_segment(e: Dictionary, ctx: Dictionary, pos: Vector3, yaw: float,
 	node.global_position = pos
 	node.rotation.y = yaw
 	var w := {e = e, ctx = ctx, node = node, body = body, mesh = mi, mat = mat, hp = float(e.get("hp", 80.0)), t = 0.0,
-		base = pos.y, dying = 0.0, tick = 0.0, flash = 0.0, color = color, pos = pos, length = length, h = h, sink = sink}
+		base = pos.y, dying = 0.0, tick = 0.0, flash = 0.0, color = color, pos = pos, length = length, h = h, sink = sink,
+		style = st, kind = look.kind, yaw = yaw}
 	body.set_meta("wall", w)
 	_set_wall_height(w, 0.0)
 	walls.append(w)
-	Game.I.vfx.burst(pos + Vector3(0, 0.2, 0), int(10 + length * 3), Color("9a8a78"), Color("5a5048"), 4.0, 1.2, 0.8, Vector3.ZERO, 1.0,
-		{additive = false, up = 3.0, spread = length * 0.5, gravity = 8.0})
+	var along := Vector3(cos(yaw), 0, -sin(yaw))
+	for i in int(4 + length):
+		var at := pos + along * randf_range(-0.5, 0.5) * length + Vector3(0, 0.3, 0)
+		Game.I.vfx.smoke(at, Vector3(randf_range(-1, 1), randf_range(1.0, 2.5), randf_range(-1, 1)), SpellFx.STYLES.earth.smoke if look.kind == "rock" else SpellFx.STYLES[st].smoke, 1.4, 1.6, 0.5)
+	if look.kind == "rock":
+		Game.I.vfx.debris("rock", pos, int(4 + length), 6.0, 0.5, 1.6, Vector3.UP, 0.8)
+	elif look.kind == "ice":
+		Game.I.vfx.debris("ice", pos, int(4 + length), 6.0, 0.4, 1.4, Vector3.UP, 0.8)
 
 
 func _set_wall_height(w: Dictionary, cur: float) -> void:
@@ -909,7 +1050,8 @@ func damage_wall(w: Dictionary, dmg: float) -> void:
 	if w.is_empty() or w.dying > 0.0 or dmg <= 0.0:
 		return
 	w.hp -= dmg
-	w.mat.emission = Color(0.6, 0.6, 0.6)
+	if w.kind == "rock":
+		w.mat.emission = Color(0.6, 0.6, 0.6)
 	w.flash = 0.08
 	if w.hp <= 0.0:
 		_destroy_wall(w)
@@ -920,8 +1062,15 @@ func _destroy_wall(w: Dictionary, instant := false) -> void:
 		return
 	w.dying = 99.0 if instant else 0.001
 	w.body.collision_layer = 0
-	Game.I.vfx.burst(Vector3(w.pos.x, w.base + w.h * 0.5, w.pos.z), 30, Color("9a8a78"), w.color, 6.0, 1.2, 1.0, Vector3.ZERO, 1.0,
-		{additive = false, gravity = 14.0, spread = 1.5})
+	var mid := Vector3(w.pos.x, w.base + w.h * 0.5, w.pos.z)
+	match w.kind:
+		"rock":
+			Game.I.vfx.debris("rock", mid, int(8 + w.length), 7.0, 0.6, 2.0, Vector3.UP, 1.0)
+			Game.I.vfx.burst(mid, 16, Color("9a8a78"), w.color, 4.0, 1.4, 1.0, Vector3.ZERO, 1.0, {additive = false, spread = 1.5})
+		"ice":
+			Game.I.vfx.debris("ice", mid, int(10 + w.length), 7.0, 0.5, 1.8, Vector3.UP, 1.0)
+		_:
+			Game.I.vfx.burst(mid, 30, w.color, Color.WHITE, 6.0, 0.6, 0.6, Vector3.ZERO, 1.0, {spread = 1.5})
 	if instant:
 		w.node.queue_free()
 		walls.erase(w)
@@ -937,11 +1086,13 @@ func _update_wall(w: Dictionary, dt: float) -> bool:
 			return false
 		return true
 	w.t += dt
+	if randf() < 0.5:
+		fx.wall_tick(Vector3(w.pos.x, w.base, w.pos.z), w.yaw, w.length, w.h, w.color, w.style)
 	var rise := minf(1.0, w.t / 0.3)
 	_set_wall_height(w, w.h * (1.0 - (1.0 - rise) * (1.0 - rise)))
 	if w.flash > 0.0:
 		w.flash -= dt
-		if w.flash <= 0.0:
+		if w.flash <= 0.0 and w.kind == "rock":
 			w.mat.emission = w.color * 0.35
 	if w.t >= float(e.get("duration", 6.0)):
 		_destroy_wall(w)
@@ -979,7 +1130,7 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 		var node := Node3D.new()
 		var core := MeshInstance3D.new()
 		core.mesh = _shapes.star if kind == "turret" else _shapes.orb
-		core.material_override = glow_mat(color, 2.6)
+		core.material_override = fx.core_mat(style(e, ctx), color, spell_col2(ctx), 3.0)
 		core.scale = Vector3.ONE * (maxf(0.6, size * 1.6) if kind == "turret" else size)
 		node.add_child(core)
 		var rg: MeshInstance3D = null
@@ -1004,8 +1155,12 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 				p = (c.global_position if e.get("at", "aim") == "self" else p) + Vector3(cos(a) * 1.8, 0, sin(a) * 1.8)
 			s.pos = Vector3(p.x, p.y + 2.4, p.z)
 			node.global_position = s.pos
+			var gp := Vector3(s.pos.x, ground_at(s.pos.x, s.pos.z, s.pos.y), s.pos.z)
+			fx.pillar(gp, color, 0.5, 6.0, 0.8)
+			s.circle = fx.runes(gp, 1.2, color, spell_col2(ctx), float(e.get("duration", 8.0)), true, Vector3.UP, 3.0, 2.0)
 		else:
 			node.global_position = c.center()
+			s.trail_r = fx.trail_new(color, size * 0.4, 0.25)
 		summons.append(s)
 		Game.I.vfx.burst(s.pos if kind == "turret" else c.center(), 25, color, spell_col2(ctx), 4.0, 0.6, 0.5)
 	Game.I.audio.play("chime", c.center())
@@ -1018,6 +1173,10 @@ func _update_summon(s: Dictionary, dt: float) -> bool:
 	if s.t >= float(e.get("duration", 8.0)) or (s.kind == "orbiter" and (c == null or not c.alive)):
 		Game.I.vfx.burst(s.node.global_position, 15, s.color, Color.WHITE, 3.0, 0.5, 0.4)
 		s.node.queue_free()
+		if s.has("trail_r"):
+			fx.trail_end(s.trail_r)
+		if s.has("circle") and is_instance_valid(s.circle):
+			s.circle.queue_free()
 		return false
 	var pulse := 1.0 + sin(s.t * 6.0) * 0.1
 	s.core.rotation.y += dt * 2.0
@@ -1050,8 +1209,10 @@ func _update_summon(s: Dictionary, dt: float) -> bool:
 		var ctr := c.center()
 		var p := Vector3(ctr.x + cos(s.angle) * R, ctr.y + sin(s.angle * 2.0) * 0.3, ctr.z + sin(s.angle) * R)
 		s.node.global_position = p
-		if randf() < 0.6:
-			Game.I.vfx.puff(p, s.color, s.size * 1.6, 0.3)
+		if s.has("trail_r"):
+			fx.trail_push(s.trail_r, p)
+		if randf() < 0.4:
+			Game.I.vfx.puff(p, s.color, s.size * 1.2, 0.25)
 		for k in s.hit_cd.keys():
 			s.hit_cd[k] -= dt
 			if s.hit_cd[k] <= 0.0:
@@ -1086,9 +1247,9 @@ func heal(e: Dictionary, ctx: Dictionary) -> void:
 	else:
 		c.heal(amount)
 	var color := col(e, "color", Color("6dff8a"))
-	Game.I.vfx.burst(c.center(), 40, color, Color("c0ffc8"), 2.0, 0.6, 1.0, Vector3.ZERO, 1.0, {up = 2.5, spread = 1.0})
+	fx.heal_fx(c, color)
 	Game.I.vfx.ring(c.global_position + Vector3(0, 0.1, 0), color, 2.2, 0.6)
-	Game.I.audio.play("chime", c.center())
+	Game.I.audio.sfx("heal", c.center())
 
 
 func shield(e: Dictionary, ctx: Dictionary) -> void:
@@ -1096,7 +1257,8 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 	var reflect: bool = e.get("reflect", false)
 	c.set_shield(float(e.get("amount", 30.0)), float(e.get("duration", 5.0)), reflect, col(e))
 	Game.I.vfx.shell(c.center(), Color("ffe08a") if reflect else col(e), 1.8, 0.5, 0.5)
-	Game.I.audio.play("chime", c.center())
+	Game.I.vfx.shockwave(c.center(), col(e), 2.5, 0.35, 0.04)
+	Game.I.audio.sfx("gong" if reflect else "charge", c.center(), 0.7)
 
 
 func blink(e: Dictionary, ctx: Dictionary) -> void:
@@ -1124,12 +1286,10 @@ func blink(e: Dictionary, ctx: Dictionary) -> void:
 			_move_blink(c, fwd, dist)
 	var end := c.center()
 	var color := col(e)
-	Game.I.vfx.burst(start, 40, color, spell_col2(ctx), 4.0, 0.7, 0.5)
-	Game.I.vfx.burst(end, 40, color, spell_col2(ctx), 4.0, 0.7, 0.5)
-	Game.I.vfx.flash(end, color, 10.0, 8.0, 0.3)
-	Game.I.audio.play("whoosh", end)
-	if start.distance_to(end) > 1.0:
-		add_arc(start, end, color, spell_col2(ctx))
+	fx.blink_fx(start, end, color, spell_col2(ctx))
+	Game.I.audio.sfx("whoosh", end, 1.0, 0.8)
+	if c == Game.I.player:
+		Game.I.player.fov_kick = 14.0
 
 
 ## Step along the direction; stop before anything solid.
@@ -1169,10 +1329,11 @@ func buff(e: Dictionary, ctx: Dictionary) -> void:
 	c.add_buff(e.get("stat", "speed"), float(e.get("amount", 0.5)), float(e.get("duration", 6.0)))
 	var color := col(e)
 	var p := c.global_position
-	for i in 30:
-		var a := float(i) / 30.0 * TAU * 2.0
-		Game.I.vfx.puff(Vector3(p.x + cos(a) * 0.8, p.y + i * 0.06, p.z + sin(a) * 0.8), color, 0.6, 0.7, Vector3(0, 1.5, 0))
-	Game.I.audio.play("chime", c.center())
+	for i in 40:
+		var a := float(i) / 40.0 * TAU * 2.0
+		Game.I.vfx.glow(Vector3(p.x + cos(a) * 0.8, p.y + i * 0.05, p.z + sin(a) * 0.8), Vector3(-sin(a), 1.2, cos(a)) * 1.5, color, 0.35, 0.8, 1.0)
+	fx.runes(p, 1.3, color, spell_col2(ctx), 0.9, true, Vector3.UP, 4.0, 2.5)
+	Game.I.audio.sfx("charge", c.center(), 0.7)
 
 
 # ---------------------------------------------------------------- tick

@@ -17,6 +17,12 @@ var recoil := 0.0
 var bob := 0.0
 var book_flash := 0.0
 var weave_color := Color(0, 0, 0, 0)
+var fov_kick := 0.0           # degrees added to the view (blink, big blasts)
+var cast_anim := 0.0          # 1 at the moment of a cast, falls to 0
+var land_dip := 0.0
+var _air_vy := 0.0
+var _was_floor := true
+var _step_t := 0.0
 var _fp: Node3D               # camera-space rig
 var _r_pivot: Node3D
 var _l_pivot: Node3D
@@ -372,6 +378,27 @@ func _view(dt: float) -> void:
 	camera.v_offset = absf(cos(bob)) * 0.04 * bob_amt + randf_range(-1, 1) * shake * 0.06
 	recoil = maxf(0.0, recoil - dt * 4.0)
 	book_flash = maxf(0.0, book_flash - dt)
+	cast_anim = maxf(0.0, cast_anim - dt * 3.5)
+	fov_kick = move_toward(fov_kick, 0.0, dt * 30.0)
+	# landing: the view dips by how hard you hit the ground
+	var on_floor := is_on_floor()
+	if not on_floor:
+		_air_vy = minf(_air_vy, velocity.y)
+	elif not _was_floor:
+		land_dip = clampf(-_air_vy / 14.0, 0.0, 1.0) * 0.18
+		if _air_vy < -6.0:
+			Game.I.audio.sfx("step", global_position, 0.7, 0.8)
+		_air_vy = 0.0
+	_was_floor = on_floor
+	land_dip = move_toward(land_dip, 0.0, dt * 0.6)
+	camera.position.y -= land_dip
+	if on_floor and hs > 1.0:
+		_step_t -= dt * hs / 2.6
+		if _step_t <= 0.0:
+			_step_t = 1.0
+			Game.I.audio.sfx("step", global_position, 0.25, randf_range(0.9, 1.1))
+	var sprinting := hs > WALK + 1.0
+	camera.fov = lerpf(camera.fov, 78.0 + (6.0 if sprinting else 0.0) + fov_kick, minf(1.0, dt * 8.0))
 	# right hand: rest -> wind-up -> strike -> rest
 	var d: Dictionary = Weapons.DATA[weapon.type]
 	var rest_p := Vector3(0.3, -0.3, -0.5)
@@ -411,14 +438,19 @@ func _view(dt: float) -> void:
 			var k3 := clampf((swing_t - wu - 0.12) / 0.18, 0.0, 1.0)
 			p = a_p.lerp(b_p, ease(k2, 0.4)).lerp(p, k3)
 			r = a_r.lerp(b_r, ease(k2, 0.4)).lerp(r, k3)
+	# casting: the weapon hand pushes forward, the book opens toward the target
+	var ca := ease(cast_anim, 0.6)
+	p += Vector3(-0.06, 0.06, -0.2) * ca
+	r += Vector3(-0.5, 0.1, 0.15) * ca
 	_r_pivot.position = p - Vector3(0, 0, -recoil * 0.05)
 	_r_pivot.rotation = r
 	# left hand: the spellbook
 	var lp := Vector3(-0.27, -0.27, -0.42) + Vector3(-sin(bob) * 0.01, absf(cos(bob)) * 0.012, 0) * bob_amt
 	if book_flash > 0.0:
 		lp += Vector3(0.03, 0.03, -0.04) * book_flash
+	lp += Vector3(0.08, 0.05, -0.12) * ca
 	_l_pivot.position = lp
-	_l_pivot.rotation = Vector3(0.1, -0.35, 0.25)
+	_l_pivot.rotation = Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25)
 	if weave_color.a > 0.0:
 		_book_light.light_color = weave_color
 		_book_light.light_energy = 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.4

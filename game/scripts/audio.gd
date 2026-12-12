@@ -1,7 +1,9 @@
 class_name GameAudio
 extends Node
-## All sounds are made in code at startup (no sound files). play(name, pos, volume) plays one
-## in 3D; shout() lets an enemy speak its spell name with the system text-to-speech voice.
+## Two kinds of sounds: recorded CC0 samples in assets/sfx (sfx(category, ...) picks a random
+## variant) and sounds made in code at startup (play(name, ...)). Spell sounds are layered per
+## element style, far blasts arrive late (speed of sound), and a reverb bus gives them a tail.
+## shout() lets an enemy speak its spell name with the system text-to-speech voice.
 
 const RATE := 22050
 var tts := true
@@ -12,16 +14,31 @@ var _hum: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _voice_id := ""
 var _shout_t := 0.0
+var _bank := {}           # category -> Array[AudioStream]
+var _loops := 0
+
+const CAST := {"fire": "fire_cast", "ice": "charge", "lightning": "zap", "arcane": "charge", "nature": "whoosh", "shadow": "imp_shadow",
+	"holy": "heal", "water": "splash", "earth": "whoosh", "wind": "whoosh", "void": "imp_shadow", "blood": "flesh", "chaos": "fire_cast"}
+const IMPACT := {"fire": "imp_fire", "ice": "imp_ice", "lightning": "imp_lightning", "arcane": "imp_arcane", "nature": "imp_nature",
+	"shadow": "imp_shadow", "holy": "heal", "water": "imp_water", "earth": "imp_earth", "wind": "imp_wind", "void": "imp_shadow",
+	"blood": "flesh", "chaos": "imp_arcane"}
+## vfx.sfx of a spell: an extra signature layer. Names that are not files are made in code.
+const SIGNATURE := {"roar": "fire_loop", "crackle": "zap", "chime": "heal", "boom": "boom", "whisper": "@whisper", "choir": "@choir",
+	"thunder": "thunder", "shatter": "shatter", "splash": "splash", "howl": "@howl"}
 
 
 func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	_make_all()
-	for i in 28:
+	_load_bank()
+	_make_buses()
+	for i in 40:
 		var p := AudioStreamPlayer3D.new()
-		p.unit_size = 6.0
-		p.max_distance = 90.0
+		p.unit_size = 7.0
+		p.max_distance = 140.0
 		p.attenuation_filter_cutoff_hz = 9000.0
+		p.attenuation_filter_db = -18.0
+		p.bus = "SFX"
 		add_child(p)
 		_pool.append(p)
 	_hum = AudioStreamPlayer.new()
@@ -41,19 +58,182 @@ func _ready() -> void:
 		var v := DisplayServer.tts_get_voices_for_language("en")
 		if not v.is_empty():
 			_voice_id = v[0]
-	print("sounds made in %d ms" % (Time.get_ticks_msec() - t0))
+	print("sounds ready in %d ms, %d sample groups" % [Time.get_ticks_msec() - t0, _bank.size()])
 
 
 func play(sound: String, pos: Vector3, vol := 1.0) -> void:
 	if not _streams.has(sound):
 		return
+	_play_stream(_streams[sound], pos, vol, randf_range(0.93, 1.07))
+
+
+func _play_stream(st: AudioStream, pos: Vector3, vol: float, pitch: float) -> void:
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
-	p.stream = _streams[sound]
+	p.stream = st
 	p.global_position = pos
 	p.volume_db = linear_to_db(maxf(vol, 0.001))
-	p.pitch_scale = randf_range(0.93, 1.07)
+	p.pitch_scale = pitch
 	p.play()
+
+
+func _load_bank() -> void:
+	for f in ResourceLoader.list_directory("res://assets/sfx/"):
+		if not f.ends_with(".ogg"):
+			continue
+		var cat := f.get_basename()
+		cat = cat.substr(0, cat.rfind("_"))
+		var st: AudioStream = load("res://assets/sfx/" + f)
+		if st == null:
+			continue
+		if not _bank.has(cat):
+			_bank[cat] = []
+		_bank[cat].append(st)
+
+
+func _make_buses() -> void:
+	if AudioServer.get_bus_index("SFX") >= 0:
+		return
+	AudioServer.add_bus()
+	var i := AudioServer.bus_count - 1
+	AudioServer.set_bus_name(i, "SFX")
+	AudioServer.set_bus_send(i, "Master")
+	var rv := AudioEffectReverb.new()
+	rv.room_size = 0.55
+	rv.damping = 0.6
+	rv.wet = 0.14
+	rv.dry = 1.0
+	rv.spread = 0.8
+	AudioServer.add_bus_effect(i, rv)
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.5
+	AudioServer.add_bus_effect(0, lim)
+
+
+func has_sfx(cat: String) -> bool:
+	return _bank.has(cat) or _streams.has(cat.trim_prefix("@"))
+
+
+## One random variant of a sample category. delay in seconds (real time).
+func sfx(cat: String, pos: Vector3, vol := 1.0, pitch := 1.0, delay := 0.0) -> void:
+	var st: AudioStream
+	if cat.begins_with("@"):
+		st = _streams.get(cat.substr(1))
+	elif _bank.has(cat):
+		var arr: Array = _bank[cat]
+		st = arr[randi() % arr.size()]
+	if st == null:
+		return
+	var pv := pitch * randf_range(0.94, 1.06)
+	if delay > 0.01:
+		get_tree().create_timer(delay, true, false, true).timeout.connect(func() -> void: _play_stream(st, pos, vol, pv))
+	else:
+		_play_stream(st, pos, vol, pv)
+
+
+func _listener_dist(pos: Vector3) -> float:
+	var cam := get_viewport().get_camera_3d()
+	return cam.global_position.distance_to(pos) if cam else 0.0
+
+
+func _style_of(spell: Dictionary) -> String:
+	return SpellFx.style_of({}, spell)
+
+
+func cast_sound(spell: Dictionary, pos: Vector3) -> void:
+	var st := _style_of(spell)
+	if st == "chaos":
+		st = ["fire", "lightning", "arcane", "void"][randi() % 4]
+	sfx(CAST.get(st, "charge"), pos, 0.6)
+	sfx("whoosh", pos, 0.5, 0.8)
+	play("cast", pos, 0.35)
+	var sig: String = SpellFx.look(spell).get("sfx", "auto")
+	if SIGNATURE.has(sig):
+		sfx(SIGNATURE[sig], pos, 0.7)
+
+
+func impact_sound(style: String, pos: Vector3, size := 0.4) -> void:
+	if style == "chaos":
+		style = ["fire", "lightning", "arcane", "void"][randi() % 4]
+	var v := clampf(0.45 + size * 0.6, 0.4, 1.0)
+	sfx(IMPACT.get(style, "imp_arcane"), pos, v, 1.15 - minf(0.3, size * 0.3))
+	if style == "ice" and size >= 0.5:
+		sfx("shatter", pos, v * 0.6)
+
+
+func explosion_sound(style: String, pos: Vector3, power: float, sig := "auto") -> void:
+	if style == "chaos":
+		style = ["fire", "lightning", "arcane", "void"][randi() % 4]
+	var d := _listener_dist(pos)
+	var delay := d / 343.0 if d > 20.0 else 0.0
+	var v := clampf(0.5 + power / 10.0, 0.5, 1.0)
+	var low := clampf(1.15 - power * 0.04, 0.7, 1.1)
+	sfx("boom", pos, v, low, delay)
+	sfx(IMPACT.get(style, "imp_arcane"), pos, v * 0.8, 1.0, delay * 0.9)
+	if power >= 6.0:
+		play("explosion", pos, v * 0.7)
+	match style:
+		"earth", "void":
+			sfx("debris", pos, v * 0.7, 1.0, delay + 0.15)
+			sfx("crunch", pos, v * 0.5, low, delay)
+		"ice":
+			sfx("shatter", pos, v * 0.8, 1.0, delay + 0.05)
+		"lightning":
+			if power >= 4.0:
+				sfx("thunder", pos, v, 1.0, delay + 0.1)
+		"fire":
+			sfx("fire_loop", pos, v * 0.4, 1.0, delay + 0.1)
+		"water", "blood":
+			sfx("splash", pos, v * 0.7, 1.0, delay)
+	if SIGNATURE.has(sig):
+		sfx(SIGNATURE[sig], pos, v * 0.8, 1.0, delay)
+
+
+func beam_start(style: String, pos: Vector3) -> void:
+	sfx("beam", pos, 0.8)
+	if style == "fire":
+		sfx("fire_cast", pos, 0.5)
+	elif style == "lightning":
+		sfx("zap", pos, 0.6)
+
+
+func zone_sound(style: String, pos: Vector3) -> void:
+	sfx(IMPACT.get(style, "imp_arcane"), pos, 0.6, 0.8)
+	sfx("whoosh", pos, 0.5, 0.7)
+	if style == "fire":
+		sfx("fire_loop", pos, 0.6)
+
+
+func chain_sound(pos: Vector3) -> void:
+	sfx("zap", pos, 0.9)
+	sfx("imp_lightning", pos, 0.6)
+
+
+## A looping flight sound that follows a projectile. Returns null when too many play.
+func flight_loop(style: String, shape: String, parent: Node3D) -> AudioStreamPlayer3D:
+	if _loops >= 6:
+		return null
+	var st: AudioStream
+	if style == "fire" or shape == "meteor":
+		var arr: Array = _bank.get("fire_loop", [])
+		if not arr.is_empty():
+			st = (arr[0] as AudioStream).duplicate()
+			if st is AudioStreamOggVorbis:
+				st.loop = true
+	if st == null:
+		st = _streams.flight
+	var p := AudioStreamPlayer3D.new()
+	p.stream = st
+	p.bus = "SFX"
+	p.unit_size = 4.0
+	p.max_distance = 50.0
+	p.volume_db = -6.0
+	p.pitch_scale = {"lightning": 1.6, "ice": 1.3, "shadow": 0.7, "void": 0.6, "earth": 0.75, "wind": 1.2, "holy": 1.4}.get(style, 1.0) * randf_range(0.95, 1.05)
+	p.autoplay = true
+	parent.add_child(p)
+	_loops += 1
+	p.tree_exiting.connect(func() -> void: _loops -= 1)
+	return p
 
 
 func hum(on: bool) -> void:
@@ -189,6 +369,20 @@ func _make_all() -> void:
 		w[i] = w[i] * k + w[w.size() - m + i] * (1.0 - k)
 	w.resize(w.size() - m)
 	_streams.wind = _wav(w, true)
+	# flight loop: a soft rushing tone with a slow wobble
+	var fl := _noise(2.0, 700, 700, 0.9, func(t): return 0.7 + 0.3 * sin(t * TAU * 6.0))
+	fl = _mix(fl, _tone(2.0, [[180, 0.25, 0], [270, 0.15, 0]], func(_t): return 1.0), 1.0)
+	var fm := int(RATE * 0.3)
+	for i in fm:
+		var k := float(i) / fm
+		fl[i] = fl[i] * k + fl[fl.size() - fm + i] * (1.0 - k)
+	fl.resize(fl.size() - fm)
+	_streams.flight = _wav(fl, true)
+	# signature voices
+	_streams.choir = _wav(_mix(_tone(2.2, [[261.6, 0.6, 0], [329.6, 0.5, 0], [392, 0.5, 0], [523.2, 0.3, 0], [264, 0.3, 0], [395, 0.3, 0]], swell),
+		_noise(2.2, 900, 1200, 0.25, swell), 0.25))
+	_streams.whisper = _wav(_noise(1.6, 2500, 1800, 0.35, func(t): return sin(PI * t) * (0.5 + 0.5 * absf(sin(t * 40.0)))))
+	_streams.howl = _wav(_noise(2.0, 300, 900, 0.06, func(t): return sin(PI * t) * (0.7 + 0.3 * sin(t * 18.0))))
 
 
 func _dec(k: float) -> Callable:
