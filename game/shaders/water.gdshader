@@ -12,6 +12,7 @@ uniform vec3 deep_color : source_color = vec3(0.02, 0.09, 0.1);
 uniform vec3 shallow_color : source_color = vec3(0.16, 0.32, 0.28);
 uniform float clarity = 2.6;
 uniform vec2 flow = vec2(0.6, 0.0);
+uniform float light_mul = 1.0;        // scaled down at night by world.gd
 
 varying vec3 wpos;
 
@@ -42,7 +43,7 @@ void fragment() {
 	if (up2.z > VERTEX.z) off = vec2(0.0);           // do not refract things above the water
 	vec3 refr = textureLod(SCREEN_TEXTURE, SCREEN_UV + off, 0.0).rgb;
 
-	vec3 water = mix(refr * shallow_color * 2.2, deep_color, t);
+	vec3 water = mix(refr * shallow_color * 2.2, deep_color * light_mul, t);
 	float foam = (1.0 - smoothstep(0.0, 0.35, thick)) * smoothstep(0.35, 0.7, texture(foam_noise, uv * 0.3 + TIME * 0.03).r + 0.25);
 
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);

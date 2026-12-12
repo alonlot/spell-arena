@@ -4,9 +4,13 @@ class_name Mats
 
 const TEX := "res://assets/src/textures/%s/%s_%s.jpg"
 const FOLIAGE := preload("res://shaders/foliage.gdshader")
+const BUILDING := preload("res://shaders/building.gdshader")
 
 static var _cache := {}
 static var _tex_cache := {}
+static var _bcache := {}
+static var _noise: NoiseTexture2D
+static var _merged := {}
 
 
 static func tex(name: String, kind: String) -> Texture2D:
@@ -109,7 +113,7 @@ static func _make(name: String) -> Material:
 				Color(0.85, 0.8, 0.75) if name == "bark" else Color(0.7, 0.58, 0.5),
 				"res://assets/src/textures/bark_brown_02/bark_brown_02_nor_gl.jpg", Vector2(1.0, 1.0), 1.0)
 		"leaves": return foliage("res://assets/textures/leaf_cluster.png", true, Color(0.9, 0.95, 0.8))
-		"needles": return foliage("res://assets/textures/pine_branch.png", true, Color(0.75, 0.85, 0.75))
+		"needles": return foliage("res://assets/textures/pine_branch.png", true, Color(0.62, 0.7, 0.6))
 		# characters and weapons
 		"armor_steel", "steel": return pbr("metal_plate", 1.5, Color(0.85, 0.86, 0.9), false, 0.32, 1.0)
 		"mail": return pbr("metal_plate", 6.0, Color(0.45, 0.46, 0.5), false, 0.5, 1.0)
@@ -128,6 +132,95 @@ static func _make(name: String) -> Material:
 		"string": return plain(Color(0.85, 0.8, 0.7), 0.9)
 		"crystal": return plain(Color(0.4, 0.75, 1.0), 0.1, 0.0, Color(0.35, 0.7, 1.0), 4.0)
 	return null
+
+
+## Shared tiling world noise for the weathering in the building shader.
+static func noise() -> NoiseTexture2D:
+	if _noise:
+		return _noise
+	var nz := FastNoiseLite.new()
+	nz.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nz.frequency = 0.012
+	nz.fractal_octaves = 5
+	nz.seed = 99
+	_noise = NoiseTexture2D.new()
+	_noise.width = 512
+	_noise.height = 512
+	_noise.seamless = true
+	_noise.generate_mipmaps = true
+	_noise.noise = nz
+	return _noise
+
+
+## Building material (shaders/building.gdshader) from a Poly Haven texture set.
+## o: uv (repeats per meter), tint, tv (tint variation), moss, streaks, grime, rough, nstr, wear, metal, moss_color
+static func bld(tex_name: String, o := {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = BUILDING
+	m.set_shader_parameter("albedo_tex", tex(tex_name, "diff"))
+	m.set_shader_parameter("normal_tex", tex(tex_name, "nor_gl"))
+	var arm := tex(tex_name, "arm")
+	m.set_shader_parameter("orm_tex", arm)
+	m.set_shader_parameter("has_orm", arm != null)
+	m.set_shader_parameter("noise_tex", noise())
+	m.set_shader_parameter("uv_scale", o.get("uv", 0.4))
+	m.set_shader_parameter("tint", o.get("tint", Color.WHITE))
+	m.set_shader_parameter("tint_var", o.get("tv", 0.12))
+	m.set_shader_parameter("moss", o.get("moss", 0.4))
+	m.set_shader_parameter("streaks", o.get("streaks", 0.4))
+	m.set_shader_parameter("grime", o.get("grime", 0.75))
+	m.set_shader_parameter("rough_mul", o.get("rough", 1.0))
+	m.set_shader_parameter("normal_strength", o.get("nstr", 1.0))
+	m.set_shader_parameter("edge_wear", o.get("wear", 0.0))
+	m.set_shader_parameter("metal", o.get("metal", 0.0))
+	m.set_shader_parameter("anti_tile", o.get("anti", 1.0))
+	if o.has("moss_color"):
+		m.set_shader_parameter("moss_color", o.moss_color)
+	if o.has("emit"):
+		m.set_shader_parameter("emission_color", o.emit)
+		m.set_shader_parameter("emission_energy", o.get("emit_e", 1.0))
+	return m
+
+
+## Night factor (0 day, 1 night) for glowing windows. Called by world.gd.
+static func set_night(n: float) -> void:
+	var g := building("b_glass") as StandardMaterial3D
+	g.emission_energy_multiplier = lerpf(0.0, 3.2, n)
+	var w := get_mat("window") as StandardMaterial3D
+	if w:
+		w.emission_energy_multiplier = lerpf(0.6, 3.2, n)
+
+
+## Materials for the code-built architecture (structures.gd). Unknown names fall back to get_mat.
+static func building(name: String) -> Material:
+	if _bcache.has(name):
+		return _bcache[name]
+	var m: Material
+	match name:
+		"b_wall": m = bld("castle_wall_varriation", {uv = 0.3, tint = Color(0.84, 0.85, 0.84), moss = 0.55, streaks = 0.6})
+		"b_wall_dark": m = bld("castle_wall_varriation", {uv = 0.34, tint = Color(0.66, 0.64, 0.6), moss = 0.7, streaks = 0.5})
+		"b_ashlar": m = bld("medieval_blocks_03", {uv = 0.42, tint = Color(0.95, 0.92, 0.86), moss = 0.35, streaks = 0.5})
+		"b_ashlar_dark": m = bld("castle_wall_slates", {uv = 0.36, tint = Color(0.72, 0.72, 0.72), moss = 0.6, streaks = 0.4})
+		"b_slate": m = bld("grey_roof_tiles", {uv = 0.42, tint = Color(0.78, 0.8, 0.86), moss = 0.35, streaks = 0.2, grime = 0.0, moss_color = Color(0.32, 0.34, 0.16)})
+		"b_tiles": m = bld("clay_roof_tiles_02", {uv = 0.42, tint = Color(0.95, 0.82, 0.74), moss = 0.45, streaks = 0.2, grime = 0.0, moss_color = Color(0.3, 0.32, 0.12)})
+		"b_thatch": m = bld("thatch_roof_angled", {uv = 0.45, tint = Color(0.92, 0.86, 0.72), moss = 0.35, streaks = 0.0, grime = 0.0, tv = 0.08})
+		"b_timber": m = bld("medieval_wood", {uv = 0.7, tint = Color(0.5, 0.4, 0.32), moss = 0.15, streaks = 0.25, wear = 0.35, tv = 0.2})
+		"b_beam": m = bld("weathered_planks", {uv = 0.55, tint = Color(0.55, 0.45, 0.36), moss = 0.15, streaks = 0.2, wear = 0.3, tv = 0.2})
+		"b_planks": m = bld("weathered_planks", {uv = 0.5, tint = Color(0.85, 0.75, 0.62), moss = 0.25, streaks = 0.35, wear = 0.2, tv = 0.18})
+		"b_plaster": m = bld("worn_mossy_plasterwall", {uv = 0.3, tint = Color(1.0, 0.95, 0.86), moss = 0.3, streaks = 0.7, tv = 0.06})
+		"b_plaster_ochre": m = bld("white_plaster_rough_01", {uv = 0.35, tint = Color(0.95, 0.82, 0.62), moss = 0.25, streaks = 0.7, tv = 0.06})
+		"b_cobble": m = bld("cobblestone_floor_01", {uv = 0.62, tint = Color(0.78, 0.76, 0.72), moss = 0.35, streaks = 0.0, grime = 0.45})
+		"b_rock": m = bld("rock_face", {uv = 0.22, moss = 0.6})
+		"b_hay": m = bld("thatch_roof_angled", {uv = 0.8, tint = Color(1.05, 0.95, 0.68), moss = 0.0, streaks = 0.0, grime = 0.3})
+		"b_iron": m = bld("metal_plate", {uv = 0.8, tint = Color(0.3, 0.3, 0.32), moss = 0.0, streaks = 0.3, grime = 0.4, metal = 0.8, rough = 0.9})
+		"b_cloth_red": m = bld("quatrefoil_jacquard_fabric", {uv = 1.0, tint = Color(0.62, 0.1, 0.08), moss = 0.0, streaks = 0.3, grime = 0.5})
+		"b_cloth_blue": m = bld("quatrefoil_jacquard_fabric", {uv = 1.0, tint = Color(0.14, 0.22, 0.55), moss = 0.0, streaks = 0.3, grime = 0.5})
+		"b_canvas": m = bld("fabric_leather_02", {uv = 0.8, tint = Color(1.5, 1.4, 1.2), moss = 0.0, streaks = 0.4, grime = 0.6})
+		"b_glass": m = plain(Color(0.035, 0.03, 0.028), 0.25, 0.0, Color(1.0, 0.6, 0.26), 0.001)
+		"b_dark": m = plain(Color(0.03, 0.028, 0.025), 0.95)
+		_: m = get_mat(name)
+	_bcache[name] = m
+	return m
 
 
 ## Replace materials named in the library on every mesh below node.
@@ -170,3 +263,36 @@ static func mesh_of(path: String) -> ArrayMesh:
 				mesh.surface_set_material(i, m)
 	n.free()
 	return mesh
+
+
+## All meshes of a model merged into one mesh (node transforms applied), keeping each
+## surface's material (library materials where the name is known). Cached per path.
+static func merged_mesh(path: String) -> ArrayMesh:
+	if _merged.has(path):
+		return _merged[path]
+	var n: Node3D = (load(path) as PackedScene).instantiate()
+	var st_by_mat := {}
+	var out := ArrayMesh.new()
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D()
+		var p: Node = mi
+		while p is Node3D:
+			xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		var mesh: Mesh = mi.mesh
+		for s in mesh.get_surface_count():
+			var mat := mesh.surface_get_material(s)
+			if mat and get_mat(mat.resource_name):
+				mat = get_mat(mat.resource_name)
+			if not st_by_mat.has(mat):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st_by_mat[mat] = st
+			(st_by_mat[mat] as SurfaceTool).append_from(mesh, s, xf)
+	for mat in st_by_mat:
+		var st: SurfaceTool = st_by_mat[mat]
+		st.set_material(mat)
+		st.commit(out)
+	n.free()
+	_merged[path] = out
+	return out

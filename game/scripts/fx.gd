@@ -78,7 +78,8 @@ static func _init_mats() -> void:
 	_smoke_pm.turbulence_enabled = true
 
 
-static func torch(pos: Vector3, energy := 2.2) -> Node3D:
+## A fire with light. hero: may cast shadows at night (quality 2); keep these few.
+static func torch(pos: Vector3, energy := 2.2, hero := false) -> Node3D:
 	_init_mats()
 	var root := Node3D.new()
 	root.position = pos
@@ -110,6 +111,11 @@ static func torch(pos: Vector3, energy := 2.2) -> Node3D:
 	l.omni_attenuation = 1.4
 	l.position.y = 0.5
 	l.shadow_enabled = false
+	l.shadow_bias = 0.08
+	l.set_meta("day_e", energy * 0.75)
+	l.set_meta("night_e", energy * 1.5)
+	l.set_meta("hero", hero)
+	l.add_to_group("tod_lamp")
 	l.set_script(preload("res://scripts/flicker.gd"))
 	root.add_child(l)
 	return root
@@ -120,8 +126,26 @@ static func lamp(pos: Vector3) -> OmniLight3D:
 	l.position = pos
 	l.light_color = Color(1.0, 0.68, 0.35)
 	l.light_energy = 0.8
-	l.omni_range = 6.0
+	l.omni_range = 7.0
+	l.set_meta("day_e", 0.35)
+	l.set_meta("night_e", 2.0)
+	l.add_to_group("tod_lamp")
 	l.set_script(preload("res://scripts/flicker.gd"))
+	return l
+
+
+## Warm light behind a window, only on at dusk and night (world.gd switches it).
+static func window_light(pos: Vector3, energy := 1.2, rng_ := 5.0) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = pos
+	l.light_color = Color(1.0, 0.62, 0.3)
+	l.light_energy = 0.0
+	l.omni_range = rng_
+	l.omni_attenuation = 1.2
+	l.shadow_enabled = false
+	l.visible = false
+	l.set_meta("night_e", energy)
+	l.add_to_group("tod_night")
 	return l
 
 

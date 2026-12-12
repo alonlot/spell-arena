@@ -122,6 +122,70 @@ func _ground_cover() -> void:
 	var bushes := {}
 	var ferns := {}
 	var logs := {}
+	var extra := {"celandine_01": {}, "grass_medium_02": {}, "shrub_02": {}, "shrub_04": {}, "tree_stump_01": {},
+		"rock_moss_set_01": {}, "rock_moss_set_02": {}, "moss_01": {}}
+	for tries in 6000:
+		var x := R(-TD.PLAY_HALF, TD.PLAY_HALF)
+		var z := R(-TD.PLAY_HALF, TD.PLAY_HALF)
+		var h := TD.height_at(x, z)
+		if h < TD.WATER_Y + 0.3 or h > 26.0 or TD.road_dist(x, z) < 2.4 or Structures.blocked(x, z, -1.5):
+			continue
+		var sl := TD.slope_at(x, z)
+		if sl > 0.3:
+			continue
+		var fm := TD.forest_mask(x, z)
+		var r := rng.randf()
+		var yaw := Basis(Vector3.UP, R(0.0, TAU))
+		if fm > 0.35:
+			# forest floor: stumps, mossy rocks, moss, shrubs
+			if r < 0.08:
+				var s := R(0.8, 1.2)
+				_push(extra["tree_stump_01"], Transform3D(yaw.scaled(Vector3.ONE * s), Vector3(x, h - 0.08, z)))
+				if maxf(absf(x), absf(z)) < TD.PLAY_HALF:
+					_collider_cyl(x, h - 0.5, z, 0.4 * s, 1.2)
+			elif r < 0.2:
+				var k := "rock_moss_set_01" if rng.randf() < 0.5 else "rock_moss_set_02"
+				_push(extra[k], Transform3D(yaw.scaled(Vector3.ONE * R(0.7, 1.4)), Vector3(x, h - 0.1, z)))
+			elif r < 0.45:
+				_push(extra["moss_01"], Transform3D(yaw.scaled(Vector3.ONE * R(1.0, 2.0)), Vector3(x, h - 0.02, z)))
+			elif r < 0.7:
+				var k := "shrub_02" if rng.randf() < 0.5 else "shrub_04"
+				_push(extra[k], Transform3D(yaw.scaled(Vector3.ONE * R(0.7, 1.2)), Vector3(x, h - 0.05, z)))
+			else:
+				_push(extra["celandine_01"], Transform3D(yaw.scaled(Vector3.ONE * R(0.9, 1.4)), Vector3(x, h - 0.02, z)))
+		elif fm > 0.08 or TD.road_dist(x, z) < 7.0 or TD.lake_dist(x, z) < 1.5 or absf(z - TD.river_z(x)) < 12.0:
+			# meadows near woods, roads and water: tall grass tufts, flowers, a few shrubs
+			if r < 0.45:
+				_push(extra["grass_medium_02"], Transform3D(yaw.scaled(Vector3.ONE * R(0.8, 1.3)), Vector3(x, h - 0.03, z)))
+			elif r < 0.8:
+				_push(extra["celandine_01"], Transform3D(yaw.scaled(Vector3.ONE * R(0.9, 1.5)), Vector3(x, h - 0.02, z)))
+			elif r < 0.9:
+				var k := "shrub_02" if rng.randf() < 0.5 else "shrub_04"
+				_push(extra[k], Transform3D(yaw.scaled(Vector3.ONE * R(0.6, 1.0)), Vector3(x, h - 0.05, z)))
+	# rock faces on the steep mountain sides, turned to face down the slope and sunk in
+	var cliffs := {}
+	var placed := 0
+	for tries in 4000:
+		if placed >= 220:
+			break
+		var x := R(-TD.MAP_HALF + 4.0, TD.MAP_HALF - 4.0)
+		var z := R(-TD.MAP_HALF + 4.0, TD.MAP_HALF - 4.0)
+		var sl := TD.slope_at(x, z)
+		var h := TD.height_at(x, z)
+		if sl < 0.3 or h < 3.0 or Structures.blocked(x, z, 2.0) or TD.road_dist(x, z) < 5.0:
+			continue
+		var n := TD.normal_at(x, z)
+		var yaw := atan2(n.x, n.z)
+		var s := R(2.2, 4.5)
+		var b := Basis(Vector3.UP, yaw + R(-0.3, 0.3)).scaled(Vector3(s, s * R(0.8, 1.3), s))
+		_push(cliffs, Transform3D(b, Vector3(x, h - 0.6 * s, z)))
+		placed += 1
+	_emit(Mats.merged_mesh(MODELS % "rock_face_01"), cliffs, 220.0, true, "cliff")
+	var ranges := {"celandine_01": 38.0, "grass_medium_02": 42.0, "shrub_02": 75.0, "shrub_04": 75.0,
+		"tree_stump_01": 90.0, "rock_moss_set_01": 120.0, "rock_moss_set_02": 120.0, "moss_01": 45.0}
+	for k in extra:
+		var sh: bool = not (k in ["celandine_01", "grass_medium_02", "moss_01"])
+		_emit(Mats.merged_mesh(MODELS % k), extra[k], ranges[k] * (1.0 if quality >= 2 else 0.7), sh, k)
 	for tries in 14000:
 		var x := R(-TD.MAP_HALF + 2.0, TD.MAP_HALF - 2.0)
 		var z := R(-TD.MAP_HALF + 2.0, TD.MAP_HALF - 2.0)
@@ -202,7 +266,7 @@ func _grass() -> void:
 	mat.set_shader_parameter("fade_end", fade)
 	mesh.surface_set_material(0, mat)
 	var lists := {}
-	var density := 14.0 if quality >= 2 else 6.0    # clumps per 10 m2
+	var density := 24.0 if quality >= 2 else 9.0    # clumps per 10 m2
 	var spacing := sqrt(10.0 / density)
 	var x := -TD.PLAY_HALF
 	while x < TD.PLAY_HALF:
@@ -240,18 +304,21 @@ func _grass() -> void:
 	_emit(mesh, small, fade + 6.0, false, "grass")
 
 
-## Three crossed quads, about 1.1 m wide and 0.55 m tall. COLOR.r = height (0 at the root).
+## Five crossed quads of different heights, about 0.9 m across. COLOR.r = height (0 at the root).
 func _grass_clump() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 3:
-		var a := float(i) / 3.0 * PI + 0.3
-		var d := Vector3(cos(a), 0, sin(a)) * 0.55
+	var hs := [0.62, 0.5, 0.7, 0.45, 0.56]
+	for i in 5:
+		var a := float(i) / 5.0 * PI + 0.3 + (0.2 if i % 2 else -0.15)
+		var off := Vector3(cos(a * 3.1), 0, sin(a * 2.3)) * 0.12
+		var d := Vector3(cos(a), 0, sin(a)) * 0.45
 		var n := Vector3(-d.z, 0, d.x).normalized()
-		var hgt := 0.6
-		var lean := Vector3(n.x, 0, n.z) * 0.08
-		var p := [-d, d, d + Vector3(0, hgt, 0) + lean, -d + Vector3(0, hgt, 0) + lean]
-		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		var hgt: float = hs[i]
+		var lean := Vector3(n.x, 0, n.z) * 0.1 * (1.0 if i % 2 else -1.0)
+		var p := [off - d, off + d, off + d + Vector3(0, hgt, 0) + lean, off - d + Vector3(0, hgt, 0) + lean]
+		var fl := i % 2 == 1
+		var uv := [Vector2(1 if fl else 0, 1), Vector2(0 if fl else 1, 1), Vector2(0 if fl else 1, 0), Vector2(1 if fl else 0, 0)]
 		var col := [0.0, 0.0, 1.0, 1.0]
 		for t in [[0, 1, 2], [0, 2, 3]]:
 			for k in t:

@@ -23,7 +23,7 @@ void vertex() {
 	vec3 sway = vec3(sin(t * 0.9 + org.x * 0.07 + org.z * 0.03), 0.0, cos(t * 0.73 + org.z * 0.06)) * 0.22 * w * w * gust;
 	sway += COLOR.b * vec3(sin(t * 3.9 + ph + VERTEX.y), sin(t * 3.1 + ph * 1.3) * 0.6, cos(t * 3.4 + ph)) * 0.045 * w;
 	VERTEX += sway * wind;
-	vshade = leaf ? mix(0.55, 1.0, clamp(w * 1.4, 0.0, 1.0)) : 1.0;
+	vshade = leaf ? mix(0.66, 1.0, clamp(w * 1.4, 0.0, 1.0)) : 1.0;
 }
 
 void fragment() {

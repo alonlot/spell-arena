@@ -17,11 +17,19 @@ TEXTURES = {
     'thatch_roof_angled': '1k', 'wood_planks': '1k',
     # nature and characters
     'bark_brown_02': '1k', 'metal_plate': '1k', 'fabric_leather_02': '1k', 'quatrefoil_jacquard_fabric': '1k',
+    # architecture pass: rubble castle stone, ashlar trims, real roof tiles, weathered wood and plaster
+    'castle_wall_varriation': '2k', 'medieval_blocks_03': '1k', 'clay_roof_tiles_02': '1k', 'grey_roof_tiles': '1k',
+    'weathered_planks': '1k', 'worn_mossy_plasterwall': '1k', 'brown_mud_leaves_01': '1k', 'mossy_rock': '1k',
 }
 MAPS = {'Diffuse': 'diff', 'nor_gl': 'nor_gl', 'arm': 'arm'}
 MODELS = ['rock_07', 'boulder_01', 'namaqualand_boulder_02', 'dead_tree_trunk', 'fern_02', 'large_castle_door',
           'Lantern_01', 'Barrel_01', 'WoodenTable_01', 'kite_shield', 'ornate_medieval_dagger',
-          'ornate_medieval_mace', 'painted_wooden_bench', 'modular_wooden_pier']
+          'ornate_medieval_mace', 'painted_wooden_bench', 'modular_wooden_pier',
+          # props and ground cover
+          'wooden_crate_01', 'wooden_crate_02', 'wine_barrel_01', 'wooden_bucket_01', 'wicker_basket_01',
+          'stone_fire_pit', 'wooden_lantern_01', 'wooden_stool_01', 'tree_stump_01', 'rock_moss_set_01',
+          'rock_moss_set_02', 'shrub_02', 'shrub_04', 'grass_medium_02', 'celandine_01', 'wooden_axe',
+          'wooden_ladder', 'moss_01', 'dry_branches_medium_01', 'rock_face_01']
 HDRI = ('kloofendal_48d_partly_cloudy_puresky', '2k')
 AMBIENTCG = ['Leaf001_1K-JPG']
 

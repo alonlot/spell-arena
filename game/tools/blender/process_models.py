@@ -10,7 +10,17 @@ TARGET = {
     'fern_02': 0, 'large_castle_door': 0, 'Lantern_01': 5000, 'Barrel_01': 0, 'WoodenTable_01': 0,
     'kite_shield': 4000, 'ornate_medieval_dagger': 0, 'ornate_medieval_mace': 0,
     'painted_wooden_bench': 0, 'modular_wooden_pier': 20000,
+    'wooden_crate_01': 1500, 'wooden_crate_02': 1500, 'wine_barrel_01': 2500, 'wooden_bucket_01': 1500,
+    'wicker_basket_01': 2500, 'stone_fire_pit': 3000, 'wooden_lantern_01': 3000, 'wooden_stool_01': 1500,
+    'tree_stump_01': 3000, 'rock_moss_set_01': 6000, 'rock_moss_set_02': 6000, 'shrub_02': 6000,
+    'shrub_04': 6000, 'grass_medium_02': 3000, 'celandine_01': 2500, 'wooden_axe': 1000,
+    'wooden_ladder': 1500, 'moss_01': 2000, 'dry_branches_medium_01': 2500, 'rock_face_01': 6000,
 }
+# optional: only process the names given after "--"
+import sys
+if '--' in sys.argv:
+    only = sys.argv[sys.argv.index('--') + 1:]
+    TARGET = {k: v for k, v in TARGET.items() if k in only}
 
 def tris(objs):
     n = 0
