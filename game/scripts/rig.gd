@@ -1,72 +1,437 @@
 class_name Rig
 extends Node3D
-## A rigid-part character (knight.glb or wizard.glb) with procedural animation.
-## Joints rotate about X: a positive angle swings a limb forward.
+## A skinned character (knight, wizard, hooded wizard, archmage) on one shared humanoid skeleton,
+## animated by blended clips (AnimationTree: a base state machine for locomotion and whole-body states,
+## an upper-body action layer for casts, swings and hit reactions) and procedural layers (RigMod).
+## A training dummy is a static model that wobbles. Built by tools/blender/make_skinned_chars.py and
+## make_char_anims.py.
+##
+## Owners drive it with the legacy fields and animate(): windup > 0 = charging (cast or raised weapon),
+## swing set to 1 = a blow lands, dead_t >= 0 = dead, dead_t = -1 again = alive. Statuses (freeze,
+## burn, stun, levitate) are read from the parent Actor. New calls: play_cast(), play_swing(),
+## push(dir, force), set_status(t, on), set_weapon(name, enchant_color), is_down().
 
+const SK := "Armature/Skeleton3D"
+const ANIMS := "res://assets/models/chars/char_anims.glb"
+const MODELS := "res://assets/models/chars/%s.glb"
+const LOOPS := ["idle", "idle_sword", "idle_shield", "walk", "jog", "sprint", "jump_loop", "cast_idle", "stun", "levitate", "panic", "crouch_idle"]
+## Long weapons held upright in the fist; the rest are held like a sword.
+const POLES := ["staff", "spear", "bow"]
+const FULL := ["sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch"]
+const ACTS := ["cast_enter", "cast_idle", "cast_shoot", "throw", "sword_a", "sword_b", "sword_c", "hit_chest", "hit_head", "stagger", "shield_bash", "block", "punch"]
+const BASES := ["loco", "fall", "land", "stun", "levitate", "panic", "knockdown", "get_up", "death", "death_fly",
+	"sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch"]
+const UPPER := ["spine_01", "spine_02", "spine_03", "neck_01", "Head", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r",
+	"lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
+const FINGERS := ["index", "middle", "ring", "pinky", "thumb"]
+const KNOCKDOWN_FORCE := 13.0
+const FLY_FORCE := 9.0
+## Natural speed of each locomotion clip (m/s) for the blend space.
+const LOCO := [["idle", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]]
+
+static var _lib: AnimationLibrary
+static var _roots := {}
+static var _fist_q := {}
+
+# ---- fields other scripts read or write (kept from the rigid rig)
 var parts := {}
 var kind := "knight"
 var weapon: Node3D
+var weapon_name := ""
 var anim := randf() * 10.0
-var swing := 0.0          # 1 -> 0 during a swing
-var windup := 0.0         # > 0 while raising a weapon or charging a spell
+var swing := 0.0
+var windup := 0.0
 var cast_glow: OmniLight3D
 var dead_t := -1.0
 var pelvis_y := 0.0
-var hit_t := 0.0          # 1 -> 0 after a hit: the body flinches away
+var hit_t := 0.0
 var hit_local := Vector3.BACK
-var fall_sign := -1.0     # -1 falls backward, 1 forward
-var combo := 0            # knights alternate a diagonal cut and a side sweep
+var fall_sign := -1.0
+var combo := 0
+# ---- new
+var look_at_point := Vector3.INF    ## world point the head turns toward (INF = none)
+var tint := Color.WHITE
+var trim := Color.WHITE
+var model: Node3D
+var skeleton: Skeleton3D
+var tree: AnimationTree
+var mod: RigMod
+var shield: Node3D
+var _guard_w := 0.85
+var _built := false
+var _variant := ""
+var _grip_r: BoneAttachment3D
+var _grip_l: BoneAttachment3D
+var _base_pb: AnimationNodeStateMachinePlayback
+var _act_pb: AnimationNodeStateMachinePlayback
 var _flash_t := 0.0
 var _flash_mat: StandardMaterial3D
 var _meshes: Array = []
+var _last_pos := Vector3.ZERO
+var _has_last := false
+var _vel := Vector3.ZERO
+var _prev_swing := 0.0
+var _prev_windup := 0.0
+var _charging := false
+var _act := ""
+var _act_t := 0.0
+var _act_len := 0.0
+var _act_full := false
+var _act_w := 0.0
+var _base := "loco"
+var _air_t := 0.0
+var _land_t := 0.0
+var _kd_t := 0.0
+var _push_force := 0.0
+var _push_at := -10.0
+var _push_dir := Vector3.ZERO
+var _dead_mode := ""
+var _fly_v := Vector3.ZERO
+var _statuses := {}
+var _had := {}
+var _ice_mat: ShaderMaterial
+var _burn_mat: ShaderMaterial
+var _overlay: Material
+var _hip_yaw := 0.0
+var _loco_pos := 0.0
+var _wobble := Vector2.ZERO
+var _wobble_v := Vector2.ZERO
+var _pivot: Node3D
+var _enchant := Color(0, 0, 0, 0)
+var _enchant_light: OmniLight3D
 
 
-static func make(kind_name: String, tint: Color, trim: Color, weapon_name: String) -> Rig:
+static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
 	var r := Rig.new()
 	r.kind = kind_name
-	var over := {}
-	if kind_name == "knight":
-		var t: ORMMaterial3D = (Mats.get_mat("tabard") as ORMMaterial3D).duplicate()
-		t.albedo_color = tint
-		over["tabard"] = t
-	else:
-		var rb: ORMMaterial3D = (Mats.get_mat("robe") as ORMMaterial3D).duplicate()
-		rb.albedo_color = tint
-		over["robe"] = rb
-		var tr: ORMMaterial3D = (Mats.get_mat("robe_trim") as ORMMaterial3D).duplicate()
-		tr.albedo_color = trim
-		over["robe_trim"] = tr
-		over["eye_glow"] = Mats.plain(trim, 0.3, 0.0, trim, 8.0)
-	var body := Mats.model("res://assets/models/%s.glb" % kind_name, over)
-	r.add_child(body)
-	for n in ["pelvis", "torso", "head", "upper_arm_l", "upper_arm_r", "lower_arm_l", "lower_arm_r", "hand_l", "hand_r",
-			"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r", "grip_r", "grip_l"]:
-		var p := body.find_child(n, true, false)
-		if p:
-			r.parts[n] = p
-	if r.parts.has("pelvis"):
-		r.pelvis_y = r.parts.pelvis.position.y
-	if weapon_name != "" and r.parts.has("grip_r"):
-		r.weapon = Mats.model("res://assets/models/%s.glb" % weapon_name)
-		r.parts.grip_r.add_child(r.weapon)
-	if kind_name == "wizard" and r.weapon:
-		r.cast_glow = OmniLight3D.new()
-		r.cast_glow.light_color = trim
-		r.cast_glow.light_energy = 0.4
-		r.cast_glow.omni_range = 3.0
-		r.cast_glow.position = Vector3(0, 0.95, 0)
-		r.weapon.add_child(r.cast_glow)
-	for mi in r.find_children("*", "MeshInstance3D", true, false):
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		r._meshes.append(mi)
-	r._flash_mat = StandardMaterial3D.new()
-	r._flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	r._flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	r._flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	r._flash_mat.albedo_color = Color(1, 1, 1, 0)
+	r.tint = tint_c
+	r.trim = trim_c
+	r.weapon_name = weapon_name_s
 	return r
 
 
+func _ready() -> void:
+	_build()
+
+
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flash_mat.albedo_color = Color(1, 1, 1, 0)
+	_variant = kind
+	if kind == "wizard" and get_parent() is RemotePlayer:
+		_variant = "wizard_hood"
+	if kind == "dummy":
+		_build_dummy()
+		return
+	var over := {}
+	if kind == "knight":
+		over["c_tabard"] = CharMats.tinted("c_tabard", tint)
+		over["c_cape"] = CharMats.tinted("c_cape", tint.darkened(0.25))
+		over["c_plume"] = CharMats.tinted("c_plume", tint.lightened(0.1))
+		over["c_trim"] = CharMats.tinted("c_trim", trim.lerp(Color(0.85, 0.75, 0.5), 0.3))
+	else:
+		var robe := tint
+		over["c_robe"] = CharMats.tinted("c_robe", robe)
+		over["c_hat"] = CharMats.tinted("c_hat", robe.darkened(0.1))
+		over["c_robe_trim"] = CharMats.tinted("c_robe_trim", trim.lerp(Color(0.85, 0.7, 0.4), 0.45))
+		over["c_eye"] = CharMats.plain(trim, 0.3, 0.0, trim, 3.0)
+		over["c_gem"] = CharMats.plain(trim, 0.1, 0.0, trim, 3.0)
+	var scene: PackedScene = load(MODELS % _variant)
+	model = scene.instantiate()
+	model.rotation.y = PI          # the models face +Z; the game faces -Z
+	add_child(model)
+	CharMats.apply(model, over)
+	skeleton = model.get_node(SK)
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_meshes.append(mi)
+	_setup_tree()
+	mod = RigMod.new()
+	skeleton.add_child(mod)
+	mod.setup(skeleton)
+	_grip_r = _attach("hand_r", _grip_transform(true))
+	_grip_l = _attach("lowerarm_l", _shield_transform())
+	if kind == "knight":
+		var sh := Mats.model("res://assets/models/kite_shield.glb")
+		sh.scale = Vector3.ONE * 0.75
+		_grip_l.get_child(0).add_child(sh)
+		shield = sh
+		_add_meshes(sh)
+	set_weapon(weapon_name)
+	if kind != "knight":
+		cast_glow = OmniLight3D.new()
+		cast_glow.light_color = trim
+		cast_glow.light_energy = 0.4
+		cast_glow.omni_range = 3.0
+		cast_glow.shadow_enabled = false
+		add_child(cast_glow)
+
+
+func _add_meshes(n: Node) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_meshes.append(mi)
+	if n is MeshInstance3D:
+		_meshes.append(n)
+
+
+func _attach(bone: String, offset: Transform3D) -> BoneAttachment3D:
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	skeleton.add_child(ba)
+	var holder := Node3D.new()
+	holder.transform = offset
+	ba.add_child(holder)
+	return ba
+
+
+## Where a weapon sits in the right hand: the grip centre in the closed fist. In the T-pose (palm down)
+## the long axis is the model's forward direction turned by a (towards the back of the hand) and b
+## (towards the wrist), in degrees. The angles were fitted so the library clips hold a sword in a guard
+## and a staff upright.
+func _grip_transform(right: bool, a := 0.0, b := 30.0) -> Transform3D:
+	var bi := skeleton.find_bone("hand_r" if right else "hand_l")
+	var hand := skeleton.get_bone_global_rest(bi)
+	var s := -1.0 if right else 1.0
+	var origin := hand.origin + Vector3(s * 0.075, -0.025, 0.0)
+	var ar := deg_to_rad(a)
+	var br := deg_to_rad(b)
+	var y := Vector3(-s * sin(br), sin(ar) * cos(br), cos(ar) * cos(br)).normalized()
+	var x := (Vector3(s, 0, 0) - y * y.dot(Vector3(s, 0, 0))).normalized()
+	var z := x.cross(y)
+	var g := Transform3D(Basis(x, y, z), origin)
+	return hand.affine_inverse() * g
+
+
+## The kite shield on the outside of the left forearm: in the T-pose (palm down) its face looks up
+## (back of the arm) and its top points forward (thumb side), so a raised forearm holds it upright.
+func _shield_transform() -> Transform3D:
+	var bi := skeleton.find_bone("lowerarm_l")
+	var fa := skeleton.get_bone_global_rest(bi)
+	var origin := fa.origin + Vector3(0.14, 0.075, -0.1)
+	var g := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)), origin)
+	return fa.affine_inverse() * g
+
+
+# ---------------------------------------------------------------- animation tree
+static func _library() -> AnimationLibrary:
+	if _lib:
+		return _lib
+	var sc: PackedScene = load(ANIMS)
+	var n := sc.instantiate()
+	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
+	_lib = ap.get_animation_library("")
+	for a in LOOPS:
+		if _lib.has_animation(a):
+			_lib.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	# a closed fist, taken from the sword idle
+	var idle: Animation = _lib.get_animation("idle_sword")
+	for i in idle.get_track_count():
+		if idle.track_get_type(i) != Animation.TYPE_ROTATION_3D:
+			continue
+		var bone := String(idle.track_get_path(i).get_concatenated_subnames())
+		for f in FINGERS:
+			if bone.begins_with(f):
+				_fist_q[bone] = idle.rotation_track_interpolate(i, 0.0)
+	n.free()
+	return _lib
+
+
+static func _anim_node(clip: String, backward := false) -> AnimationNodeAnimation:
+	var a := AnimationNodeAnimation.new()
+	a.animation = clip
+	if backward:
+		a.play_mode = AnimationNodeAnimation.PLAY_MODE_BACKWARD
+	return a
+
+
+static func _tree_root(idle: String) -> AnimationNodeBlendTree:
+	if _roots.has(idle):
+		return _roots[idle]
+	var root := AnimationNodeBlendTree.new()
+	# base: locomotion and whole-body states
+	var base := AnimationNodeStateMachine.new()
+	var loco := AnimationNodeBlendTree.new()
+	var bs := AnimationNodeBlendSpace1D.new()
+	bs.min_space = -7.0
+	bs.max_space = 8.0
+	bs.sync = true
+	for e in LOCO:
+		var clip: String = idle if e[0] == "idle" else e[0]
+		bs.add_blend_point(_anim_node(clip), e[1])
+		if e[1] > 0.0 and e[0] != "sprint":
+			bs.add_blend_point(_anim_node(clip, true), -e[1])
+	loco.add_node("bs", bs)
+	var lts := AnimationNodeTimeScale.new()
+	loco.add_node("ts", lts)
+	loco.connect_node("ts", 0, "bs")
+	loco.connect_node("output", 0, "ts")
+	base.add_node("loco", loco)
+	var clips := {fall = "jump_loop", land = "jump_land", stun = "stun", levitate = "levitate", panic = "panic",
+		knockdown = "knockback", get_up = "get_up", death = "death", death_fly = "knockback"}
+	for s in BASES:
+		if s == "loco":
+			continue
+		var clip2: String = clips.get(s, s)
+		var nd := _anim_node(clip2)
+		if s == "get_up":
+			var gt := AnimationNodeBlendTree.new()
+			gt.add_node("a", nd)
+			var ts2 := AnimationNodeTimeScale.new()
+			gt.add_node("ts", ts2)
+			gt.connect_node("ts", 0, "a")
+			gt.connect_node("output", 0, "ts")
+			base.add_node(s, gt)
+		else:
+			base.add_node(s, nd)
+	_connect_all(base, BASES, 0.22)
+	base.add_transition("Start", "loco", AnimationNodeStateMachineTransition.new())
+	# action layer (upper body)
+	var act := AnimationNodeStateMachine.new()
+	for s in ACTS:
+		act.add_node(s, _anim_node(s))
+	_connect_all(act, ACTS, 0.15)
+	var t := AnimationNodeStateMachineTransition.new()
+	t.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
+	t.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
+	t.xfade_time = 0.1
+	act.remove_transition("cast_enter", "cast_idle")
+	act.add_transition("cast_enter", "cast_idle", t)
+	act.add_transition("Start", "cast_idle", AnimationNodeStateMachineTransition.new())
+	var upper := AnimationNodeBlend2.new()
+	upper.filter_enabled = true
+	for b in UPPER:
+		upper.set_filter_path(NodePath(SK + ":" + b), true)
+	for side in ["l", "r"]:
+		for f in FINGERS:
+			for k in [1, 2, 3]:
+				upper.set_filter_path(NodePath("%s:%s_0%d_%s" % [SK, f, k, side]), true)
+	var ts := AnimationNodeTimeScale.new()
+	root.add_node("base", base)
+	root.add_node("act", act)
+	root.add_node("upper", upper)
+	root.add_node("ts", ts)
+	root.connect_node("upper", 0, "base")
+	root.connect_node("upper", 1, "act")
+	if idle == "idle_sword":
+		# shield bearers keep the shield arm in a guard over everything else
+		var guard := AnimationNodeBlend2.new()
+		guard.filter_enabled = true
+		for b in ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l"]:
+			guard.set_filter_path(NodePath(SK + ":" + b), true)
+		root.add_node("guard_pose", _anim_node("idle_shield"))
+		root.add_node("guard", guard)
+		root.connect_node("guard", 0, "upper")
+		root.connect_node("guard", 1, "guard_pose")
+		root.connect_node("ts", 0, "guard")
+	else:
+		root.connect_node("ts", 0, "upper")
+	root.connect_node("output", 0, "ts")
+	_roots[idle] = root
+	return root
+
+
+static func _connect_all(sm: AnimationNodeStateMachine, names: Array, xfade: float) -> void:
+	for a in names:
+		for b in names:
+			if a == b:
+				continue
+			var t := AnimationNodeStateMachineTransition.new()
+			t.xfade_time = xfade
+			t.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_ENABLED
+			sm.add_transition(a, b, t)
+
+
+func _setup_tree() -> void:
+	tree = AnimationTree.new()
+	tree.add_animation_library("", _library())
+	tree.tree_root = _tree_root("idle_sword" if kind == "knight" else "idle")
+	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	model.add_child(tree)
+	tree.active = true
+	_base_pb = tree.get("parameters/base/playback")
+	_act_pb = tree.get("parameters/act/playback")
+	tree.set("parameters/upper/blend_amount", 0.0)
+	if kind == "knight":
+		tree.set("parameters/guard/blend_amount", 1.0)
+	tree.set("parameters/ts/scale", 1.0)
+	_base_pb.start("loco")
+	_act_pb.start("cast_idle")
+
+
+# ---------------------------------------------------------------- weapons
+## Put a weapon (Weapons.DATA key or model name, "" for none) in the right hand. enchant_color with
+## alpha > 0 makes it glow.
+func set_weapon(weapon_name_s: String, enchant_color := Color(0, 0, 0, 0)) -> void:
+	weapon_name = weapon_name_s
+	_enchant = enchant_color
+	if not _built:
+		return
+	if kind == "dummy":
+		return
+	if weapon and is_instance_valid(weapon):
+		for mi in weapon.find_children("*", "MeshInstance3D", true, false):
+			_meshes.erase(mi)
+		weapon.queue_free()
+		weapon = null
+	_enchant_light = null
+	if weapon_name_s == "":
+		mod.fists.clear()
+		return
+	weapon = Weapons.model(weapon_name_s)
+	var holder: Node3D = _grip_r.get_child(0)
+	if weapon_name_s in POLES:
+		holder.transform = _grip_transform(true, 30.0, 50.0)
+		if weapon_name_s == "staff":
+			weapon.position.y = 0.1       # hold the staff a little below its middle
+	else:
+		holder.transform = _grip_transform(true)
+	holder.add_child(weapon)
+	_add_meshes(weapon)
+	_set_fist("r", true)
+	_set_fist("l", kind == "knight")
+	if enchant_color.a > 0.0:
+		_enchant_light = OmniLight3D.new()
+		_enchant_light.light_color = enchant_color
+		_enchant_light.light_energy = 1.2
+		_enchant_light.omni_range = 2.2
+		_enchant_light.position = Vector3(0, Weapons.tip_len(weapon_name_s) * 0.6, 0)
+		weapon.add_child(_enchant_light)
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		glow.albedo_color = Color(enchant_color.r, enchant_color.g, enchant_color.b) * 0.35
+		for mi in weapon.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = glow
+
+
+func _set_fist(side: String, on: bool) -> void:
+	for bone in _fist_q:
+		if not String(bone).ends_with("_" + side):
+			continue
+		var idx := skeleton.find_bone(bone)
+		if idx < 0:
+			continue
+		if on:
+			mod.fists[idx] = _fist_q[bone]
+		else:
+			mod.fists.erase(idx)
+
+
+func tip_pos() -> Vector3:
+	if weapon and is_instance_valid(weapon) and weapon.is_inside_tree():
+		var l := Weapons.tip_len(weapon_name) if Weapons.DATA.has(weapon_name) else 0.8
+		return weapon.global_transform * Vector3(0, l, 0)
+	return global_position + global_transform.basis.y * 1.4
+
+
+# ---------------------------------------------------------------- events
 ## A hit from world direction dir (the way the blow travels). color tints the flash.
 func hit(dir: Vector3, color := Color.WHITE) -> void:
 	var d := dir
@@ -75,125 +440,428 @@ func hit(dir: Vector3, color := Color.WHITE) -> void:
 		d = -global_transform.basis.z
 	hit_local = (global_transform.basis.inverse() * d.normalized()).normalized()
 	hit_t = 1.0
-	fall_sign = 1.0 if hit_local.z < 0.0 else -1.0
 	_flash_t = 0.12
 	_flash_mat.albedo_color = Color(color.r, color.g, color.b, 0.0).lerp(Color(1, 1, 1, 0), 0.4)
-	for mi in _meshes:
-		mi.material_overlay = _flash_mat
+	if kind == "dummy":
+		_wobble_v += Vector2(hit_local.z, -hit_local.x) * 3.5
+		return
+	if dead_t < 0.0 and _built and _act_w < 0.5 and _kd_t <= 0.0 and not _charging:
+		_play_act("hit_head" if randf() < 0.35 else "hit_chest", false, 0.35)
 
 
+## A push of the given force (from Actor.knockback): big ones knock the character down.
+func push(dir: Vector3, force: float) -> void:
+	_push_force = force
+	_push_at = anim
+	_push_dir = dir
+	if kind == "dummy":
+		var l := global_transform.basis.inverse() * dir
+		_wobble_v += Vector2(l.z, -l.x).normalized() * minf(force, 20.0) * 0.4
+		return
+	if force >= KNOCKDOWN_FORCE and dead_t < 0.0 and _kd_t <= 0.0:
+		_kd_t = 2.4
+		var l2 := global_transform.basis.inverse() * Vector3(dir.x, 0, dir.z)
+		if l2.length() > 0.1:
+			_hip_yaw = 0.0
+		_stop_act()
+
+
+## Start a cast (for joined players' wizards, whose owner sends no wind-up).
+func play_cast() -> void:
+	_play_act("cast_shoot", false, 0.5)
+	if cast_glow:
+		cast_glow.light_energy = 4.0
+
+
+## A weapon blow (same as setting swing to 1).
+func play_swing() -> void:
+	swing = 1.0
+
+
+func set_status(t: String, on: bool) -> void:
+	if on:
+		_statuses[t] = true
+	else:
+		_statuses.erase(t)
+
+
+## True while knocked down or getting up (the owner should not act).
+func is_down() -> bool:
+	return _kd_t > 0.0
+
+
+func _play_act(clip: String, full: bool, length := -1.0) -> void:
+	if not _built or kind == "dummy":
+		return
+	var cur := _act_pb.get_current_node()
+	if _act_w > 0.3 and cur != clip and _act_pb.is_playing():
+		_act_pb.travel(clip)
+	else:
+		_act_pb.start(clip, true)
+	_act = clip
+	_act_t = 0.0
+	var a: Animation = _lib.get_animation(clip) if _lib.has_animation(clip) else null
+	_act_len = length if length > 0.0 else (a.length if a else 0.5)
+	_act_full = full
+
+
+func _stop_act() -> void:
+	_act = ""
+	_charging = false
+
+
+# ---------------------------------------------------------------- per frame
+## speed = horizontal speed (m/s); active = can act; on_floor = standing on ground.
+func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
+	if not _built:
+		_build()
+	anim += dt
+	_tick_flash(dt)
+	var gp := global_position
+	var v := Vector3.ZERO
+	if _has_last and dt > 0.0:
+		v = (gp - _last_pos) / dt
+		if v.length() > 40.0:
+			v = Vector3.ZERO
+	_last_pos = gp
+	_has_last = true
+	_vel = _vel.lerp(v, minf(1.0, dt * 10.0))
+	if kind == "dummy":
+		_animate_dummy(dt)
+		return
+	var st := _gather_statuses()
+	if dead_t >= 0.0:
+		_animate_dead(dt, st)
+		_finish(dt)
+		return
+	if _dead_mode != "":
+		_revive()
+	var frozen := st.has("freeze")
+	tree.set("parameters/ts/scale", 0.0 if frozen else 1.0)
+	# reactions to status changes
+	if st.has("stun") and not _had.has("stun") and _kd_t <= 0.0:
+		_play_act("stagger", true, 0.9)
+	if (st.has("stun") or frozen) and _charging:
+		_charging = false
+		_act = ""
+	_had = st
+	# knockdown timer
+	if _kd_t > 0.0 and not frozen:
+		_kd_t -= dt
+	# air
+	if on_floor:
+		if _air_t > 0.5:
+			_land_t = 0.28
+		_air_t = 0.0
+	else:
+		_air_t += dt
+	_land_t = maxf(0.0, _land_t - dt)
+	# swings and casts from the legacy fields
+	if not frozen:
+		_drive_actions(dt, speed, active)
+	# choose the base state
+	var want := "loco"
+	if _kd_t > 1.55:
+		want = "knockdown"
+	elif _kd_t > 0.0:
+		want = "get_up"
+	elif st.has("stun"):
+		want = "stun" if _act != "stagger" else "stagger"
+	elif st.has("levitate") and not on_floor:
+		want = "levitate"
+	elif st.has("burn") and speed > 1.0:
+		want = "panic"
+	elif _air_t > 0.3:
+		want = "fall"
+	elif _land_t > 0.0:
+		want = "land"
+	elif _act != "" and _act_full and FULL.has(_act) and speed < 1.2:
+		want = _act
+	if not frozen:
+		_travel_base(want)
+	if want == "get_up":
+		tree.set("parameters/base/get_up/ts/scale", 1.35)
+	# locomotion blend: signed speed along the legs, hips turned toward the move direction
+	var fwd := -global_transform.basis.z
+	var right := global_transform.basis.x
+	var hv := Vector3(_vel.x, 0, _vel.z)
+	var sp := speed
+	var lf := hv.dot(fwd)
+	var ls := hv.dot(right)
+	var yaw_t := 0.0
+	var signed_sp := sp
+	if sp > 0.4 and hv.length() > 0.3:
+		var ang := atan2(ls, lf)       # 0 = forward, +pi/2 = right
+		if absf(ang) <= 1.75:
+			yaw_t = clampf(ang, -1.25, 1.25)
+		else:
+			signed_sp = -sp
+			var back := ang - signf(ang) * PI
+			yaw_t = clampf(back, -1.1, 1.1)
+	if want != "loco":
+		yaw_t = 0.0
+	_hip_yaw = lerpf(_hip_yaw, yaw_t, minf(1.0, dt * 8.0))
+	_loco_pos = lerpf(_loco_pos, signed_sp, minf(1.0, dt * 10.0))
+	if not frozen:
+		tree.set("parameters/base/loco/bs/blend_position", clampf(_loco_pos, -6.0, 7.5))
+		var ts := 1.0
+		if absf(_loco_pos) > 6.6:
+			ts = absf(_loco_pos) / 6.6
+		elif absf(_loco_pos) > 0.3 and absf(_loco_pos) < 1.6:
+			ts = lerpf(0.7, 1.0, (absf(_loco_pos) - 0.3) / 1.3)
+		tree.set("parameters/base/loco/ts/scale", ts * (0.6 if st.has("slow") else 1.0))
+	# action layer weight
+	var act_on := _act != "" and _act_t < _act_len
+	if not act_on and _act != "" and not _charging:
+		_act = ""
+	if want == "knockdown" or want == "get_up" or want == "stun" or want == "levitate":
+		act_on = act_on and _act == "stagger"
+	_act_w = move_toward(_act_w, 1.0 if act_on else 0.0, dt * (7.0 if act_on else 4.0))
+	if not frozen:
+		tree.set("parameters/upper/blend_amount", _act_w)
+		if kind == "knight":
+			var gw := 0.0 if want in ["knockdown", "get_up", "stun", "stagger", "levitate", "panic"] else 0.85
+			_guard_w = move_toward(_guard_w, gw, dt * 3.0)
+			tree.set("parameters/guard/blend_amount", _guard_w)
+	_act_t += dt
+	# procedural layers
+	mod.hip_yaw = -_hip_yaw
+	if hit_t > 0.0:
+		hit_t = maxf(0.0, hit_t - dt * 4.0)
+	var hl := Vector3(-hit_local.x, 0, -hit_local.z)    # model space (the model is turned by PI)
+	mod.flinch_axis = Vector3.UP.cross(hl).normalized() if hl.length() > 0.1 else Vector3.RIGHT
+	mod.flinch = sin(hit_t * PI * 0.5) * 0.5 if not frozen else 0.0
+	var look_ok := look_at_point != Vector3.INF and want == "loco" and not frozen
+	mod.look_w = move_toward(mod.look_w, 0.8 if look_ok else 0.0, dt * 3.0)
+	if look_at_point != Vector3.INF:
+		mod.look_point = skeleton.global_transform.affine_inverse() * look_at_point
+	mod.cloth = not frozen
+	if cast_glow:
+		var tip := tip_pos()
+		cast_glow.global_position = tip
+		cast_glow.light_energy = lerpf(cast_glow.light_energy, (2.5 + sin(anim * 25.0)) if _charging else 0.4, minf(1.0, dt * 6.0))
+	_finish(dt)
+	_prev_swing = swing
+	_prev_windup = windup
+	swing = maxf(0.0, swing - dt / 0.35)
+
+
+func _finish(dt: float) -> void:
+	var sk_inv := skeleton.global_basis.inverse()
+	mod.vel = (sk_inv * _vel) * skeleton.global_basis.get_scale().x
+	_update_overlay()
+	tree.advance(dt)
+
+
+func _travel_base(want: String) -> void:
+	if want == _base and _base_pb.is_playing():
+		return
+	if not _base_pb.is_playing():
+		_base_pb.start(want)
+	elif FULL.has(want) and _base == want:
+		pass
+	else:
+		_base_pb.travel(want)
+	_base = want
+
+
+func _drive_actions(_dt: float, speed: float, active: bool) -> void:
+	var melee := kind == "knight" or (weapon_name != "" and weapon_name != "staff" and weapon_name != "bow")
+	# wind-up starts
+	if windup > 0.0 and _prev_windup <= 0.0 and active:
+		if kind == "knight":
+			var clip := "sword_a" if combo == 0 else "sword_b"
+			if randf() < 0.2:
+				clip = "sword_c"
+			_play_act(clip, true, 0.95)
+		else:
+			_charging = true
+			_play_act("cast_enter", false, 999.0)
+	# release of a cast: the wind-up ran out
+	if _charging and windup <= 0.0:
+		_charging = false
+		if active:
+			_play_act("cast_shoot" if randf() < 0.75 else "throw", false, 0.55)
+			if cast_glow:
+				cast_glow.light_energy = 6.0
+		else:
+			_act = ""
+	# a blow without a visible wind-up (joined players, puppets)
+	if swing > 0.9 and _prev_swing < 0.5:
+		var started := (_act.begins_with("sword") and _act_t < 0.8)
+		if not started:
+			if weapon_name == "bow":
+				_play_act("cast_shoot", false, 0.5)
+			elif melee or weapon_name == "staff":
+				combo = 1 - combo
+				_play_act("sword_a" if combo == 0 else "sword_b", speed < 1.2, 0.75)
+
+
+func _gather_statuses() -> Dictionary:
+	var out := _statuses.duplicate()
+	var p := get_parent()
+	if p is Actor:
+		for k in (p as Actor).statuses:
+			out[k] = true
+	return out
+
+
+# ---------------------------------------------------------------- death
+func _animate_dead(dt: float, st: Dictionary) -> void:
+	if _dead_mode == "":
+		var fly := _push_force >= FLY_FORCE and anim - _push_at < 0.6
+		_dead_mode = "fly" if fly else "fall"
+		_charging = false
+		_act = ""
+		_kd_t = 0.0
+		tree.set("parameters/ts/scale", 1.0)
+		_base_pb.travel("death_fly" if fly else "death")
+		_base = "death_fly" if fly else "death"
+		fall_sign = -1.0
+		if fly:
+			# thrown back along the push (parent space), the body turned so it lands on its back
+			var l := Vector3(_push_dir.x, 0, _push_dir.z)
+			if l.length() < 0.1:
+				l = global_transform.basis.z
+			l = l.normalized()
+			_fly_v = l * clampf(_push_force * 0.35, 3.0, 9.0) + Vector3(0, 3.5, 0)
+			rotation.y = atan2(l.x, l.z)
+	dead_t += dt
+	_act_w = move_toward(_act_w, 0.0, dt * 5.0)
+	tree.set("parameters/upper/blend_amount", _act_w)
+	if kind == "knight":
+		_guard_w = move_toward(_guard_w, 0.0, dt * 5.0)
+		tree.set("parameters/guard/blend_amount", _guard_w)
+	mod.hip_yaw = 0.0
+	mod.look_w = 0.0
+	mod.flinch = 0.0
+	if st.has("freeze") and dead_t < 0.05:
+		tree.set("parameters/ts/scale", 0.0)
+	if _dead_mode == "fly" and dead_t < 1.0:
+		_fly_v.y -= 18.0 * dt
+		position += _fly_v * dt
+		if position.y < 0.0:
+			position.y = 0.0
+			_fly_v = _fly_v * 0.3
+			_fly_v.y = 0.0
+	if dead_t > 3.0:
+		position.y = -minf(2.5, (dead_t - 3.0) * 0.6)
+
+
+func _revive() -> void:
+	_dead_mode = ""
+	_kd_t = 0.0
+	_act = ""
+	_charging = false
+	_base_pb.start("loco")
+	_base = "loco"
+	tree.set("parameters/ts/scale", 1.0)
+	position = Vector3(0, position.y if position.y > 0.0 else 0.0, 0)
+
+
+# ---------------------------------------------------------------- looks: flash, ice, burn
 func _tick_flash(dt: float) -> void:
 	if _flash_t <= 0.0:
 		return
 	_flash_t -= dt
 	_flash_mat.albedo_color.a = clampf(_flash_t / 0.12, 0.0, 1.0) * 0.7
-	if _flash_t <= 0.0:
-		for mi in _meshes:
-			mi.material_overlay = null
 
 
-func tip_pos() -> Vector3:
-	if weapon:
-		return weapon.global_transform * Vector3(0, 0.95 if kind == "wizard" else 0.8, 0)
-	return global_position + Vector3(0, 1.4, 0)
+func _update_overlay() -> void:
+	var want: Material = null
+	var st := _gather_statuses() if kind != "dummy" else {}
+	if _flash_t > 0.0:
+		want = _flash_mat
+	elif st.has("freeze"):
+		want = _ice()
+	elif st.has("burn") and dead_t < 0.0:
+		want = _burn()
+	if want == _overlay:
+		return
+	_overlay = want
+	for mi in _meshes:
+		if is_instance_valid(mi):
+			(mi as GeometryInstance3D).material_overlay = want
 
 
-func _rot(n: String, x: float, z := 0.0, y := 0.0) -> void:
-	if parts.has(n):
-		parts[n].rotation = Vector3(x, y, z)
+func _ice() -> ShaderMaterial:
+	if _ice_mat:
+		return _ice_mat
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode blend_mix, cull_back, depth_draw_always;
+uniform sampler2D noise_tex : hint_default_white, repeat_enable;
+void vertex() { VERTEX += NORMAL * 0.018; }
+void fragment() {
+	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float n = texture(noise_tex, wp.xy * 0.7 + wp.zx * 0.4).r;
+	ALBEDO = mix(vec3(0.55, 0.78, 0.95), vec3(0.92, 0.98, 1.0), f * 0.8 + n * 0.25);
+	ROUGHNESS = 0.06 + n * 0.25;
+	SPECULAR = 0.9;
+	EMISSION = vec3(0.12, 0.3, 0.45) * (f + 0.2);
+	NORMAL = normalize(NORMAL + vec3(n - 0.5) * 0.6);
+	ALPHA = 0.62 + 0.35 * f;
+}
+"""
+	_ice_mat = ShaderMaterial.new()
+	_ice_mat.shader = sh
+	var nt := NoiseTexture2D.new()
+	nt.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.05
+	nt.noise = fn
+	_ice_mat.set_shader_parameter("noise_tex", nt)
+	return _ice_mat
 
 
-## speed = horizontal speed (m/s); active = can act.
-func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
-	_tick_flash(dt)
+func _burn() -> ShaderMaterial:
+	if _burn_mat:
+		return _burn_mat
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode blend_add, unshaded, cull_back, depth_draw_never;
+void vertex() { VERTEX += NORMAL * 0.006; }
+void fragment() {
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float n = sin(wp.y * 14.0 - TIME * 9.0 + sin(wp.x * 21.0 + TIME * 3.0) * 2.0 + sin(wp.z * 17.0) * 2.0) * 0.5 + 0.5;
+	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.5);
+	ALBEDO = vec3(1.0, 0.42, 0.08) * (0.15 + 0.7 * n * n * n) * (0.5 + f);
+}
+"""
+	_burn_mat = ShaderMaterial.new()
+	_burn_mat.shader = sh
+	return _burn_mat
+
+
+# ---------------------------------------------------------------- training dummy
+func _build_dummy() -> void:
+	_pivot = Node3D.new()
+	add_child(_pivot)
+	var scene: PackedScene = load(MODELS % "dummy")
+	model = scene.instantiate()
+	model.rotation.y = PI
+	_pivot.add_child(model)
+	CharMats.apply(model)
+	_add_meshes(model)
+
+
+func _animate_dummy(dt: float) -> void:
 	if dead_t >= 0.0:
 		dead_t += dt
-		# knees give way, then the body topples (faster and faster) and settles; later it sinks
-		var buckle := minf(1.0, dead_t / 0.25)
-		_rot("thigh_l", 0.9 * buckle)
-		_rot("thigh_r", 0.7 * buckle)
-		_rot("shin_l", -1.3 * buckle)
-		_rot("shin_r", -1.1 * buckle)
-		_rot("torso", 0.35 * buckle * fall_sign)
-		_rot("head", 0.3 * buckle)
-		_rot("upper_arm_r", 0.8 * buckle, 0.4 * buckle)
-		_rot("upper_arm_l", 0.6 * buckle, -0.5 * buckle)
-		if parts.has("pelvis"):
-			parts.pelvis.position.y = pelvis_y - 0.25 * buckle
-		var k := clampf((dead_t - 0.2) / 0.55, 0.0, 1.0)
-		var fall := k * k
-		if k >= 1.0:
-			fall = 1.0 - sin(minf(1.0, (dead_t - 0.75) / 0.25) * PI) * 0.06
-		rotation.x = fall_sign * PI / 2.0 * fall
-		position.y = -maxf(0.0, dead_t - 1.6) * 0.6
+		# the post snaps and the dummy topples, then sinks
+		var k := clampf(dead_t / 0.7, 0.0, 1.0)
+		_pivot.rotation.x = -PI / 2.0 * k * k
+		if dead_t > 2.0:
+			position.y = -minf(2.5, (dead_t - 2.0) * 0.6)
+		_update_overlay()
 		return
-	if active:
-		anim += dt
-	var move := minf(1.0, speed / 4.0)
-	var stride := 9.0 if kind == "knight" else 7.0
-	var walk := sin(anim * stride) * move
-	var leg_amp := 0.6 if kind == "knight" else 0.35
-	_rot("thigh_l", walk * leg_amp)
-	_rot("thigh_r", -walk * leg_amp)
-	_rot("shin_l", -maxf(0.0, -walk) * leg_amp * 1.3)
-	_rot("shin_r", -maxf(0.0, walk) * leg_amp * 1.3)
-	_rot("foot_l", maxf(0.0, -walk) * 0.3)
-	_rot("foot_r", maxf(0.0, walk) * 0.3)
-	if not on_floor:
-		_rot("thigh_l", 0.5)
-		_rot("thigh_r", 0.2)
-		_rot("shin_l", -0.8)
-		_rot("shin_r", -0.4)
-	if parts.has("pelvis"):
-		parts.pelvis.position.y = pelvis_y + absf(walk) * 0.04
-	var breathe := sin(anim * 1.7) * 0.025 * (1.0 - move)
-	_rot("torso", 0.05 * move + breathe, sin(anim * stride * 0.5) * 0.04 * move)
-	_rot("head", -breathe, 0.0, sin(anim * 0.7) * 0.15 * (1.0 - move))
-	swing = maxf(0.0, swing - dt / 0.35)
-	if kind == "knight":
-		if windup > 0.0:
-			if combo == 0:
-				_rot("upper_arm_r", 2.6, -0.2)
-				_rot("lower_arm_r", 0.6)
-				_rot("torso", -0.1, 0.0, 0.3)
-			else:
-				_rot("upper_arm_r", 1.4, -1.3)
-				_rot("lower_arm_r", 0.4)
-				_rot("torso", 0.0, 0.0, 0.6)
-		elif swing > 0.0:
-			var k := ease(swing, 0.6)
-			if combo == 0:
-				_rot("upper_arm_r", 2.6 * k + 0.3 * (1.0 - k), 0.3 * (1.0 - k))
-				_rot("lower_arm_r", 0.6 * k + 0.2)
-				_rot("torso", 0.15 * (1.0 - k), 0.0, -0.35 * (1.0 - k))
-			else:
-				_rot("upper_arm_r", 1.4, lerpf(0.7, -1.3, k))
-				_rot("lower_arm_r", 0.3)
-				_rot("torso", 0.05, 0.0, lerpf(-0.6, 0.6, k))
-		else:
-			_rot("upper_arm_r", 0.35 - walk * 0.25, 0.08)
-			_rot("lower_arm_r", 0.9)
-		_rot("upper_arm_l", 0.3 + walk * 0.3, -0.1)
-		_rot("lower_arm_l", 0.6)
-	else:
-		if windup > 0.0:
-			_rot("upper_arm_r", 1.9 + sin(anim * 30.0) * 0.05, 0.1)
-			_rot("lower_arm_r", 0.5)
-			_rot("upper_arm_l", 1.3, -0.3)
-			_rot("lower_arm_l", 0.8)
-		else:
-			_rot("upper_arm_r", 0.5 - walk * 0.2 + sin(anim * 2.0) * 0.04, 0.12)
-			_rot("lower_arm_r", 0.9)
-			_rot("upper_arm_l", 0.1 + walk * 0.3, -0.08)
-			_rot("lower_arm_l", 0.4)
-	# flinch: torso and head bend away from the blow
-	if hit_t > 0.0:
-		hit_t = maxf(0.0, hit_t - dt * 4.0)
-		var f := sin(hit_t * PI * 0.5) * 0.45
-		if parts.has("torso"):
-			parts.torso.rotation.x += hit_local.z * f
-			parts.torso.rotation.z += -hit_local.x * f
-		if parts.has("head"):
-			parts.head.rotation.x += hit_local.z * f * 0.8
-	if cast_glow:
-		cast_glow.light_energy = 2.5 + sin(anim * 25.0) if windup > 0.0 else 0.4
+	if _dead_mode == "" and position.y < 0.0:
+		position.y = 0.0
+	_wobble_v += -_wobble * 60.0 * dt
+	_wobble_v *= maxf(0.0, 1.0 - 4.0 * dt)
+	_wobble += _wobble_v * dt
+	_wobble = _wobble.limit_length(0.5)
+	_pivot.rotation = Vector3(_wobble.x, 0, _wobble.y)
+	_pivot.rotation.x = _wobble.x
+	_update_overlay()

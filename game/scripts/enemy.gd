@@ -55,6 +55,9 @@ var _net_pos := Vector3.ZERO
 var _net_vel := Vector3.ZERO
 var _net_has := false
 var _last_hit_dir := Vector3.ZERO
+var _panic := false
+var _panic_t := 0.0
+var _panic_dir := Vector3.FORWARD
 
 
 static func rname(a: Array) -> String:
@@ -100,7 +103,7 @@ func setup(opts: Dictionary) -> void:
 		var r: Array = ["6b5a2f", "ffd060"] if dummy else ROBES[li2 % ROBES.size()]
 		if boss:
 			r = ["2a1a4a", "b0b0ff"]
-		rig = Rig.make("wizard", Color(r[0]), Color(r[1]), "" if dummy else "staff")
+		rig = Rig.make("dummy" if dummy else ("archmage" if boss else "wizard"), Color(r[0]), Color(r[1]), "" if dummy else "staff")
 		orb_color = Color(r[1])
 		display_name = opts.get("name", "Training Dummy" if dummy else ("Archmage " if boss else "") + rname(SYL1) + rname(SYL2) + " " + rname(TITLES))
 		opts.look = li2
@@ -296,16 +299,16 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 func tick(dt: float) -> void:
 	if not alive:
 		dead_t += dt
-		if not _landed and dead_t > 0.75:
+		if not _landed and dead_t > (0.6 if dummy else 0.95):
 			_landed = true
-			var at := global_position - rig.global_transform.basis.z * rig.fall_sign * 0.9
+			var at := rig.global_position - rig.global_transform.basis.z.normalized() * rig.fall_sign * 0.9
 			Game.I.vfx.burst(at + Vector3(0, 0.2, 0), 10, Color("8a7a66"), Color("6a5d50"), 2.5, 1.2, 1.2, Vector3.UP, 1.0,
 				{additive = false, spread = 1.2})
 			Game.I.audio.sfx("metal" if knight else "wood", at, 0.6, 0.9)
-		if dead_t > 1.6 and randf() < 0.5:
+		if dead_t > 2.4 and randf() < 0.5:
 			# the spirit leaves as the body sinks
 			Game.I.vfx.glow(global_position + Vector3(randf_range(-0.6, 0.6), 0.3, randf_range(-0.6, 0.6)), Vector3(0, 2.0, 0), orb_color, 0.25, 1.0, 0.5)
-		if dead_t > 2.6:
+		if dead_t > 4.2:
 			remove_me = true
 		rig.animate(dt, 0.0, false, true)
 		return
@@ -324,7 +327,17 @@ func tick(dt: float) -> void:
 	var dist := to_p.length()
 	to_p = to_p / maxf(dist, 0.001)
 	var wish := Vector3.ZERO
-	var active := not dummy and player.alive and can_act()
+	var down := rig.is_down()
+	var active := not dummy and player.alive and can_act() and not down and not _panic
+	if _panic and can_act() and not down:
+		# on fire: run about wildly until the flames die
+		_panic_t -= dt
+		if _panic_t <= 0.0:
+			_panic_t = randf_range(0.5, 1.1)
+			var a := randf() * TAU
+			_panic_dir = Vector3(sin(a), 0, cos(a))
+		wish = _steer(_panic_dir * 6.2 * speed_mul(), dt)
+		yaw += wrapf(atan2(-_panic_dir.x, -_panic_dir.z) - yaw, -PI, PI) * minf(1.0, dt * 6.0)
 	if active:
 		los_t -= dt
 		if los_t <= 0.0:
@@ -430,7 +443,7 @@ func tick(dt: float) -> void:
 		if back.length() > 0.5:
 			wish = back.normalized() * 2.0
 	integrate(dt, wish if wish.length_squared() > 0.0 else Vector3.INF, 40.0)
-	if not dummy and player.alive and can_act():
+	if not dummy and player.alive and can_act() and not down and not _panic:
 		var target_yaw := atan2(-to_p.x, -to_p.z)
 		yaw += wrapf(target_yaw - yaw, -PI, PI) * minf(1.0, dt * 8.0)
 	_animate(dt)
@@ -456,12 +469,11 @@ func _puppet_tick(dt: float) -> void:
 	bar_fg.scale.x = maxf(0.001, f)
 	(bar_fg.mesh as QuadMesh).center_offset = Vector3(-(1.0 - f) * 0.5 / maxf(f, 0.001), 0, 0)
 	plate.text = display_name + ("  ◈%d" % int(shield) if shield > 0.0 else "")
-	if ice:
-		ice.visible = statuses.has("freeze")
 
 
 func _animate(dt: float) -> void:
 	rig.rotation.y = yaw
+	rig.look_at_point = target.eye() if target and is_instance_valid(target) and target.alive and not dummy else Vector3.INF
 	rig.scale = Vector3.ONE * scale_base * size_scale
 	rig.windup = windup if (not pending.is_empty() or knight) else 0.0
 	rig.animate(dt, Vector2(velocity.x, velocity.z).length(), can_act(), is_on_floor())
@@ -485,27 +497,27 @@ func _animate(dt: float) -> void:
 	plate.position.y = height * size_scale + 0.75
 	bar_bg.position.y = height * size_scale + 0.5
 	bar_fg.position.y = bar_bg.position.y
-	if ice:
-		ice.visible = statuses.has("freeze")
 
 
 func _on_status(t: String) -> void:
 	if t == "freeze":
-		if ice == null:
-			ice = MeshInstance3D.new()
-			var bm := PrismMesh.new()
-			bm.size = Vector3(1.4, 2.4, 1.3) * scale_base
-			ice.mesh = bm
-			var m := ShaderMaterial.new()
-			m.shader = load("res://shaders/fx/ice.gdshader")
-			m.set_shader_parameter("noise_tex", Vfx.noise())
-			ice.material_override = m
-			ice.position.y = 1.0 * scale_base
-			add_child(ice)
 		Game.I.audio.play("freeze", center())
+	if t == "burn" and not boss and not dummy and randf() < 0.65:
+		_panic = true
+		_panic_t = 0.0
+		if not pending.is_empty():
+			pending = {}
+			windup = 0.0
+		if randf() < 0.4:
+			Game.I.audio.shout(["Aaargh!", "I'm on fire!", "Hot, hot, hot!"][randi() % 3], center())
 	if (t == "stun" or t == "freeze") and not pending.is_empty():
 		pending = {}
 		windup = 0.0
+
+
+func _on_status_end(t: String) -> void:
+	if t == "burn":
+		_panic = false
 
 
 func _on_hurt(_dealt: float, source: Actor) -> void:
@@ -522,8 +534,6 @@ func _on_death(_source: Actor) -> void:
 	bar_bg.visible = false
 	bar_fg.visible = false
 	collision_layer = 0
-	if ice:
-		ice.visible = false
 	Game.I.vfx.burst(center(), 30, orb_color, Color.WHITE, 4.0, 0.7, 0.8)
 	Game.I.vfx.shockwave(center(), orb_color, 2.0, 0.3, 0.03)
 	Game.I.on_enemy_death(self)
