@@ -312,7 +312,12 @@ func _build(id: String, s: int, lvl: int) -> void:
 	root = kit.build(gen, game.main, quality())
 	kit.boss_extras(gen.rooms[gen.boss_room])
 	if game.nav:
-		game.nav.bake_dungeon(root)   # pathfinding mesh, baked on a worker thread (host only)
+		# pathfinding mesh, baked on a worker thread (host only); monsters walk around room traps
+		var avoid: Array = []
+		for t in gen.traps:
+			if int(t.room) >= 0:
+				avoid.append({p = t.p, r = float(t.w) * 0.5})
+		game.nav.bake_dungeon(root, avoid)
 	rooms_state.clear()
 	for r in gen.rooms:
 		rooms_state.append("cleared" if r.kind in ["start", "treasure", "secret"] else "idle")

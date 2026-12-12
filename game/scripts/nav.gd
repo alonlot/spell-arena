@@ -20,6 +20,9 @@ extends Node
 const CELL := 0.25
 const CELL_H := 0.125
 const AGENT_R := 0.5
+## Dungeons keep walkers further from the walls (corridors are 3.2 m wide): bodies pressed into the
+## seam of a wall and the floor of the trimesh shell can slip through it.
+const DUNGEON_R := 0.75
 const AGENT_H := 1.625
 const CLIMB := 0.5
 const SLOPE := 46.0
@@ -132,11 +135,11 @@ func _map_at(p: Vector3) -> RID:
 	return valley_map if _valley_ok else RID()
 
 
-func _settings(aabb: AABB) -> NavigationMesh:
+func _settings(aabb: AABB, radius := AGENT_R) -> NavigationMesh:
 	var nm := NavigationMesh.new()
 	nm.cell_size = CELL
 	nm.cell_height = CELL_H
-	nm.agent_radius = AGENT_R
+	nm.agent_radius = radius
 	nm.agent_height = AGENT_H
 	nm.agent_max_climb = CLIMB
 	nm.agent_max_slope = SLOPE
@@ -166,8 +169,9 @@ func build_valley(world_root: Node) -> void:
 	_thread.start(_bake_job.bind(shapes, aabb, true, 0, CHUNK), Thread.PRIORITY_LOW)
 
 
-## A dungeon: called by Dungeon._build with its root node (the host only).
-func bake_dungeon(droot: Node) -> void:
+## A dungeon: called by Dungeon._build with its root node (the host only). avoid: places walkers go
+## around when there is room (trap plates and rock falls in rooms): [{p: Vector3, r: half size}].
+func bake_dungeon(droot: Node, avoid: Array = []) -> void:
 	clear_dungeon()
 	if off or droot == null or Game.I.mp.puppet():
 		return
@@ -193,6 +197,8 @@ func bake_dungeon(droot: Node) -> void:
 	if _dthread and _dthread.is_started():
 		_dthread.wait_to_finish()
 	_dthread = Thread.new()
+	for a in avoid:
+		shapes.append({kind = "avoid", p = a.p, r = a.r})
 	_dthread.start(_bake_job.bind(shapes, aabb, false, _dungeon_gen, 0.0), Thread.PRIORITY_LOW)
 
 
@@ -251,8 +257,14 @@ func _collect(root_node: Node, valley: bool) -> Array:
 func _bake_job(shapes: Array, aabb: AABB, valley: bool, gen_id: int, chunk: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var tris := PackedVector3Array()
+	var src := NavigationMeshSourceGeometryData3D.new()
 	for s in shapes:
 		match String(s.kind):
+			"avoid":
+				var c: Vector3 = s.p
+				var hr: float = s.r
+				src.add_projected_obstruction(PackedVector3Array([c + Vector3(-hr, 0, -hr), c + Vector3(hr, 0, -hr),
+					c + Vector3(hr, 0, hr), c + Vector3(-hr, 0, hr)]), c.y - 1.0, 3.0, false)
 			"terrain":
 				_terrain_tris(tris, aabb.grow(BORDER))
 			"box":
@@ -261,12 +273,11 @@ func _bake_job(shapes: Array, aabb: AABB, valley: bool, gen_id: int, chunk: floa
 				_cyl_tris(tris, s.xf, s.r, s.h)
 			"faces":
 				_faces_up(tris, s.faces)
-	var src := NavigationMeshSourceGeometryData3D.new()
 	src.add_faces(tris, Transform3D.IDENTITY)
 	var t1 := Time.get_ticks_usec()
 	var meshes: Array = []
 	if chunk <= 0.0:
-		var nm := _settings(aabb)
+		var nm := _settings(aabb, AGENT_R if valley else DUNGEON_R)
 		NavigationServer3D.bake_from_source_geometry_data(nm, src)
 		meshes.append(nm)
 	else:
@@ -546,11 +557,11 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 		return Vector3.ZERO
 	dir /= dist
 	# round the corner: lean toward the next leg as the corner nears
-	if r.i + 1 < r.pts.size() and dist < 1.6:
+	if r.i + 1 < r.pts.size() and dist < 1.2:
 		var nx := r.pts[r.i + 1] - goal
 		nx.y = 0.0
 		if nx.length_squared() > 0.01:
-			dir = dir.lerp(nx.normalized(), (1.6 - dist) / 1.6 * 0.6).normalized()
+			dir = dir.lerp(nx.normalized(), (1.2 - dist) / 1.2 * 0.45).normalized()
 	var on_floor := actor.is_on_floor()
 	# a ledge or a stair ahead: hop up it
 	if jump_v > 0.0 and on_floor and goal.y - pos.y > 0.35 and dist < 1.8 and hs < 1.2:

@@ -32,6 +32,7 @@ var swimming := false
 var yaw := 0.0
 var _dot_acc := 0.0
 var _shield_fx: MeshInstance3D
+var _floor_pos := Vector3.INF     # indoors: where it last stood on a floor
 ## Creatures: damage multiplier per element ("physical", "fire", "holy", ...; 1 = normal, 0 = immune).
 var resist := {}
 ## The element of the last blow taken (for death effects: a skeleton burnt or blessed stays down).
@@ -42,6 +43,8 @@ var outdoor := true
 var status_immune: Array = []
 ## Set by a caller right before take_damage to name the element of a blow (else it is read from the color).
 static var hint_element := ""
+## How many bodies _catch_fall put back on a dungeon floor (tests print it).
+static var falls_caught := 0
 
 
 func center() -> Vector3:
@@ -275,6 +278,7 @@ func integrate(dt: float, wish_vel := Vector3.INF, accel := 50.0) -> void:
 	else:
 		velocity.y -= g * dt
 	move_and_slide()
+	_catch_fall()
 	# never fall through the terrain
 	var gh := TD.height_at(global_position.x, global_position.z)
 	if global_position.y < gh - 0.3:
@@ -300,6 +304,19 @@ func _integrate_indoor(dt: float, wish_vel: Vector3, accel: float) -> void:
 		velocity.z *= maxf(0.0, 1.0 - 8.0 * dt)
 	velocity.y -= GRAVITY * (0.15 if statuses.has("levitate") else 1.0) * dt
 	move_and_slide()
+	_catch_fall()
+
+
+## Bodies sometimes slip through the trimesh shell of a dungeon (high above the vale) and drop out of
+## it: one falling fast, far below the floor it last stood on (and near it, not a teleport) goes back.
+func _catch_fall() -> void:
+	if is_on_floor():
+		_floor_pos = global_position
+	elif _floor_pos.y >= Dungeon.ZONE_Y and _floor_pos != Vector3.INF and velocity.y < -10.0 and global_position.y < _floor_pos.y - 6.0 \
+			and Vector2(global_position.x - _floor_pos.x, global_position.z - _floor_pos.z).length() < 12.0:
+		global_position = _floor_pos + Vector3(0, 0.3, 0)
+		velocity = Vector3.ZERO
+		falls_caught += 1
 
 
 func die(source: Actor) -> void:

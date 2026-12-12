@@ -85,6 +85,8 @@ func _run() -> void:
 	for id in ["crypt", "caves"]:
 		if _on(id) or _on("dungeon"):
 			await _one_dungeon(id)
+	var caught = (load("res://scripts/actor.gd") as GDScript).get("falls_caught")
+	print("PTEST falls through a dungeon floor caught: %s" % str(caught))
 	print("PATH TEST DONE arrived=%d/%d stuck=%.1f teleports=%d (wall %d ms)" % [arrived_n, total, stuck_sum, tp_sum, Time.get_ticks_msec() - t0])
 	quit(0)
 
@@ -136,7 +138,7 @@ func _spawn(kind: String, p: Vector3, nm: String, indoor := false) -> void:
 	var e := g.spawn_bot(o)
 	e.global_position = p
 	walkers.append({e = e, name = "%s/%s" % [case_name, nm], kind = kind, arrived = false, t_arr = 0.0, stuck = 0.0, tp = 0,
-		last = p, win = [], ranged = kind in ["wizard", "skeleton_archer"], reach = 6.5 if kind == "wolf" else 3.4, start = p})
+		last = p, win = [], ranged = kind in ["wizard", "skeleton_archer"], reach = 6.5 if kind == "wolf" else 3.4, start = p, trail = []})
 
 
 ## Runs the current walkers for at most `limit` seconds (all arrived ends it early), then reports.
@@ -171,7 +173,16 @@ func _go(limit: float, perf := false) -> void:
 			var p := e.global_position
 			if p.distance_to(w.last) > 4.0:
 				w.tp += 1
+			if (w.start as Vector3).y > ZONE and p.y < ZONE and (w.last as Vector3).y >= ZONE:
+				print("PTEST %s FELL out of the dungeon at %s (vel %s)" % [w.name, (w.last as Vector3).snapped(Vector3.ONE * 0.1), e.velocity.snapped(Vector3.ONE * 0.1)])
+				if OS.get_cmdline_user_args().has("--trace"):
+					for qi in range(maxi(0, w.trail.size() - 150), w.trail.size(), 3):
+						print("   ", w.trail[qi])
+					print("   route ", e.route.pts if e.route else "-")
 			w.last = p
+			w.trail.append([snappedf(t, 0.01), p.snapped(Vector3.ONE * 0.01), e.velocity.snapped(Vector3.ONE * 0.1), e.is_on_floor(), e.route.pts.size() if e.route else -1, e.route.i if e.route else -1])
+			if w.trail.size() > 1200:
+				w.trail.pop_front()
 			# moving slower than 0.4 m/s over the last half second = stuck
 			w.win.append(Vector2(p.x, p.z))
 			if w.win.size() > 30:
