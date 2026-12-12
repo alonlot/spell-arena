@@ -78,6 +78,8 @@ The native game has LAN and internet multiplayer for 2 or more players (ENet, UD
 1. Every player runs their own spell server (`npm start`) and their own Claude Code login. Each player forges their own spells. The game sends the finished spell to the other players, so they see and hear it the same way.
 2. One player opens the menu, types a name and clicks **Host co-op**, **Host PvP** or **Host practice**.
 3. The other players type the host's IP address and click **Join**.
+4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode, kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**.
+5. A player who joins during a match comes straight into it.
 
 | Mode | What it is |
 |---|---|
@@ -85,11 +87,20 @@ The native game has LAN and internet multiplayer for 2 or more players (ENet, UD
 | PvP | Every wizard is on their own team. Kills show as a score at the top. |
 | Practice | Training dummies, no deaths. Use it to show your spells to friends. |
 
-From the command line (after `--`): `--host coop|pvp|practice`, `--join <IP>`, `--name <name>`, `--port <port>`, and `--start practice` to skip the menu.
+Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold the **backtick** key (`` ` ``, under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
+
+Up to 8 players. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
+
+From the command line (after `--`): `--host coop|pvp|practice` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, and `--start practice` to skip the menu.
 
 For play over the internet, the host must forward UDP port 7777 on the router, or all players use a VPN such as Tailscale or ZeroTier.
 
 How it works: the host owns the enemies, all damage, status effects, shields and deaths. Each player moves their own wizard. A spell goes over the network as its JSON and every game plays it, but only the host applies the damage.
+
+- **Checked spells.** The host cleans every spell from another player with the same rules as a forged spell (it asks its own spell server, `POST /api/validate`, and has a built-in copy of the rules when the server does not answer). Numbers are clamped and strong spells cost more mana and have a longer cooldown. The host also checks the mana and cooldown of each player, so a changed game cannot cast faster or stronger.
+- **Smooth movement.** Other wizards and enemies are drawn about 100 ms in the past, between two received positions. If packets come late, the game guesses ahead for a moment and then glides back, instead of jumping.
+- **Lag compensation.** Your own spells show at once. When the host gets your spell, it plays it as you saw the world: projectiles fly ahead by half your ping (at most 150 ms), and instant hits (explosions at the aim point, chains, the first tick of a beam, weapon blows) are checked against where the targets were on your screen (at most 350 ms back).
+- **Your weapon.** The others see the weapon in your hand and the glow of its enchantment.
 
 ## Spell looks and sounds
 
@@ -115,6 +126,8 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | **Tab** or **B** | Open the spellbook |
 | **M** | Map of the vale |
 | **Esc** | Pause |
+| **T** | Chat (network game) |
+| Hold **backtick** (`` ` ``) | Scoreboard (network game) |
 
 **Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
 
@@ -176,10 +189,11 @@ game/scripts/world.gd        Terrain mesh, sky, sun, fog, water
 game/scripts/terrain_data.gd Heightmap, river, lake, roads, forests, place names
 game/scripts/structures.gd   Castle, village, bridge, ruins, shrine, windmill, dock, farm
 game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
-game/scripts/ui.gd           HUD, menus, spellbook screen, minimap and map
+game/scripts/ui.gd           HUD, menus, lobby, spellbook screen, minimap and map
 game/scripts/audio.gd        Sound mixer: CC0 samples in game/assets/sfx/ plus sounds made in code
 game/scripts/spell_fx.gd     Spell visuals per element (projectiles, trails, explosions, runes, decals, sky)
-game/scripts/mp.gd           Multiplayer (host, join, sync)
+game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation)
+game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
 game/scripts/voice.gd        Microphone push-to-talk
 game/shaders/                Terrain, water, foliage wind, grass, banners
 game/assets/                 Textures, HDR sky, 3D models, fonts (see game/assets/CREDITS.md)
@@ -192,16 +206,20 @@ game/tools/                  Asset scripts: download (Poly Haven), Blender model
 cd game
 godot --headless --path . -- --autotest      # fights waves, casts every preset spell, swings every weapon
 tools/shot.sh out.png --start practice       # renders one screenshot (Linux, needs xvfb-run)
-# network test: run both, each prints MPTEST lines and quits
+# network test: start the host, then the client; each prints MPTEST lines, then PASS or FAIL, and quits
+# (also with --host pvp or --host practice)
 godot --headless --path . -- --host coop --mptest host
 godot --headless --path . -- --join 127.0.0.1 --mptest client
+# the same with lag: a proxy adds 60 ms each way, the client joins through it
+python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
+godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
 ```
 
 ## Known limits
 
-- Multiplayer was tested with 2 game processes on one computer, not over a real internet connection. With high ping, a hit on a fast moving player is decided by the host and can look wrong on your screen.
-- Multiplayer trusts the other players: the game checks the size and depth of a spell from the network, but not its numbers. A changed client can send a very strong spell. Play with people you trust.
-- In multiplayer, weapons on the ground and enchantments are local: other players see your wizard with a staff.
+- Multiplayer was tested with up to 4 game processes on one computer, with a proxy that adds 120 ms of ping, jitter and 1% packet loss, not over a real internet connection. The host decides all hits. With lag compensation a hit you see is usually a hit, but when you are the target, a spell can still reach you a moment after you stepped away on your screen.
+- The host checks the numbers, mana and cooldown of every spell, but not how a player moves. A changed game could still move too fast. Play with people you trust.
+- In multiplayer, weapons on the ground are local to each player.
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
 - The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
 - The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).

@@ -44,6 +44,21 @@ var _card_t := 0.0
 var _hurt_t := 0.0
 var _weave := Color(0, 0, 0, 0)
 var _idle_t := -1.0
+# network games
+var lobby_title: Label
+var lobby_sub: RichTextLabel
+var lobby_rows: VBoxContainer
+var lobby_mode: OptionButton
+var lobby_ready: CheckButton
+var lobby_start: Button
+var lobby_force: Button
+var lobby_chat: RichTextLabel
+var lobby_edit: LineEdit
+var chat_panel: PanelContainer
+var chat_edit: LineEdit
+var score_panel: PanelContainer
+var score_text: RichTextLabel
+var pause_lobby_btn: Button
 
 
 func _ready() -> void:
@@ -64,6 +79,9 @@ func _ready() -> void:
 	_build_map()
 	_build_gameover()
 	_build_typebox()
+	_build_lobby()
+	_build_chatbox()
+	_build_scoreboard()
 	_make_map_texture()
 	# nothing on the HUD takes mouse clicks (they go to the game)
 	for c in screens.hud.find_children("*", "Control", true, false):
@@ -286,10 +304,10 @@ func _build_hud() -> void:
 	h.add_child(prompt_label)
 	var hint := _rich(15)
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hint.position = Vector2(-330, -118)
-	hint.size = Vector2(310, 110)
+	hint.position = Vector2(-330, -140)
+	hint.size = Vector2(310, 132)
 	hint.modulate = Color(1, 1, 1, 0.75)
-	hint.text = "[b]V[/b] hold and speak a spell · [b]Enter[/b] type\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast slot · [b]1-6[/b] pick\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	hint.text = "[b]V[/b] hold and speak a spell · [b]Enter[/b] type\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast slot · [b]1-6[/b] pick\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · hold [b]`[/b] scores (network game)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
 	feed_box.position = Vector2(24, 20)
@@ -371,7 +389,13 @@ func _process(dt: float) -> void:
 			wave_label.text = "Practice"
 		if g.mp.active:
 			wave_label.text += "\n%d wizards" % (g.mp.peers.size() + 1)
+			if not g.mp.is_host:
+				wave_label.text += " · %d ms" % g.mp.ping_ms(g.mp.my_id())
 		minimap.queue_redraw()
+	var sc: bool = g.mp.active and g.mp.phase == "game" and screens.hud.visible and not g.typing and Input.is_action_pressed("scores")
+	score_panel.visible = sc
+	if sc:
+		score_text.text = _score_bb()
 	# fades
 	_toast_t -= dt
 	toast_label.modulate.a = clampf(_toast_t, 0.0, 1.0)
@@ -416,6 +440,11 @@ func show_screen(sname: String) -> void:
 	screens[sname].visible = true
 	if sname == "book":
 		_render_book()
+	if sname == "pause":
+		pause_lobby_btn.visible = Game.I.mp.active and Game.I.mp.is_host
+	if sname == "lobby":
+		lobby_refresh()
+		chat_refresh()
 	if sname == "menu":
 		var b: Button = screens.menu.find_child("Battle", true, false)
 		if b:
@@ -781,6 +810,7 @@ func _build_pause() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	_button(v, "Resume", func(): Game.I.resume())
+	pause_lobby_btn = _button(v, "Back to lobby", func(): Game.I.mp.back_to_lobby())
 	_button(v, "Quit to menu", func(): Game.I.to_menu())
 	v.add_child(_label("Mouse sensitivity", 18))
 	var s := HSlider.new()
@@ -951,3 +981,190 @@ func _book_select(i: int) -> void:
 	var sp: Dictionary = src[book_keys[i]]
 	g.new_keys.erase(("spell:" if book_tab == "spells" else "enchant:") + book_keys[i])
 	book_text.text = _spell_bb(sp, book_tab != "spells").replace("[color=#d8b870]", "[color=#7a4a10]").replace("[color=#a09070]", "[color=#6a5a40]")
+
+
+# ---------------------------------------------------------------- network lobby, chat, scores
+## After Host or Join: players, ping, ready, mode, chat. The host starts the match.
+func _build_lobby() -> void:
+	var m := _screen("lobby")
+	var shade := ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.material = _vignette_mat(Color(0, 0, 0, 0.75))
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(shade)
+	var v := _center_panel(m, 820)
+	v.add_theme_constant_override("separation", 10)
+	lobby_title = _label("Lobby", 34, title_font)
+	lobby_title.modulate = Color(1.0, 0.88, 0.6)
+	v.add_child(lobby_title)
+	lobby_sub = _rich(18)
+	lobby_sub.custom_minimum_size = Vector2(780, 0)
+	v.add_child(lobby_sub)
+	var head := _lobby_row(["Wizard", "Ping", "Team", "Ready"])
+	head.modulate = GOLD
+	v.add_child(head)
+	lobby_rows = VBoxContainer.new()
+	lobby_rows.add_theme_constant_override("separation", 4)
+	v.add_child(lobby_rows)
+	var mrow := HBoxContainer.new()
+	mrow.add_theme_constant_override("separation", 12)
+	v.add_child(mrow)
+	mrow.add_child(_label("Mode", 20))
+	lobby_mode = OptionButton.new()
+	for k in MP.MODES:
+		lobby_mode.add_item(MP.mode_title(k))
+	lobby_mode.custom_minimum_size = Vector2(240, 40)
+	lobby_mode.item_selected.connect(func(i): Game.I.mp.set_mode(MP.MODES[i]))
+	mrow.add_child(lobby_mode)
+	lobby_ready = CheckButton.new()
+	lobby_ready.text = "I am ready"
+	lobby_ready.toggled.connect(func(on): Game.I.mp.set_ready(on))
+	mrow.add_child(lobby_ready)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 10)
+	v.add_child(btns)
+	lobby_start = _button(btns, "Start", func(): Game.I.mp.start_match(false))
+	lobby_force = _button(btns, "Force start", func(): Game.I.mp.start_match(true))
+	_button(btns, "Leave", func(): Game.I.mp.quit_to_menu("You left the game."))
+	var ct := _label("Chat (Enter to type)", 18)
+	ct.modulate = GOLD
+	v.add_child(ct)
+	lobby_chat = RichTextLabel.new()
+	lobby_chat.bbcode_enabled = true
+	lobby_chat.scroll_following = true
+	lobby_chat.custom_minimum_size = Vector2(780, 170)
+	lobby_chat.add_theme_font_size_override("normal_font_size", 18)
+	lobby_chat.add_theme_font_size_override("bold_font_size", 18)
+	v.add_child(lobby_chat)
+	lobby_edit = LineEdit.new()
+	lobby_edit.placeholder_text = "Say something to the other wizards"
+	lobby_edit.max_length = MP.CHAT_MAX
+	lobby_edit.add_theme_font_size_override("font_size", 19)
+	lobby_edit.text_submitted.connect(func(t):
+		Game.I.mp.say(t)
+		lobby_edit.text = "")
+	v.add_child(lobby_edit)
+
+
+func _lobby_row(cells: Array) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var widths := [330, 90, 120, 110]
+	for i in cells.size():
+		var l := _label(str(cells[i]), 20)
+		l.custom_minimum_size = Vector2(widths[mini(i, widths.size() - 1)], 0)
+		l.clip_text = true
+		row.add_child(l)
+	return row
+
+
+## Rebuild the player list and buttons (called when the roster changes).
+func lobby_refresh() -> void:
+	var mp: MP = Game.I.mp
+	if lobby_rows == null or not mp.active:
+		return
+	lobby_title.text = "Lobby · %s" % MP.mode_title(mp.mode)
+	if mp.is_host:
+		lobby_sub.text = "You are the host. Choose the mode, then start when everyone is ready. Friends join with your address (UDP port %d)." % MP.PORT
+	elif mp.phase == "game":
+		lobby_sub.text = "A match is running."
+	else:
+		lobby_sub.text = "Waiting for the host to start. Tick [b]I am ready[/b] when you are."
+	for c in lobby_rows.get_children():
+		c.queue_free()
+	var ids := mp.info.keys()
+	ids.sort()
+	for id in ids:
+		var r: Dictionary = mp.info[id]
+		var team := "-"
+		if mp.mode == "pvp":
+			team = "Solo %d" % (ids.find(id) + 1)
+		var ready := "host" if id == 1 else ("yes" if r.ready else "no")
+		var row := _lobby_row([String(r.name) + ("  (you)" if id == mp.my_id() else ""), "%d ms" % mp.ping_ms(id) if id != 1 else "-", team, ready])
+		if id != 1:
+			(row.get_child(3) as Label).modulate = Color(0.6, 1.0, 0.6) if r.ready else Color(1.0, 0.7, 0.6)
+		if mp.is_host and id != 1:
+			var kid: int = id
+			var kb := Button.new()
+			kb.text = "Kick"
+			kb.add_theme_font_size_override("font_size", 16)
+			kb.pressed.connect(func(): Game.I.mp.kick(kid))
+			row.add_child(kb)
+		lobby_rows.add_child(row)
+	lobby_mode.select(maxi(0, MP.MODES.find(mp.mode)))
+	lobby_mode.disabled = not mp.is_host
+	lobby_ready.visible = not mp.is_host
+	lobby_ready.set_pressed_no_signal(bool(mp.info.get(mp.my_id(), {}).get("ready", false)))
+	lobby_start.visible = mp.is_host
+	lobby_force.visible = mp.is_host
+	lobby_start.disabled = not mp.all_ready() or mp.info.size() < 2
+	lobby_start.text = "Start" if mp.all_ready() else "Start (waiting)"
+
+
+func chat_refresh() -> void:
+	if lobby_chat:
+		var lines: Array = Game.I.mp.chat_log
+		lobby_chat.text = "\n".join(lines.slice(maxi(0, lines.size() - 40)))
+
+
+func lobby_focus_chat() -> void:
+	if lobby_edit and not lobby_edit.has_focus():
+		lobby_edit.grab_focus.call_deferred()
+
+
+## In a match: T opens this line, Enter sends, Esc closes.
+func _build_chatbox() -> void:
+	chat_panel = PanelContainer.new()
+	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	chat_panel.position = Vector2(24, -214)
+	chat_panel.custom_minimum_size = Vector2(520, 0)
+	chat_panel.visible = false
+	var v := VBoxContainer.new()
+	chat_panel.add_child(v)
+	v.add_child(_label("Chat (Enter sends, Esc closes)", 16))
+	chat_edit = LineEdit.new()
+	chat_edit.max_length = MP.CHAT_MAX
+	chat_edit.add_theme_font_size_override("font_size", 19)
+	chat_edit.text_submitted.connect(func(t): Game.I.close_chat(t))
+	chat_edit.gui_input.connect(func(ev):
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+			chat_edit.accept_event()
+			Game.I.close_chat(""))
+	v.add_child(chat_edit)
+	root.add_child(chat_panel)
+
+
+func chatbox(on: bool) -> void:
+	if chat_panel == null:
+		return
+	chat_panel.visible = on
+	if on:
+		chat_edit.text = ""
+		chat_edit.grab_focus.call_deferred()
+	else:
+		chat_edit.release_focus()
+
+
+## Hold ` (the key under Esc) in a network game.
+func _build_scoreboard() -> void:
+	score_panel = PanelContainer.new()
+	score_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	score_panel.position = Vector2(-300, 110)
+	score_panel.custom_minimum_size = Vector2(600, 0)
+	score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_panel.visible = false
+	score_text = _rich(20)
+	score_text.custom_minimum_size = Vector2(576, 0)
+	score_panel.add_child(score_text)
+	screens.hud.add_child(score_panel)
+
+
+func _score_bb() -> String:
+	var mp: MP = Game.I.mp
+	var s := "[font_size=26][color=#dcb361]%s[/color][/font_size]\n[table=4]" % MP.mode_title(mp.mode)
+	for h in ["Wizard", "Kills", "Deaths", "Ping"]:
+		s += "[cell][color=#a09070]%s[/color]   [/cell]" % h
+	for r in mp.score_rows():
+		var c := "#fff0c0" if r[4] else "#e8e0d0"
+		s += "[cell][color=%s]%s[/color]   [/cell][cell]%d[/cell][cell]%d[/cell][cell]%d ms[/cell]" % [c, r[0], r[1], r[2], r[3]]
+	return s + "[/table]"
