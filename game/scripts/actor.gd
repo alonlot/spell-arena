@@ -90,6 +90,7 @@ func take_damage(amount: float, source: Actor = null, color := Color.WHITE, sile
 		shield -= absorbed
 		dealt -= absorbed
 		if absorbed > 0.0:
+			Game.I.audio.shield_hit(center())
 			Game.I.vfx.burst(center(), 6, Color("8fd8ff"), Color.WHITE, 3.0, 0.6, 0.3)
 	if dealt > 0.0:
 		hp -= dealt

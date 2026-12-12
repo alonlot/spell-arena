@@ -291,6 +291,7 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 		windup = 0.5 - tier * 0.04
 		rig.combo = 1 - rig.combo if attack_cd > -0.5 else 0
 		Game.I.audio.sfx("blade", center(), 0.35, 1.1)
+		Game.I.audio.voice("grunt", center(), 0.8)
 		if randf() < 0.3:
 			Game.I.audio.shout(["Have at thee!", "For the king!", "Yield, sorcerer!", "Huzzah!"][randi() % 4], center())
 	return wish
@@ -304,7 +305,7 @@ func tick(dt: float) -> void:
 			var at := rig.global_position - rig.global_transform.basis.z.normalized() * rig.fall_sign * 0.9
 			Game.I.vfx.burst(at + Vector3(0, 0.2, 0), 10, Color("8a7a66"), Color("6a5d50"), 2.5, 1.2, 1.2, Vector3.UP, 1.0,
 				{additive = false, spread = 1.2})
-			Game.I.audio.sfx("metal" if knight else "wood", at, 0.6, 0.9)
+			Game.I.audio.body_fall(at, knight)
 		if dead_t > 2.4 and randf() < 0.5:
 			# the spirit leaves as the body sinks
 			Game.I.vfx.glow(global_position + Vector3(randf_range(-0.6, 0.6), 0.3, randf_range(-0.6, 0.6)), Vector3(0, 2.0, 0), orb_color, 0.25, 1.0, 0.5)
@@ -433,6 +434,7 @@ func tick(dt: float) -> void:
 					var c1 := Color(s.colors[1]) if s.has("colors") and s.colors.size() > 1 else Color.WHITE
 					Game.I.spells.fx.runes(global_position, 1.3 * scale_base, c0, c1, windup + 0.35, true, Vector3.UP, 5.0, 2.0)
 					Game.I.audio.sfx("charge", center(), 0.45)
+					Game.I.audio.voice("whisper" if randf() < 0.6 else "chant", center(), 0.7)
 					plate.text = display_name + "\n« " + s.name + " »"
 					if dist < 30.0:
 						Game.I.audio.shout(s.name, center())
@@ -529,6 +531,7 @@ func _on_hurt(_dealt: float, source: Actor) -> void:
 
 
 func _on_death(_source: Actor) -> void:
+	Game.I.audio.voice("death", center())
 	rig.dead_t = 0.0
 	plate.visible = false
 	bar_bg.visible = false

@@ -212,6 +212,8 @@ func get_aim(max_d := 200.0) -> Dictionary:
 
 
 func knockback(dir: Vector3, force: float) -> void:
+	if alive and force != 0.0 and rig and rig.has_method("push"):
+		rig.call("push", dir, force)
 	# the owner moves this body: the host collects the push and sends it
 	if not alive or force == 0.0 or not Game.I.mp.is_host:
 		return
