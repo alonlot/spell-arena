@@ -74,3 +74,9 @@ The files in `sfx/` are cut, trimmed and loudness-matched from these packs by `g
 - Fire Staff Sound Effects (LEGIT Audio), /content/fire-staff-sound-effects
 - Fire Crackling, /content/fire-crackling
 - Swishes Sound Pack, /content/swishes-sound-pack
+
+## Characters (skinned knight, wizards, archmage, dummy)
+
+- Skeleton, base body mesh and animations: Universal Animation Library and Universal Animation Library 2 by Quaternius (CC0), https://quaternius.com, downloaded from https://opengameart.org. Clips are retargeted and baked into `models/chars/char_anims.glb` by `game/tools/blender/make_char_anims.py`.
+- Armor, robes, hoods, hats, beards, capes and the training dummy are built on that body by `game/tools/blender/make_skinned_chars.py`.
+- Character textures in `textures/chars/` are made by `game/tools/make_char_textures.py` from: ambientCG Chainmail004 (CC0, https://ambientcg.com); Poly Haven poly_wool_herringbone, rough_linen, velour_velvet, brown_leather, hessian_230 (CC0, https://polyhaven.com); steel and dark steel are procedural.

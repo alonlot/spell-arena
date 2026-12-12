@@ -137,6 +137,10 @@ func apply_status(s: Dictionary, source: Actor) -> void:
 
 
 func knockback(dir: Vector3, force: float) -> void:
+	if alive and force != 0.0:
+		var r = get("rig")
+		if r is Rig:
+			(r as Rig).push(dir, absf(force) / (0.6 if statuses.has("shrink") else 1.0))
 	# in a network game only the host pushes; it sends joined players their pushes
 	if not alive or force == 0.0 or Game.I.mp.puppet():
 		return
