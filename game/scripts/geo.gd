@@ -190,7 +190,7 @@ func lathe(mat: String, xf: Transform3D, prof: Array, seg := 24, a0 := 0.0, a1 :
 				var w := xf * Vector3(ca * pp.x, pp.y, sa * pp.x)
 				s.v.append(w)
 				s.n.append(n)
-				s.t.append_array([tw.x, tw.y, tw.z, 1.0])
+				s.t.append_array([tw.x, tw.y, tw.z, -1.0])
 				s.uv.append(Vector2(a * ur * (-1.0 if flip else 1.0), -(vacc + seglen * q)) + uv_off)
 				s.c.append(_col(w, 1.0))
 		vacc += seglen

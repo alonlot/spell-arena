@@ -162,6 +162,25 @@ func _ground_cover() -> void:
 			elif r < 0.9:
 				var k := "shrub_02" if rng.randf() < 0.5 else "shrub_04"
 				_push(extra[k], Transform3D(yaw.scaled(Vector3.ONE * R(0.6, 1.0)), Vector3(x, h - 0.05, z)))
+	# rock faces on the steep mountain sides, turned to face down the slope and sunk in
+	var cliffs := {}
+	var placed := 0
+	for tries in 4000:
+		if placed >= 220:
+			break
+		var x := R(-TD.MAP_HALF + 4.0, TD.MAP_HALF - 4.0)
+		var z := R(-TD.MAP_HALF + 4.0, TD.MAP_HALF - 4.0)
+		var sl := TD.slope_at(x, z)
+		var h := TD.height_at(x, z)
+		if sl < 0.3 or h < 3.0 or Structures.blocked(x, z, 2.0) or TD.road_dist(x, z) < 5.0:
+			continue
+		var n := TD.normal_at(x, z)
+		var yaw := atan2(n.x, n.z)
+		var s := R(2.2, 4.5)
+		var b := Basis(Vector3.UP, yaw + R(-0.3, 0.3)).scaled(Vector3(s, s * R(0.8, 1.3), s))
+		_push(cliffs, Transform3D(b, Vector3(x, h - 0.6 * s, z)))
+		placed += 1
+	_emit(Mats.merged_mesh(MODELS % "rock_face_01"), cliffs, 220.0, true, "cliff")
 	var ranges := {"celandine_01": 38.0, "grass_medium_02": 42.0, "shrub_02": 75.0, "shrub_04": 75.0,
 		"tree_stump_01": 90.0, "rock_moss_set_01": 120.0, "rock_moss_set_02": 120.0, "moss_01": 45.0}
 	for k in extra:
@@ -285,18 +304,21 @@ func _grass() -> void:
 	_emit(mesh, small, fade + 6.0, false, "grass")
 
 
-## Three crossed quads, about 1.1 m wide and 0.55 m tall. COLOR.r = height (0 at the root).
+## Five crossed quads of different heights, about 0.9 m across. COLOR.r = height (0 at the root).
 func _grass_clump() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 3:
-		var a := float(i) / 3.0 * PI + 0.3
-		var d := Vector3(cos(a), 0, sin(a)) * 0.55
+	var hs := [0.62, 0.5, 0.7, 0.45, 0.56]
+	for i in 5:
+		var a := float(i) / 5.0 * PI + 0.3 + (0.2 if i % 2 else -0.15)
+		var off := Vector3(cos(a * 3.1), 0, sin(a * 2.3)) * 0.12
+		var d := Vector3(cos(a), 0, sin(a)) * 0.45
 		var n := Vector3(-d.z, 0, d.x).normalized()
-		var hgt := 0.6
-		var lean := Vector3(n.x, 0, n.z) * 0.08
-		var p := [-d, d, d + Vector3(0, hgt, 0) + lean, -d + Vector3(0, hgt, 0) + lean]
-		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		var hgt: float = hs[i]
+		var lean := Vector3(n.x, 0, n.z) * 0.1 * (1.0 if i % 2 else -1.0)
+		var p := [off - d, off + d, off + d + Vector3(0, hgt, 0) + lean, off - d + Vector3(0, hgt, 0) + lean]
+		var fl := i % 2 == 1
+		var uv := [Vector2(1 if fl else 0, 1), Vector2(0 if fl else 1, 1), Vector2(0 if fl else 1, 0), Vector2(1 if fl else 0, 0)]
 		var col := [0.0, 0.0, 1.0, 1.0]
 		for t in [[0, 1, 2], [0, 2, 3]]:
 			for k in t:

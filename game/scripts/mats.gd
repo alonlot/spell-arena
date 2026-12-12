@@ -113,7 +113,7 @@ static func _make(name: String) -> Material:
 				Color(0.85, 0.8, 0.75) if name == "bark" else Color(0.7, 0.58, 0.5),
 				"res://assets/src/textures/bark_brown_02/bark_brown_02_nor_gl.jpg", Vector2(1.0, 1.0), 1.0)
 		"leaves": return foliage("res://assets/textures/leaf_cluster.png", true, Color(0.9, 0.95, 0.8))
-		"needles": return foliage("res://assets/textures/pine_branch.png", true, Color(0.75, 0.85, 0.75))
+		"needles": return foliage("res://assets/textures/pine_branch.png", true, Color(0.62, 0.7, 0.6))
 		# characters and weapons
 		"armor_steel", "steel": return pbr("metal_plate", 1.5, Color(0.85, 0.86, 0.9), false, 0.32, 1.0)
 		"mail": return pbr("metal_plate", 6.0, Color(0.45, 0.46, 0.5), false, 0.5, 1.0)
@@ -185,7 +185,7 @@ static func bld(tex_name: String, o := {}) -> ShaderMaterial:
 ## Night factor (0 day, 1 night) for glowing windows. Called by world.gd.
 static func set_night(n: float) -> void:
 	var g := building("b_glass") as StandardMaterial3D
-	g.emission_energy_multiplier = lerpf(0.25, 3.2, n)
+	g.emission_energy_multiplier = lerpf(0.0, 3.2, n)
 	var w := get_mat("window") as StandardMaterial3D
 	if w:
 		w.emission_energy_multiplier = lerpf(0.6, 3.2, n)
@@ -197,10 +197,10 @@ static func building(name: String) -> Material:
 		return _bcache[name]
 	var m: Material
 	match name:
-		"b_wall": m = bld("castle_wall_varriation", {uv = 0.3, tint = Color(0.92, 0.9, 0.86), moss = 0.55, streaks = 0.6})
+		"b_wall": m = bld("castle_wall_varriation", {uv = 0.3, tint = Color(0.84, 0.85, 0.84), moss = 0.55, streaks = 0.6})
 		"b_wall_dark": m = bld("castle_wall_varriation", {uv = 0.34, tint = Color(0.66, 0.64, 0.6), moss = 0.7, streaks = 0.5})
 		"b_ashlar": m = bld("medieval_blocks_03", {uv = 0.42, tint = Color(0.95, 0.92, 0.86), moss = 0.35, streaks = 0.5})
-		"b_ashlar_dark": m = bld("medieval_blocks_02", {uv = 0.4, tint = Color(0.75, 0.73, 0.7), moss = 0.6, streaks = 0.4})
+		"b_ashlar_dark": m = bld("castle_wall_slates", {uv = 0.36, tint = Color(0.72, 0.72, 0.72), moss = 0.6, streaks = 0.4})
 		"b_slate": m = bld("grey_roof_tiles", {uv = 0.42, tint = Color(0.78, 0.8, 0.86), moss = 0.35, streaks = 0.2, grime = 0.0, moss_color = Color(0.32, 0.34, 0.16)})
 		"b_tiles": m = bld("clay_roof_tiles_02", {uv = 0.42, tint = Color(0.95, 0.82, 0.74), moss = 0.45, streaks = 0.2, grime = 0.0, moss_color = Color(0.3, 0.32, 0.12)})
 		"b_thatch": m = bld("thatch_roof_angled", {uv = 0.45, tint = Color(0.92, 0.86, 0.72), moss = 0.35, streaks = 0.0, grime = 0.0, tv = 0.08})
@@ -209,14 +209,14 @@ static func building(name: String) -> Material:
 		"b_planks": m = bld("weathered_planks", {uv = 0.5, tint = Color(0.85, 0.75, 0.62), moss = 0.25, streaks = 0.35, wear = 0.2, tv = 0.18})
 		"b_plaster": m = bld("worn_mossy_plasterwall", {uv = 0.3, tint = Color(1.0, 0.95, 0.86), moss = 0.3, streaks = 0.7, tv = 0.06})
 		"b_plaster_ochre": m = bld("white_plaster_rough_01", {uv = 0.35, tint = Color(0.95, 0.82, 0.62), moss = 0.25, streaks = 0.7, tv = 0.06})
-		"b_cobble": m = bld("cobblestone_floor_01", {uv = 0.35, moss = 0.3, streaks = 0.0, grime = 0.0})
+		"b_cobble": m = bld("cobblestone_floor_01", {uv = 0.62, tint = Color(0.78, 0.76, 0.72), moss = 0.35, streaks = 0.0, grime = 0.45})
 		"b_rock": m = bld("rock_face", {uv = 0.22, moss = 0.6})
 		"b_hay": m = bld("thatch_roof_angled", {uv = 0.8, tint = Color(1.05, 0.95, 0.68), moss = 0.0, streaks = 0.0, grime = 0.3})
 		"b_iron": m = bld("metal_plate", {uv = 0.8, tint = Color(0.3, 0.3, 0.32), moss = 0.0, streaks = 0.3, grime = 0.4, metal = 0.8, rough = 0.9})
 		"b_cloth_red": m = bld("quatrefoil_jacquard_fabric", {uv = 1.0, tint = Color(0.62, 0.1, 0.08), moss = 0.0, streaks = 0.3, grime = 0.5})
 		"b_cloth_blue": m = bld("quatrefoil_jacquard_fabric", {uv = 1.0, tint = Color(0.14, 0.22, 0.55), moss = 0.0, streaks = 0.3, grime = 0.5})
 		"b_canvas": m = bld("fabric_leather_02", {uv = 0.8, tint = Color(1.5, 1.4, 1.2), moss = 0.0, streaks = 0.4, grime = 0.6})
-		"b_glass": m = plain(Color(0.08, 0.06, 0.04), 0.2, 0.0, Color(1.0, 0.6, 0.26), 1.6)
+		"b_glass": m = plain(Color(0.035, 0.03, 0.028), 0.25, 0.0, Color(1.0, 0.6, 0.26), 0.001)
 		"b_dark": m = plain(Color(0.03, 0.028, 0.025), 0.95)
 		_: m = get_mat(name)
 	_bcache[name] = m

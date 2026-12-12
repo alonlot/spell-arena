@@ -5,8 +5,8 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_burley;
 
 uniform sampler2D blade_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D macro_noise : filter_linear_mipmap, repeat_enable;
-uniform vec3 base_color : source_color = vec3(0.16, 0.25, 0.07);
-uniform vec3 tip_color : source_color = vec3(0.36, 0.44, 0.17);
+uniform vec3 base_color : source_color = vec3(0.5, 0.5, 0.4);
+uniform vec3 tip_color : source_color = vec3(0.68, 0.62, 0.5);
 uniform float fade_start = 34.0;
 uniform float fade_end = 48.0;
 

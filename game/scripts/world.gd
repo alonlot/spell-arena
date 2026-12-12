@@ -29,7 +29,7 @@ var _applied := -100.0
 var _tod := {}                   # the blended values last applied (for tests and other scripts)
 
 const DAY_HOUR := 13.0
-const PRESETS := {"day": 13.0, "dusk": 18.7, "night": 23.5, "dawn": 6.2}
+const PRESETS := {"day": 13.0, "dusk": 18.5, "night": 23.5, "dawn": 6.3}
 
 
 func build(q: int = 2) -> void:
@@ -41,6 +41,13 @@ func build(q: int = 2) -> void:
 	_build_water()
 	_build_mist(quality)
 	_build_fireflies()
+	# command line: "-- --time dusk" (day, dusk, night, dawn or an hour), "--cycle 20" (minutes per day)
+	var a := OS.get_cmdline_user_args()
+	for i in a.size() - 1:
+		if a[i] == "--time":
+			set_time_preset(a[i + 1], true)
+		elif a[i] == "--cycle":
+			set_cycle(true, float(a[i + 1]))
 	_apply_time(time_of_day)
 	# again once structures and their lamps exist
 	_apply_time.call_deferred(time_of_day)
@@ -251,7 +258,7 @@ func _apply_time(h: float) -> void:
 		sun.light_volumetric_fog_energy = lerpf(2.6, 1.4, day)
 	else:
 		sun.light_color = Color(0.62, 0.72, 1.0)
-		sun.light_energy = 0.42 * moon_e
+		sun.light_energy = 0.75 * moon_e
 		sun.light_volumetric_fog_energy = 0.8
 	sun.shadow_enabled = sun.light_energy > 0.02
 	# sky
@@ -270,9 +277,9 @@ func _apply_time(h: float) -> void:
 	_sky_mat.set_shader_parameter("ground_col", _w3(day, dusk, night, Color(0.3, 0.3, 0.28), Color(0.12, 0.09, 0.08), Color(0.005, 0.006, 0.01)))
 	# ambient, exposure, glow
 	env.ambient_light_sky_contribution = _w3(day, dusk, night, 1.0, 0.85, 0.35)
-	env.ambient_light_color = _w3(day, dusk, night, Color(0.5, 0.55, 0.6), Color(0.5, 0.4, 0.4), Color(0.16, 0.22, 0.38))
-	env.ambient_light_energy = _w3(day, dusk, night, 0.9, 0.8, 0.55)
-	env.tonemap_exposure = _w3(day, dusk, night, 0.9, 1.05, 1.55)
+	env.ambient_light_color = _w3(day, dusk, night, Color(0.5, 0.55, 0.6), Color(0.5, 0.4, 0.4), Color(0.2, 0.27, 0.45))
+	env.ambient_light_energy = _w3(day, dusk, night, 0.9, 0.8, 0.8)
+	env.tonemap_exposure = _w3(day, dusk, night, 0.9, 1.05, 1.75)
 	env.glow_intensity = _w3(day, dusk, night, 0.55, 0.7, 0.95)
 	env.adjustment_saturation = _w3(day, dusk, night, 1.06, 1.1, 0.85)
 	# fog and mist

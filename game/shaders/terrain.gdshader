@@ -23,7 +23,7 @@ uniform sampler2D mud_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_
 
 uniform float map_half = 130.0;
 uniform float water_y = -0.8;
-uniform vec3 grass_tint = vec3(0.46, 0.8, 0.3);
+uniform vec3 grass_tint = vec3(0.37, 0.58, 0.25);
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -109,7 +109,16 @@ void fragment() {
 	vec3 rz = mix(texture(rock_a, wpos.xy / 6.0).rgb, texture(rock_a, wpos.xy / 17.0).rgb, 0.5);
 	vec3 rock = rx * an.x + ry * an.y + rz * an.z;
 	float rl = dot(rock, vec3(0.3, 0.55, 0.15));
-	rock = mix(vec3(rl), rock, 0.35) * vec3(1.05, 1.03, 1.08) * mix(0.8, 1.2, macro);
+	rock = mix(vec3(rl), rock, 0.45) * vec3(1.02, 1.0, 1.0) * mix(0.7, 1.25, macro);
+	// strata and big tonal patches so mountain faces are not one flat grey
+	float strata = sin(h * 0.55 + macro2 * 6.0 + wpos.x * 0.03) * 0.5 + 0.5;
+	rock *= mix(0.78, 1.12, strata) * mix(0.75, 1.15, macro3);
+	rock = mix(rock, rock * vec3(0.85, 0.78, 0.7), smoothstep(0.55, 0.8, macro2) * 0.6);
+	// vertical gullies and tonal streaks down the mountain faces
+	float gully = texture(macro_noise, vec2((wpos.x + wpos.z) * 0.021, h * 0.0035 + macro * 0.1)).r;
+	rock *= mix(0.55, 1.2, smoothstep(0.3, 0.72, gully));
+	// dark crevices from the texture itself
+	rock *= mix(0.65, 1.1, smoothstep(0.08, 0.35, rl));
 	float slope = 1.0 - wnrm.y;
 	float rw = smoothstep(0.2, 0.34, slope + (macro2 - 0.5) * 0.12);
 	rw = max(rw, smoothstep(22.0, 30.0, h + macro * 6.0));

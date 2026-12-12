@@ -218,53 +218,56 @@ func fslope(fr: Transform3D, x0: float, x1: float, yb: float, zb: float, yt: flo
 
 
 ## Arrow slit on a face at local (lx, ly = center, lz = face plane), framed by dressed stones.
+## Nothing can be cut into the walls, so the frame stands proud of the face and the dark slot
+## sits between its stones.
 func slit(fr: Transform3D, lx: float, ly: float, lz: float, h := 1.1) -> void:
-	fbox(fr, Vector3(lx, ly - h / 2.0, lz - 0.05), Vector3(0.13, h, 0.12), "b_dark", {bev = 0.0})
+	fbox(fr, Vector3(lx, ly - h / 2.0, lz + 0.02), Vector3(0.14, h, 0.05), "b_dark", {bev = 0.0})
 	for s: float in [-1.0, 1.0]:
-		fbox(fr, Vector3(lx + s * 0.17, ly - h / 2.0 - 0.08, lz - 0.1), Vector3(0.2, h + 0.16, 0.2), "b_ashlar")
-	fbox(fr, Vector3(lx, ly + h / 2.0 + 0.02, lz - 0.1), Vector3(0.6, 0.2, 0.22), "b_ashlar")
-	fbox(fr, Vector3(lx, ly - h / 2.0 - 0.2, lz - 0.1), Vector3(0.56, 0.16, 0.24), "b_ashlar")
+		fbox(fr, Vector3(lx + s * 0.18, ly - h / 2.0 - 0.08, lz + 0.06), Vector3(0.22, h + 0.16, 0.14), "b_ashlar")
+	fbox(fr, Vector3(lx, ly + h / 2.0 + 0.02, lz + 0.07), Vector3(0.62, 0.2, 0.16), "b_ashlar")
+	fbox(fr, Vector3(lx, ly - h / 2.0 - 0.2, lz + 0.08), Vector3(0.58, 0.16, 0.18), "b_ashlar")
 
 
-## Framed window on a face. style: "stone" (keep) or "timber" (houses, with shutters).
+## Framed window on a face (lz = face plane). style: "stone" (keep) or "timber" (houses).
 func window(fr: Transform3D, lx: float, ly: float, lz: float, w: float, h: float, style := "stone", shutters := false) -> void:
 	var fm := "b_ashlar" if style == "stone" else "b_timber"
 	var fw := 0.22 if style == "stone" else 0.14
-	# recessed pane: sits behind the frame, so the frame casts a shadow into it
-	fbox(fr, Vector3(lx, ly, lz - 0.12), Vector3(w, h, 0.1), "b_glass", {bev = 0.0})
+	var dp := 0.26 if style == "stone" else 0.16
+	# the pane sits on the face, the frame stands out around it and shades it
+	fbox(fr, Vector3(lx, ly, lz + 0.015), Vector3(w, h, 0.03), "b_glass", {bev = 0.0})
 	for s: float in [-1.0, 1.0]:
-		fbox(fr, Vector3(lx + s * (w / 2.0 + fw / 2.0 - 0.02), ly - 0.02, lz - 0.2), Vector3(fw, h + 0.04, 0.3), fm)
-	fbox(fr, Vector3(lx, ly + h - 0.02, lz - 0.2), Vector3(w + fw * 2.0, fw, 0.32), fm)
-	fbox(fr, Vector3(lx, ly - fw * 0.8, lz - 0.2), Vector3(w + fw * 2.0 + 0.12, fw * 0.8, 0.38), fm)
+		fbox(fr, Vector3(lx + s * (w / 2.0 + fw / 2.0 - 0.02), ly - 0.02, lz + dp / 2.0), Vector3(fw, h + 0.04, dp), fm)
+	fbox(fr, Vector3(lx, ly + h - 0.02, lz + dp / 2.0), Vector3(w + fw * 2.0, fw, dp + 0.02), fm)
+	fbox(fr, Vector3(lx, ly - fw * 0.8, lz + dp / 2.0 + 0.04), Vector3(w + fw * 2.0 + 0.12, fw * 0.8, dp + 0.08), fm)
 	if style == "stone":
 		# hood mould over the window
-		fbox(fr, Vector3(lx, ly + h + fw - 0.02, lz - 0.2), Vector3(w + fw * 2.0 + 0.24, 0.12, 0.38), "b_ashlar")
+		fbox(fr, Vector3(lx, ly + h + fw - 0.02, lz + dp / 2.0 + 0.03), Vector3(w + fw * 2.0 + 0.24, 0.12, dp + 0.06), "b_ashlar")
 		if w > 0.8:
-			fbox(fr, Vector3(lx, ly, lz - 0.14), Vector3(0.1, h, 0.16), "b_ashlar")
+			fbox(fr, Vector3(lx, ly, lz + 0.06), Vector3(0.1, h, 0.1), "b_ashlar")
 	else:
 		# muntins
-		fbox(fr, Vector3(lx, ly, lz - 0.1), Vector3(0.05, h, 0.06), "b_timber", {bev = 0.0})
-		fbox(fr, Vector3(lx, ly + h * 0.5 - 0.025, lz - 0.1), Vector3(w, 0.05, 0.06), "b_timber", {bev = 0.0})
+		fbox(fr, Vector3(lx, ly, lz + 0.04), Vector3(0.05, h, 0.04), "b_timber", {bev = 0.0})
+		fbox(fr, Vector3(lx, ly + h * 0.5 - 0.025, lz + 0.04), Vector3(w, 0.05, 0.04), "b_timber", {bev = 0.0})
 	if shutters:
 		for s: float in [-1.0, 1.0]:
 			var open := 1.95 + rng.randf_range(-0.25, 0.2)
 			var hx := lx + s * (w / 2.0 + fw)
 			var sw := w / 2.0 + 0.04
 			var ang := s * open
-			var c := Vector3(hx, ly, lz + 0.05) + Basis(Vector3.UP, ang) * Vector3(s * sw / 2.0, 0, 0)
+			var c := Vector3(hx, ly, lz + dp + 0.03) + Basis(Vector3.UP, ang) * Vector3(s * sw / 2.0, 0, 0)
 			fbox(fr, c, Vector3(sw, h + 0.06, 0.05), "b_planks", {rot = Vector3(0, ang, 0), bev = 0.012})
 
 
-## Plank door with iron bands in a frame, set back from the face at lz.
+## Plank door with iron bands in a frame, standing on the face at lz.
 func door(fr: Transform3D, lx: float, ly: float, lz: float, w: float, h: float, frame_mat := "b_timber") -> void:
-	fbox(fr, Vector3(lx, ly, lz - 0.1), Vector3(w, h, 0.1), "b_planks", {bev = 0.01})
+	fbox(fr, Vector3(lx, ly, lz + 0.03), Vector3(w, h, 0.06), "b_planks", {bev = 0.01})
 	for k in 2:
-		fbox(fr, Vector3(lx, ly + h * (0.22 + k * 0.5), lz - 0.04), Vector3(w * 0.92, 0.07, 0.03), "b_iron", {bev = 0.0})
-	fbox(fr, Vector3(lx + w * 0.32, ly + h * 0.48, lz - 0.02), Vector3(0.06, 0.06, 0.08), "b_iron", {bev = 0.0})
+		fbox(fr, Vector3(lx, ly + h * (0.22 + k * 0.5), lz + 0.075), Vector3(w * 0.92, 0.07, 0.03), "b_iron", {bev = 0.0})
+	fbox(fr, Vector3(lx + w * 0.32, ly + h * 0.48, lz + 0.1), Vector3(0.06, 0.06, 0.08), "b_iron", {bev = 0.0})
 	for s: float in [-1.0, 1.0]:
-		fbox(fr, Vector3(lx + s * (w / 2.0 + 0.08), ly, lz - 0.16), Vector3(0.18, h + 0.1, 0.3), frame_mat)
-	fbox(fr, Vector3(lx, ly + h, lz - 0.16), Vector3(w + 0.5, 0.22, 0.34), frame_mat)
-	fbox(fr, Vector3(lx, ly - 0.12, lz - 0.1), Vector3(w + 0.4, 0.14, 0.5), "b_ashlar_dark")
+		fbox(fr, Vector3(lx + s * (w / 2.0 + 0.08), ly, lz + 0.1), Vector3(0.18, h + 0.1, 0.2), frame_mat)
+	fbox(fr, Vector3(lx, ly + h, lz + 0.11), Vector3(w + 0.5, 0.22, 0.22), frame_mat)
+	fbox(fr, Vector3(lx, ly - 0.12, lz + 0.25), Vector3(w + 0.4, 0.14, 0.5), "b_ashlar_dark")
 
 
 ## Gable roof in a frame. Ridge along local x at height y_eave + rise; eaves at z = +-span/2.
@@ -339,7 +342,7 @@ func cone_roof(x: float, y: float, z: float, r: float, h: float, mat: String, se
 	var prof := [Vector2(r * 0.72, -0.05), Vector2(r, -0.12), Vector2(r, 0.1), Vector2(r * 0.86, h * 0.14), Vector2(r * 0.45, h * 0.55), Vector2(0.0, h)]
 	geo.lathe(_m(mat), xf, prof.slice(1), seg, 0.0, TAU, r)
 	# underside of the eave
-	geo.lathe("b_timber", xf, [Vector2(r * 0.6, 0.05), Vector2(r, -0.12)], seg, 0.0, TAU, -1.0, true)
+	geo.lathe("b_timber", xf, [Vector2(r * 0.6, 0.05), Vector2(r, -0.12)], seg, 0.0, TAU, -1.0)
 	# finial
 	cyl(0.05, 0.07, 1.6, x, y + h - 0.2, z, "iron", {seg = 6, g = -100.0})
 	geo.lathe("b_iron", Transform3D(Basis(), Vector3(x, y + h + 0.6, z)), [Vector2(0.0, -0.14), Vector2(0.12, -0.07), Vector2(0.14, 0.0), Vector2(0.12, 0.07), Vector2(0.0, 0.14)], 8)
@@ -390,8 +393,8 @@ func _clutter(x0: float, z0: float, n: int, spread := 3.0) -> void:
 			if rng.randf() < 0.5:
 				prop("wooden_crate_02" if f == "wooden_crate_01" else "wooden_crate_01", Vector3(x + R(-0.1, 0.1), g + 0.62 * s, z + R(-0.1, 0.1)), R(0.0, TAU), s * 0.9)
 		elif kind < 0.62:
-			var f := "barrel_01" if rng.randf() < 0.6 else "wine_barrel_01"
-			var s := R(1.1, 1.3) if f == "barrel_01" else R(0.95, 1.1)
+			var f := "wine_barrel_01"
+			var s := R(0.95, 1.12)
 			prop(f, Vector3(x, g, z), R(0.0, TAU), s, 0.38, 1.0)
 		elif kind < 0.75:
 			prop("wooden_bucket_01" if rng.randf() < 0.5 else "wicker_basket_01", Vector3(x, g, z), R(0.0, TAU), R(1.0, 1.3))
@@ -446,7 +449,7 @@ func _cart(x: float, z: float, yaw: float, load := "hay") -> void:
 		var wb := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI / 2.0)
 		geo.ground = g
 		geo.lathe("b_timber", Transform3D(wb, wc), [Vector2(0.52, -0.05), Vector2(0.6, -0.05), Vector2(0.6, 0.05), Vector2(0.52, 0.05)], 20)
-		geo.lathe("b_timber", Transform3D(wb, wc), [Vector2(0.52, 0.05), Vector2(0.52, -0.05)], 20, 0.0, TAU, -1.0, true)
+		geo.lathe("b_timber", Transform3D(wb, wc), [Vector2(0.52, 0.05), Vector2(0.52, -0.05)], 20, 0.0, TAU, -1.0)
 		geo.lathe("b_timber", Transform3D(wb, wc), [Vector2(0.0, -0.09), Vector2(0.11, -0.09), Vector2(0.11, 0.09), Vector2(0.0, 0.09)], 10)
 		for k in 8:
 			var a := float(k) / 8.0 * TAU
@@ -456,7 +459,7 @@ func _cart(x: float, z: float, yaw: float, load := "hay") -> void:
 		fbox(fr, Vector3(0, 0.78, 0), Vector3(2.3, 0.7, 1.2), "hay", {bev = 0.2})
 	elif load == "barrels":
 		for k in 3:
-			prop("barrel_01", fr * Vector3(-0.8 + k * 0.8, 0.77, 0), R(0.0, TAU), 0.85)
+			prop("wine_barrel_01", fr * Vector3(-0.8 + k * 0.8, 0.77, 0), R(0.0, TAU), 0.85)
 
 
 ## Weapon rack: A-frame with spears and swords leaning on it.
@@ -525,7 +528,7 @@ func _castle() -> void:
 			fbox(fr, Vector3(t, wall_h + 1.05, o + 0.12), Vector3(1.12, mh, 0.62), "b_wall", {rot = tilt, collide = true, bev = 0.05})
 			fbox(fr, Vector3(t, wall_h + 1.05 + mh, o + 0.12), Vector3(1.24, 0.13, 0.74), "b_ashlar", {rot = tilt})
 			if i % 2 == 1 and mh > 1.0:
-				fbox(fr, Vector3(t, wall_h + 1.3, o + 0.4), Vector3(0.1, 0.62, 0.06), "b_dark", {bev = 0.0})
+				fbox(fr, Vector3(t, wall_h + 1.3, o + 0.43), Vector3(0.1, 0.62, 0.05), "b_dark", {bev = 0.0})
 		# wall-walk paving and a low curb on the yard side
 		fbox(fr, Vector3(uc, wall_h - 0.02, -0.15), Vector3(ul, 0.08, th - 0.5), "b_ashlar_dark", {bev = 0.02})
 		fbox(fr, Vector3(uc, wall_h, -o + 0.15), Vector3(ul, 0.3, 0.3), "b_ashlar")
@@ -620,7 +623,7 @@ func _tower(x: float, z: float, r: float, h: float, kind: String, roof_mat: Stri
 	var ro := r + 0.48
 	geo.lathe("b_wall", base, [Vector2(r - 0.1, h - 0.93), Vector2(ro, h - 0.93), Vector2(ro, h + 0.55)], seg, 0.0, TAU, ro)
 	geo.lathe("b_ashlar", base, [Vector2(ro - 0.02, h - 0.95), Vector2(ro + 0.06, h - 0.93), Vector2(ro + 0.06, h - 0.78), Vector2(ro - 0.02, h - 0.76)], seg)
-	geo.lathe("b_wall", base, [Vector2(r - 0.15, h + 0.55), Vector2(r - 0.15, h)], seg, 0.0, TAU, r, true)
+	geo.lathe("b_wall", base, [Vector2(r - 0.15, h + 0.55), Vector2(r - 0.15, h)], seg, 0.0, TAU, r)
 	geo.disc("b_ashlar_dark", base, r - 0.1, h + 0.02, seg)
 	if kind == "hoard":
 		# timber hoarding: beams out of the wall, plank gallery with posts, then the cone
@@ -639,7 +642,7 @@ func _tower(x: float, z: float, r: float, h: float, kind: String, roof_mat: Stri
 				fbox(wf, Vector3(0, y0 + 0.75, -0.02), Vector3(0.5, 0.45, 0.06), "b_dark", {bev = 0.0})
 		geo.ground = -100.0
 		geo.lathe("b_planks", base, [Vector2(hr, y0 - 0.15), Vector2(hr, y0 + 1.95)], seg, 0.0, TAU, hr)
-		geo.lathe("b_planks", base, [Vector2(r, y0 - 0.15), Vector2(hr, y0 - 0.15)], seg, 0.0, TAU, hr, true)
+		geo.lathe("b_planks", base, [Vector2(r, y0 - 0.15), Vector2(hr, y0 - 0.15)], seg, 0.0, TAU, hr)
 		geo.lathe("b_timber", base, [Vector2(hr + 0.03, y0 + 1.75), Vector2(hr + 0.03, y0 + 1.95)], seg)
 		var top := cone_roof(x, G + y0 + 1.95, z, hr + 0.75, (hr + 0.75) * 2.3, _m(roof_mat))
 		add_child(Fx.banner(Vector3(x + 0.05, top + 1.25, z), 1.4, 0.8, "banner", false))
@@ -698,7 +701,7 @@ func _gatehouse(cx: float, z: float, G: float, wall_h: float, th: float) -> void
 		for sx: float in [-1.0, 1.0]:
 			for k in 4:
 				fbox(vf, Vector3(sx * (half + 0.3), k * 0.68, 0.02), Vector3(0.62 if k % 2 == 0 else 0.46, 0.66, 0.3), "b_ashlar")
-	var ixf := Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(cx, G + spring, z))
+	var ixf := Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(cx, G + spring, z))
 	geo.lathe("b_ashlar_dark", ixf, [Vector2(half, -depth / 2.0), Vector2(half, depth / 2.0)], seg, 0.0, PI, -1.0, true)
 	# portcullis, half raised, in its groove
 	var pz := z + 0.7
@@ -749,12 +752,6 @@ func _stairs(cx: float, cz: float, hw: float, hd: float, G: float, th: float) ->
 			var top := G + 0.43 * (i + 1)
 			var z := cz + hd - 4.0 - i * 0.9
 			box(2.2, top - G + 0.5, 0.9, x, G - 0.5, z, "b_ashlar_dark", {collide = true, bev = 0.03, g = G})
-		# outer edge stones along the flight
-		var x2 := x - sx * 1.1
-		for i in 9:
-			var z := cz + hd - 4.45 - i * 1.8
-			var t := G + 0.43 * (i * 2 + 2)
-			box(0.25, 0.5, 1.8, x2, t - 0.05, z - 0.45, "b_ashlar", {bev = 0.03})
 
 
 func _keep(kx: float, kz: float, G: float) -> void:
@@ -890,7 +887,7 @@ func _armory(ax: float, az: float, G: float) -> void:
 	prop_node("kite_shield", Vector3(ax + 0.55, G + 1.2, az + 1.8), -PI / 2.0)
 	_weapon_rack(frame(ax, G, az, PI / 2.0), 3.6, -0.9)
 	prop("wooden_crate_01", Vector3(ax - 0.6, G, az + 4.0), 0.3, 1.1, 0.45, 0.9)
-	prop("barrel_01", Vector3(ax - 0.4, G, az - 4.2), 0.0, 1.2, 0.38, 1.0)
+	prop("wine_barrel_01", Vector3(ax - 0.4, G, az - 4.2), 0.0, 1.2, 0.38, 1.0)
 	pickup_spots.append({type = "sword", pos = Vector3(ax - 1.2, G, az - 2.0)})
 	pickup_spots.append({type = "hammer", pos = Vector3(ax - 1.2, G, az + 2.0)})
 
@@ -913,7 +910,7 @@ func _training(cx: float, cz: float, G: float) -> void:
 		geo.lathe("b_hay", txf, [Vector2(0.0, -0.14), Vector2(0.85, -0.14), Vector2(0.9, 0.0), Vector2(0.85, 0.14), Vector2(0.0, 0.14)], 24)
 		for k in 3:
 			var rr := 0.62 - k * 0.2
-			geo.lathe("b_cloth_red" if k % 2 == 0 else "b_canvas", txf, [Vector2(rr - 0.18, -0.145 - k * 0.002), Vector2(rr, -0.145 - k * 0.002)], 24, 0.0, TAU, -1.0, true)
+			geo.lathe("b_cloth_red" if k % 2 == 0 else "b_canvas", txf, [Vector2(rr - 0.18, -0.145 - k * 0.002), Vector2(rr, -0.145 - k * 0.002)], 24, 0.0, TAU, -1.0)
 	# fence along the training ground
 	for i in 6:
 		box(0.16, 1.15, 0.16, tx2 - 7.0 + i * 2.6, G, tz2 + 9.0, "timber", {g = G})
@@ -953,7 +950,7 @@ func _well(x: float, g: float, z: float, roof: String) -> void:
 	geo.ground = g
 	geo.lathe("b_wall", b, [Vector2(1.3, -0.3), Vector2(1.3, 0.85)], 20, 0.0, TAU, 1.3)
 	geo.lathe("b_ashlar", b, [Vector2(1.35, 0.85), Vector2(1.38, 1.0), Vector2(0.98, 1.02)], 20)
-	geo.lathe("b_wall", b, [Vector2(0.98, 1.0), Vector2(0.98, 0.3)], 20, 0.0, TAU, 1.0, true)
+	geo.lathe("b_wall", b, [Vector2(0.98, 1.0), Vector2(0.98, 0.3)], 20, 0.0, TAU, 1.0)
 	geo.disc("water_well", b, 0.98, 0.35, 20)
 	_collide_cyl(Vector3(x, g, z), 1.35, 1.0)
 	for s: float in [-1.0, 1.0]:
@@ -1065,7 +1062,7 @@ func _house(x: float, z: float, w: float, d: float, h: float, yaw: float, roof: 
 	if rng.randf() < 0.55:
 		_woodpile(bp.x, TD.height_at(bp.x, bp.y), bp.y, yaw + PI / 2.0, 7)
 	else:
-		prop("barrel_01", Vector3(bp.x, TD.height_at(bp.x, bp.y), bp.y), R(0.0, TAU), 1.2, 0.38, 1.0)
+		prop("wine_barrel_01", Vector3(bp.x, TD.height_at(bp.x, bp.y), bp.y), R(0.0, TAU), 1.2, 0.38, 1.0)
 		var bp2 := local(x, z, yaw, side * (w / 2.0 + 0.7), R(1.2, 1.8))
 		prop("wooden_bucket_01", Vector3(bp2.x, TD.height_at(bp2.x, bp2.y), bp2.y), R(0.0, TAU), 1.1)
 	return g
@@ -1207,6 +1204,12 @@ func _bridge() -> void:
 			box(0.8, 1.5, 0.8, x + s * 2.3, top, z + e * (len / 2.0 - 0.4), "stone_dark", {collide = true})
 	for dz: float in [-4.0, 4.0]:
 		box(4.2, 3.8, 2.5, x, -3.4, z + dz, "stone_dark", {collide = true})
+		# pointed cutwaters against the current
+		for s2: float in [-1.0, 1.0]:
+			box(1.8, 3.6, 1.8, x + s2 * 2.3, -3.4, z + dz, "stone_dark", {ry = PI / 4.0})
+	for s2: float in [-1.0, 1.0]:
+		box(0.6, 0.18, len, x + s2 * 2.3, top + 0.9, z, "b_ashlar")
+	_bridge_arches(x, z, top - 0.8)
 	# stepping stones on the ford toward the watchtower
 	for i in 9:
 		var fx := 57.5 + R(-0.5, 0.5)
@@ -1214,6 +1217,44 @@ func _bridge() -> void:
 		if TD.height_at(fx, fz) > TD.WATER_Y + 0.2:
 			continue
 		cyl(0.7, 0.85, 3.0, fx, -3.2, fz, "stone_dark", {seg = 10, collide = true, y1 = TD.WATER_Y + 0.45})
+
+
+## Segmental arches under the deck: spandrel walls, a voussoir ring on each side, the soffit.
+func _bridge_arches(x: float, z: float, deck_bottom: float) -> void:
+	var spans := [[-8.125, 2.875], [0.0, 2.75], [8.125, 2.875]]
+	var spring := -0.9
+	var seg := 10
+	geo.ground = TD.WATER_Y
+	for sp in spans:
+		var zc: float = z + sp[0]
+		var half: float = sp[1]
+		var f := deck_bottom - 0.25 - spring
+		var rr := (half * half + f * f) / (2.0 * f)
+		var cy := spring + f - rr
+		var a0 := asin(half / rr)
+		var pts: Array = []
+		for k in seg + 1:
+			var a := lerpf(-a0, a0, float(k) / seg)
+			pts.append(Vector2(zc + sin(a) * rr, cy + cos(a) * rr))
+		for sx: float in [-1.0, 1.0]:
+			var fx := x + sx * 2.5
+			var n := Vector3(sx, 0, 0)
+			for k in seg:
+				var p0: Vector2 = pts[k]
+				var p1: Vector2 = pts[k + 1]
+				geo.new_piece()
+				geo.poly("b_wall", [Vector3(fx, p0.y, p0.x), Vector3(fx, p1.y, p1.x), Vector3(fx, deck_bottom + 0.4, p1.x), Vector3(fx, deck_bottom + 0.4, p0.x)], n, Vector3(0, 0, sx))
+				var mid := (p0 + p1) * 0.5
+				var ang := atan2(mid.x - zc, mid.y - cy)
+				var vx := Transform3D(Basis(Vector3.RIGHT, -ang), Vector3(fx + sx * 0.06, mid.y + cos(ang) * 0.22, mid.x + sin(ang) * 0.22))
+				geo.box("b_ashlar", vx, Vector3(0.3, 0.5, (p1 - p0).length() - 0.03), 0.03)
+		for k in seg:
+			var p0: Vector2 = pts[k]
+			var p1: Vector2 = pts[k + 1]
+			var mid := (p0 + p1) * 0.5
+			var nn := Vector3(0, zc - mid.x, cy - mid.y).normalized()
+			nn = Vector3(0, -absf(nn.y), nn.z)
+			geo.poly("b_ashlar_dark", [Vector3(x - 2.5, p0.y, p0.x), Vector3(x + 2.5, p0.y, p0.x), Vector3(x + 2.5, p1.y, p1.x), Vector3(x - 2.5, p1.y, p1.x)], nn.normalized(), Vector3.RIGHT)
 
 
 # ---------------------------------------------------------------- watchtower ruins

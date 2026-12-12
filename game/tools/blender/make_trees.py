@@ -70,13 +70,15 @@ def make_oak(name, seed, height=11.0):
             p = p + d * (length / segs)
             pts.append((tuple(p), radius * (1 - 0.7 * i / segs)))
         mb.tube(pts, bark, sides=6 if depth == 0 else 5, v_scale=0.35, u_scale=1.0, col_fn=bark_col, cap=True)
-        if depth < 2:
-            nsub = rng.randint(2, 3)
+        if depth < 3:
+            nsub = rng.randint(2, 3) if depth < 2 else rng.randint(1, 2)
             for k in range(nsub):
                 j = rng.randint(1, segs)
                 sp = Vector(pts[j][0])
                 sd = rnd_dir(rng, d + Vector((0, 0, 0.5)), 0.9)
                 branch(sp, sd, length * rng.uniform(0.5, 0.7), pts[j][1] * 0.8, depth + 1)
+        if depth < 2:
+            return
         for j in range(2, segs + 1):
             tips.append(Vector(pts[j][0]))
 
@@ -93,13 +95,13 @@ def make_oak(name, seed, height=11.0):
     cc = sum(tips, Vector()) / len(tips)
     leaf_n = 0
     for tp in tips:
-        for k in range(rng.randint(2, 3)):
-            c = tp + Vector((rng.uniform(-0.8, 0.8), rng.uniform(-0.8, 0.8), rng.uniform(-0.4, 0.9)))
+        for k in range(rng.randint(3, 5)):
+            c = tp + Vector((rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), rng.uniform(-0.5, 0.9)))
             out = (c - cc)
             out.z *= 0.6
             out = out.normalized() if out.length > 0.01 else Vector((0, 0, 1))
             nrm = rnd_dir(rng, out, 1.3)
-            s = rng.uniform(1.9, 2.8)
+            s = rng.uniform(1.3, 2.1)
             phase = rng.random()
             sw = max(0.3, min(1.0, (c - top).length / (height * 0.5)))
             col = lambda p, ph=phase, sw=sw: (sw, ph, 1.0, 1.0)
@@ -135,7 +137,7 @@ def make_pine(name, seed, height=14.0):
     while z < height * 0.97:
         t = z / height
         L = height * 0.36 * (1 - t) ** 0.95 + 0.5
-        nb = max(5, int(10 - t * 4)) + rng.randint(0, 1)
+        nb = max(7, int(13 - t * 5)) + rng.randint(0, 2)
         off = rng.random() * math.tau
         for k in range(nb):
             ang = off + k / nb * math.tau + rng.uniform(-0.25, 0.25)
@@ -155,7 +157,7 @@ def make_pine(name, seed, height=14.0):
                 n = q @ (axis.cross(side).normalized() * -1 if axis.cross(side).z < 0 else axis.cross(side).normalized())
                 card(mb, needles, base, n, axis, w * (1 if tilt == 0 else 0.75), L, col, nf, base_at_center=True)
                 cards += 1
-        z += rng.uniform(0.42, 0.6) * (1.1 - t * 0.4)
+        z += rng.uniform(0.34, 0.5) * (1.1 - t * 0.4)
     # top spike
     for k in range(3):
         ang = k / 3 * math.pi
