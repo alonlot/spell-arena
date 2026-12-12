@@ -413,6 +413,7 @@ export function normalizeSpell(raw, incantation = '') {
   const cooldown = Math.round(Math.min(15, Math.max(0.35, num(r.cooldown, 0.3, 15, 0), 0.3 + power / 70)) * 10) / 10;
   const spell = {
     name: str(r.name, 40, 'Nameless Weave'),
+    meaning: str(r.meaning, 32, ''),
     flavor: str(r.flavor, 140, ''),
     incantation: str(r.incantation, 200, incantation || ''),
     element,
@@ -477,6 +478,7 @@ export function normalizeEnchant(raw, incantation = '') {
   return {
     kind: 'enchant',
     name: str(r.name, 40, 'Strange Enchantment'),
+    meaning: str(r.meaning, 32, ''),
     flavor: str(r.flavor, 140, ''),
     incantation: str(r.incantation, 200, incantation || ''),
     element,

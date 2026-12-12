@@ -55,6 +55,17 @@ func _ready() -> void:
 		game.player.pitch = float(args.get("pitch", "0"))
 		if args.has("weapon"):
 			game.player.set_weapon({type = args["weapon"], enchant = null})
+		if args.has("page"):
+			# screenshots: a book of presets, open at a page (0 = the Spell Creator)
+			if game.book.is_empty():
+				var t := 1.0
+				for k in ["emberBolt", "sunLance", "stormCrown", "phoenixWings", "falseSelf"]:
+					var sp: Dictionary = game.presets[k].duplicate(true)
+					sp.createdAt = t
+					t += 1.0
+					game.book[k] = sp
+			game.rebuild_pages()
+			game.show_page(int(args["page"]), false)
 		if args.has("say"):
 			game.on_spoken(args["say"])
 		if args.has("pcm"):
@@ -81,6 +92,12 @@ func _process(_dt: float) -> void:
 	if shot_path == "":
 		return
 	frame += 1
+	if args.has("read"):
+		Game.I.player.book_read = 1.0   # screenshots: the book held up to read
+		if args.has("readrot"):
+			Game.I.player.READ_ROT = _vec(args["readrot"])
+		if args.has("readpos"):
+			Game.I.player.READ_POS = _vec(args["readpos"])
 	if args.has("cast") and frame == shot_frames - int(args.get("cast_lead", "6")):
 		var g: Game = Game.I
 		g.player.cooldowns.clear()

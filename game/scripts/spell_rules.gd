@@ -640,6 +640,7 @@ static func normalize_spell(raw) -> Dictionary:
 	vfx.merge(norm_vfx_ext(r.get("vfx")), true)
 	var spell := {
 		"name": _str(r.get("name"), 40, "Nameless Weave"),
+		"meaning": _str(r.get("meaning"), 32, ""),
 		"flavor": _str(r.get("flavor"), 140, ""),
 		"incantation": _str(r.get("incantation"), 200, ""),
 		"element": element,
@@ -693,6 +694,7 @@ static func normalize_enchant(raw) -> Dictionary:
 	return {
 		"kind": "enchant",
 		"name": _str(r.get("name"), 40, "Strange Enchantment"),
+		"meaning": _str(r.get("meaning"), 32, ""),
 		"flavor": _str(r.get("flavor"), 140, ""),
 		"incantation": _str(r.get("incantation"), 200, ""),
 		"element": element,

@@ -2,10 +2,18 @@ class_name Voice
 extends Node
 ## Push-to-talk recording. The microphone feeds a muted bus with an AudioEffectRecord.
 ## stop() returns the words as 16 kHz mono 16-bit PCM for the server's speech-to-text.
+## Hands-free (spell pages): listen(true) reads the same bus through an AudioEffectCapture, and a
+## Vad finds each spoken phrase; heard() gives it as the same PCM.
+
+signal heard(pcm: PackedByteArray)
 
 var _rec: AudioEffectRecord
+var _cap: AudioEffectCapture
 var _mic: AudioStreamPlayer
 var _ok := false
+var listening := false
+var vad := Vad.new()
+var _hold_until := 0
 
 
 func _ready() -> void:
@@ -19,6 +27,13 @@ func _ready() -> void:
 		AudioServer.set_bus_mute(idx, true)
 		AudioServer.add_bus_effect(idx, AudioEffectRecord.new())
 	_rec = AudioServer.get_bus_effect(idx, 0)
+	for k in AudioServer.get_bus_effect_count(idx):
+		if AudioServer.get_bus_effect(idx, k) is AudioEffectCapture:
+			_cap = AudioServer.get_bus_effect(idx, k)
+	if _cap == null:
+		_cap = AudioEffectCapture.new()
+		_cap.buffer_length = 0.5
+		AudioServer.add_bus_effect(idx, _cap)
 	_mic = AudioStreamPlayer.new()
 	_mic.stream = AudioStreamMicrophone.new()
 	_mic.bus = "Record"
@@ -29,6 +44,42 @@ func _ready() -> void:
 
 func available() -> bool:
 	return _ok
+
+
+## Hands-free listening on or off (it is paused while push to talk records).
+func listen(on: bool) -> void:
+	if on == listening or not _ok:
+		return
+	listening = on
+	_cap.clear_buffer()
+	vad.reset()
+
+
+## Ignore the microphone for a while (the game's own speech is playing).
+func hold(sec: float) -> void:
+	_hold_until = maxi(_hold_until, Time.get_ticks_msec() + int(sec * 1000.0))
+
+
+## True while a phrase is being spoken (for the HUD).
+func hearing() -> bool:
+	return listening and vad.speaking
+
+
+func _process(_dt: float) -> void:
+	if not _ok or _cap == null:
+		return
+	var n := _cap.get_frames_available()
+	if n <= 0:
+		return
+	if not listening or _rec.is_recording_active():
+		_cap.clear_buffer()
+		return
+	var buf := _cap.get_buffer(n)
+	if Time.get_ticks_msec() < _hold_until:
+		vad.reset()
+		return
+	for pcm in vad.feed(buf, AudioServer.get_mix_rate()):
+		heard.emit(pcm)
 
 
 func start() -> void:

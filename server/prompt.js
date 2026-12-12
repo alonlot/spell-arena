@@ -60,6 +60,7 @@ GOALS
 OUTPUT SCHEMA (numbers optional; ranges are hard limits)
 {"name": short real Latin, 1-3 words, max 24 chars, grammatical (noun + genitive or noun + adjective: "Radius Lucis",
    "Hasta Fulminis", "Corona Tempestatis"), easy to say, no English, never words from famous books, films or games,
+ "meaning": the name in plain English, 1-4 words, max 32 chars ("Radius Lucis" = "Beam of Light"),
  "flavor": one short English line of lore (max 140 chars),
  "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
  "colors": ["#rrggbb", "#rrggbb"], "vfx": {...}, "sound": {...},
@@ -71,13 +72,20 @@ EXAMPLES (the full example shows every look field; the short ones leave the look
 ${VFX_EXT_EXAMPLE}
 
 Incantation: "open a black hole and then make it go supernova"
-{"name":"Astrum Vorax","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{...},"sound":{...},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
+{"name":"Astrum Vorax","meaning":"Devouring Star","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{...},"sound":{...},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
 
 Incantation: "build me a castle"
-{"name":"Arx Subita","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"vfx":{...},"sound":{...},"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
+{"name":"Arx Subita","meaning":"Sudden Fortress","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"vfx":{...},"sound":{...},"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
 
-export function userPrompt(incantation) {
-  return `Incantation: ${JSON.stringify(incantation)}\nReturn only the JSON spell.`;
+// The player casts a spell by saying its name, so a new name must not sound like one already in the book.
+function avoidLine(names) {
+  const list = [...new Set((names || []).filter((n) => typeof n === 'string' && n.trim()))].slice(-80);
+  if (!list.length) return '';
+  return `\nNames already in the spellbook (players say them aloud to cast, so the new name must sound clearly different from each of them; a different first word is best): ${list.map((n) => JSON.stringify(n)).join(', ')}.`;
+}
+
+export function userPrompt(incantation, avoid) {
+  return `Incantation: ${JSON.stringify(incantation)}${avoidLine(avoid)}\nReturn only the JSON spell.`;
 }
 
 export const ENCHANT_PROMPT = `You are the RUNESMITH of a first-person medieval fantasy combat game.
@@ -98,6 +106,7 @@ OUTPUT SCHEMA
     noun + genitive or noun + adjective is best, e.g. "Radius Lucis", "Ignis Serpens", "Hasta Fulminis", "Corona Tempestatis"),
     at most 24 characters, easy to say aloud, fitting the element and the effect. Never reuse spell words from famous books,
     films or games. No English in the name (the flavor line stays English), e.g. "Morsus Gelidus",
+  "meaning": string: the name in plain English, 1-4 words, at most 32 characters (e.g. "Icy Bite"),
   "flavor": string (one short line of lore),
   "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
   "colors": ["#rrggbb", "#rrggbb"],
@@ -111,13 +120,13 @@ OUTPUT SCHEMA
 ${ENCHANT_DOCS}
 EXAMPLES
 Words: "enchant my sword with frost"
-{"name":"Morsus Gelidus","flavor":"Cold enough to make a dragon shiver.","element":"ice","colors":["#7fdcff","#ffffff"],"bonusDamage":4,"onHit":[{"type":"explosion","radius":1.8,"damage":5,"knockback":3,"status":{"type":"slow","duration":2,"strength":0.6}}],"onSwing":[]}
+{"name":"Morsus Gelidus","meaning":"Icy Bite","flavor":"Cold enough to make a dragon shiver.","element":"ice","colors":["#7fdcff","#ffffff"],"bonusDamage":4,"onHit":[{"type":"explosion","radius":1.8,"damage":5,"knockback":3,"status":{"type":"slow","duration":2,"strength":0.6}}],"onSwing":[]}
 
 Words: "make my axe throw lightning when I swing"
-{"name":"Securis Tempestatis","flavor":"Every swing splits the sky.","element":"lightning","colors":["#9ab8ff","#ffffff"],"bonusDamage":2,"onHit":[{"type":"chain","jumps":2,"range":7,"damage":6}],"onSwing":[{"type":"projectile","speed":45,"size":0.35,"damage":7,"shape":"crescent","lifetime":0.8,"pierce":true}]}
+{"name":"Securis Tempestatis","meaning":"Axe of the Storm","flavor":"Every swing splits the sky.","element":"lightning","colors":["#9ab8ff","#ffffff"],"bonusDamage":2,"onHit":[{"type":"chain","jumps":2,"range":7,"damage":6}],"onSwing":[{"type":"projectile","speed":45,"size":0.35,"damage":7,"shape":"crescent","lifetime":0.8,"pierce":true}]}
 
 Words: "vampire blade"
-{"name":"Dens Sitiens","flavor":"It remembers the taste.","element":"blood","colors":["#c0102a","#ff6070"],"bonusDamage":3,"onHit":[{"type":"heal","amount":3}],"onSwing":[],"passive":{"stat":"lifesteal","amount":0.2}}`;
+{"name":"Dens Sitiens","meaning":"Thirsting Tooth","flavor":"It remembers the taste.","element":"blood","colors":["#c0102a","#ff6070"],"bonusDamage":3,"onHit":[{"type":"heal","amount":3}],"onSwing":[],"passive":{"stat":"lifesteal","amount":0.2}}`;
 
 export function enchantPrompt(words) {
   return `Enchantment words: ${JSON.stringify(words)}\nReturn only the JSON enchantment.`;

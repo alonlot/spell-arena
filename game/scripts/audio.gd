@@ -552,12 +552,20 @@ func hum(on: bool) -> void:
 		_hum.stop()
 
 
+## True while an enemy's spoken spell name may still be playing (hands-free listening ignores it).
+func speaking() -> bool:
+	return _shout_t > Time.get_ticks_msec()
+
+
 func shout(text: String, _pos: Vector3) -> void:
 	if not tts or _voice_id == "" or _shout_t > Time.get_ticks_msec():
 		return
 	_shout_t = Time.get_ticks_msec() + 2500
 	DisplayServer.tts_stop()
 	DisplayServer.tts_speak(text, _voice_id, 60, 0.8, 1.05)
+	# hands-free spell pages must not hear the enemy say a spell name
+	if Game.I and Game.I.voice:
+		Game.I.voice.hold(0.4 + text.length() * 0.09)
 
 
 # ---------------------------------------------------------------- ambience, reverb, heartbeat

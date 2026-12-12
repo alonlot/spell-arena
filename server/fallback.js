@@ -56,6 +56,23 @@ const EFFECT_NOUN = {
   barrier: 'Tholus', support: 'Auxilium', illusion: 'Imago', morph: 'Forma',
 };
 
+const ELEMENT_EN = {
+  fire: 'Fire', ice: 'Ice', lightning: 'Lightning', arcane: 'the Arcane', nature: 'Nature', shadow: 'Shadow',
+  holy: 'Light', water: 'Water', earth: 'Earth', wind: 'Wind', void: 'the Void', blood: 'Blood', chaos: 'Chaos',
+};
+const NOUN_EN = {
+  Pila: 'Orb', Hasta: 'Spear', Sagittae: 'Arrows', Radius: 'Beam', Ictus: 'Blast', Circulus: 'Circle', Catena: 'Chain',
+  Imber: 'Rain', Murus: 'Wall', Custos: 'Guardian', Medela: 'Cure', Scutum: 'Shield', Saltus: 'Leap', Vigor: 'Strength',
+  Lumen: 'Light', Tholus: 'Dome', Auxilium: 'Aid', Imago: 'Image', Forma: 'Form',
+};
+
+/** "Radius Lucis" -> "Beam of Light" (only for names that latinName makes). */
+export function latinMeaning(name) {
+  const [noun, gen] = String(name).split(' ');
+  const el = Object.keys(ELEMENT_GENITIVE).find((k) => ELEMENT_GENITIVE[k] === gen);
+  return NOUN_EN[noun] && el ? `${NOUN_EN[noun]} of ${ELEMENT_EN[el]}` : '';
+}
+
 export function latinName(element, effect) {
   let noun = EFFECT_NOUN[effect && effect.type] || 'Pila';
   if (effect && effect.type === 'projectile' && ['shard', 'spear', 'bolt'].includes(effect.shape)) noun = 'Hasta';
@@ -70,6 +87,7 @@ export function fallbackSpell(incantation) {
   const effects = chosen.map((r) => r.fx(text));
   return {
     name: latinName(chosen[0].element, effects[0]),
+    meaning: latinMeaning(latinName(chosen[0].element, effects[0])),
     flavor: 'Forged offline from raw keywords. Start claude to unlock real spellcraft.',
     element: chosen[0].element,
     effects,

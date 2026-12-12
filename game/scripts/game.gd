@@ -44,6 +44,14 @@ var kills := 0
 var intermission := 0.0
 var weaving := 0
 var ptt_held := false
+# The spellbook in the left hand: page 0 is the Spell Creator (hold V and speak a new spell),
+# every other page is one spell, oldest first. On a spell page the book listens: say a spell's
+# Latin name (or its English meaning) and it is cast. No key needed ("hands_free"), or hold V ("hold").
+var page := 0
+var pages: Array = []
+var listen_mode := "hands_free"
+var _hearing := 0
+const SETTINGS := "user://settings.cfg"
 var mouse_held := false
 var typing := false
 var book_open := false
@@ -86,6 +94,8 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	SpellSounds.I.base = net.base
 	voice = Voice.new()
 	add_child(voice)
+	voice.heard.connect(_on_heard)
+	_load_settings()
 	mp = MP.new()
 	mp.name = "MP"
 	add_child(mp)
@@ -161,6 +171,7 @@ func _setup_input() -> void:
 		jump = [KEY_SPACE], sprint = [KEY_SHIFT], ptt = [KEY_V], take = [KEY_E], cast = [KEY_Q],
 		book = [KEY_TAB, KEY_B], map = [KEY_M], type = [KEY_ENTER, KEY_KP_ENTER], pause = [KEY_ESCAPE],
 		chat = [KEY_T], scores = [KEY_QUOTELEFT], flask_hp = [KEY_F], flask_mana = [KEY_G],
+		page_prev = [KEY_BRACKETLEFT, KEY_PAGEUP], page_next = [KEY_BRACKETRIGHT, KEY_PAGEDOWN],
 	}
 	for action in keys:
 		if InputMap.has_action(action):
@@ -192,8 +203,8 @@ func load_book() -> void:
 		slots[i] = recent[i]
 		# compile its custom look now and fetch its sounds (no stutter at the first cast)
 		SpellLook.warm(recent[i], main)
-	if not list.is_empty():
-		player.write_page(list[-1], list.size())
+	rebuild_pages()
+	show_page(pages.size() if not pages.is_empty() else 0, false)
 	ui.set_status("Spell forge: [code]claude -p --model %s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
 		st.get("model", "?"), book.size(), enchants.size(),
 		"" if voice.available() else "\n[color=#ffc080]No microphone found. Press Enter to type spells.[/color]"])
@@ -528,7 +539,114 @@ func forge_enchant(words: String, key: String) -> void:
 	_weave_end()
 
 
+# ---------------------------------------------------------------- spellbook pages
+func rebuild_pages() -> void:
+	pages = book.values()
+	pages.sort_custom(func(a, c): return float(a.get("createdAt", 0)) < float(c.get("createdAt", 0)))
+	page = clampi(page, 0, pages.size())
+
+
+func pages_index(spell: Dictionary) -> int:
+	for i in pages.size():
+		if pages[i].name == spell.name:
+			return i
+	return -1
+
+
+## The spell on the open page, or {} on the Spell Creator page.
+func page_spell() -> Dictionary:
+	return pages[page - 1] if page > 0 and page <= pages.size() else {}
+
+
+func show_page(i: int, sound := true) -> void:
+	var n := pages.size()
+	i = clampi(i, 0, n)
+	if sound and i != page:
+		audio.play("page", player.center(), 0.6)
+		player.book_flash = maxf(player.book_flash, 0.25)
+	page = i
+	var sp := page_spell()
+	player.show_page(sp, page, n, listen_mode)
+	if not ptt_held and weaving == 0 and ui:
+		ui.ptt_idle()
+	if not sp.is_empty():
+		SpellLook.warm(sp, main)
+		var k := slots.find(sp)
+		if k >= 0:
+			selected = k
+
+
+func flip(d: int) -> void:
+	var n := pages.size() + 1
+	show_page(posmod(page + d, n))
+
+
+func set_listen_mode(m: String) -> void:
+	listen_mode = m if m in ["hands_free", "hold"] else "hands_free"
+	show_page(page, false)
+	_save_settings()
+
+
+func _load_settings() -> void:
+	var c := ConfigFile.new()
+	if c.load(SETTINGS) == OK:
+		listen_mode = String(c.get_value("voice", "listen", "hands_free"))
+
+
+func _save_settings() -> void:
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	c.set_value("voice", "listen", listen_mode)
+	c.save(SETTINGS)
+
+
+## Hands-free listening runs only on a spell page, in play, with nothing else taking the words.
+func _want_listen() -> bool:
+	return listen_mode == "hands_free" and page > 0 and state == "playing" and not typing \
+		and not book_open and not ptt_held and player.alive and voice.available()
+
+
+## A phrase heard on a spell page (hands-free): find the spell and cast it. Nothing is forged here.
+func _on_heard(pcm: PackedByteArray) -> void:
+	if not _want_listen() or _hearing >= 2:
+		return
+	_hearing += 1
+	var res := await net.post_bytes("/api/transcribe", pcm)
+	_hearing -= 1
+	var text := String(res.get("text", "")).strip_edges()
+	if text == "" or state != "playing":
+		return
+	heard_words(text)
+
+
+## The words heard on a spell page: cast the spell they name. Returns the spell cast, or {}.
+func heard_words(text: String) -> Dictionary:
+	var m := SpellMatch.best(text, pages, page - 1)
+	if m.index < 0:
+		var hint := ""
+		if m.get("near", -1) >= 0 and m.score > 0.55:
+			hint = " · did you mean [b]%s[/b]?" % pages[m.near].name
+		ui.ptt("live", "[color=#b8a890]» \"%s\"%s[/color]" % [text, hint])
+		ui.ptt_idle_later(2.5)
+		return {}
+	var sp: Dictionary = pages[m.index]
+	show_page(m.index + 1, m.index + 1 != page)
+	ui.ptt("ok", "» \"%s\" → ✦ [b]%s[/b]" % [text, sp.name])
+	ui.ptt_idle_later(2.5)
+	cast_spell(sp, slots.find(sp))
+	return sp
+
+
 # ---------------------------------------------------------------- spells
+## Q or the right mouse button: the spell on the open page, or the selected slot on the Creator page.
+func cast_current() -> void:
+	var sp := page_spell()
+	if not sp.is_empty():
+		cast_spell(sp, slots.find(sp))
+	else:
+		cast_slot(selected)
+
+
 func cast_slot(i: int) -> void:
 	var s = slots[i]
 	if s == null:
@@ -590,12 +708,16 @@ func on_spoken(text: String) -> void:
 	if _enchant_re.search(words):
 		await forge_enchant(words, key)
 		return
-	if book.has(key):
-		var sp: Dictionary = book[key]
+	# a spell's name, its meaning or its first words: cast it (the open page is heard leniently)
+	var m := SpellMatch.best(words, pages, page - 1)
+	if m.index < 0 and book.has(key):
+		m = {index = pages.find(book[key])}
+	if m.index >= 0:
+		var sp: Dictionary = pages[m.index]
 		SpellLook.warm(sp, main)
-		var i := assign_slot(sp)
+		show_page(m.index + 1)
 		ui.ptt("ok", "✦ [b]%s[/b]" % sp.name)
-		cast_spell(sp, i)
+		cast_spell(sp, slots.find(sp))
 		ui.ptt_idle_later(2.5)
 		return
 	_weave_begin("✧ Weaving \"%s\" ..." % words, Color("b45cff"))
@@ -608,9 +730,11 @@ func on_spoken(text: String) -> void:
 		new_keys["spell:" + key] = true
 		SpellLook.warm(spell, main)
 		var i := assign_slot(spell)
-		player.write_page(spell, book.size())
+		rebuild_pages()
+		show_page(pages_index(spell) + 1, false)
 		audio.play("page", player.center())
-		ui.toast("✦ Written into your spellbook: [b]%s[/b] · page %d" % [spell.name, book.size()])
+		ui.toast("✦ Written into your spellbook: [b]%s[/b]%s · page %d" % [spell.name,
+			(" [i](%s)[/i]" % spell.meaning) if String(spell.get("meaning", "")) != "" else "", page + 1])
 		ui.card(spell, data.get("source", "claude"), float(data.get("ms", Time.get_ticks_msec() - t0)), false)
 		audio.play("forged", player.center())
 		if data.get("source") == "fallback":
@@ -648,6 +772,8 @@ func ptt_down() -> void:
 	if not voice.available():
 		ui.ptt("bad", "No microphone found. Press [b]Enter[/b] to type a spell.")
 		return
+	if page > 0 and listen_mode == "hands_free":
+		show_page(0)   # V always forges: it turns to the Spell Creator page
 	ptt_held = true
 	audio.play("blip_on", player.center(), 0.5)
 	ui.ptt("live", "[i]listening ...[/i]")
@@ -670,7 +796,7 @@ func ptt_up() -> void:
 		ui.ptt("bad", "I did not hear words%s" % ((": " + String(res.error)) if res.has("error") else "."))
 		ui.ptt_idle_later(3.0)
 		return
-	ui.ptt("live", "🗣 %s" % text)
+	ui.ptt("live", "» %s" % text)
 	on_spoken(text)
 
 
@@ -780,7 +906,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 					player.attack()
 			MOUSE_BUTTON_RIGHT:
 				if ev.pressed:
-					cast_slot(selected)
+					cast_current()
 			MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2:
 				if ev.pressed:
 					ptt_down()
@@ -788,10 +914,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 					ptt_up()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if ev.pressed:
-					selected = (selected + 1) % SLOT_COUNT
+					flip(1)
 			MOUSE_BUTTON_WHEEL_UP:
 				if ev.pressed:
-					selected = (selected + SLOT_COUNT - 1) % SLOT_COUNT
+					flip(-1)
 		return
 	if ev.is_action_pressed("ptt") and not ev.is_echo():
 		ptt_down()
@@ -805,7 +931,11 @@ func _unhandled_input(ev: InputEvent) -> void:
 	elif ev.is_action_pressed("flask_mana") and not ev.is_echo() and mode == "dungeon":
 		dungeon.drink("mana")
 	elif ev.is_action_pressed("cast") and not ev.is_echo():
-		cast_slot(selected)
+		cast_current()
+	elif ev.is_action_pressed("page_next"):
+		flip(1)
+	elif ev.is_action_pressed("page_prev"):
+		flip(-1)
 	elif ev.is_action_pressed("type"):
 		open_typebox()
 	elif ev.is_action_pressed("chat") and not ev.is_echo() and mp.active:
@@ -814,6 +944,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		var n: int = ev.physical_keycode - KEY_1
 		if n >= 0 and n < SLOT_COUNT:
 			selected = n
+			if slots[n] != null and pages_index(slots[n]) >= 0:
+				show_page(pages_index(slots[n]) + 1)   # the book turns to that spell
 
 
 func _notification(what: int) -> void:
@@ -833,6 +965,7 @@ func _physics_process(dt: float) -> void:
 	if state != "playing" and state != "dead" and not (state == "paused" and mp.active):
 		return
 	var ctl := state == "playing" and not typing and not book_open
+	voice.listen(_want_listen())
 	var mv := Vector2.ZERO
 	if ctl:
 		mv = Input.get_vector("left", "right", "fwd", "back")

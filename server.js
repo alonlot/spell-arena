@@ -113,11 +113,13 @@ async function forge(incantation, kind = 'spell') {
   const p = withSlot(async () => {
     const t0 = Date.now();
     try {
-      const { text, cost } = await runClaude(ask(incantation), kind);
+      // spells are cast by saying their name: tell the forge which names are taken
+      const avoid = kind === 'spell' ? Object.values(books.spell).map((sp) => sp && sp.name) : undefined;
+      const { text, cost } = await runClaude(ask(incantation, avoid), kind);
       let raw;
       try { raw = extractJson(text); } catch {
         // One repair attempt: ask again, stricter.
-        const again = await runClaude(`${ask(incantation)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`, kind);
+        const again = await runClaude(`${ask(incantation, avoid)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`, kind);
         raw = extractJson(again.text);
       }
       const spell = normalize(raw, incantation);

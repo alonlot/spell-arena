@@ -17,6 +17,7 @@ var hp_label: Label
 var mana_label: Label
 var slot_panels: Array = []
 var ptt_label: RichTextLabel
+var page_label: RichTextLabel
 var prompt_label: RichTextLabel
 var feed_box: VBoxContainer
 var toast_label: RichTextLabel
@@ -300,6 +301,12 @@ func _build_hud() -> void:
 	ptt_label.position = Vector2(-450, -150)
 	ptt_label.size = Vector2(900, 40)
 	h.add_child(ptt_label)
+	# the open page of the spellbook, and whether it listens
+	page_label = _rich(18, true)
+	page_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	page_label.position = Vector2(-450, -184)
+	page_label.size = Vector2(900, 30)
+	h.add_child(page_label)
 	prompt_label = _rich(21, true)
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER)
 	prompt_label.position = Vector2(-300, 40)
@@ -310,7 +317,7 @@ func _build_hud() -> void:
 	hint.position = Vector2(-330, -140)
 	hint.size = Vector2(310, 132)
 	hint.modulate = Color(1, 1, 1, 0.75)
-	hint.text = "[b]V[/b] hold and speak a spell · [b]Enter[/b] type\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast slot · [b]1-6[/b] pick\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · hold [b]`[/b] scores (network game)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · hold [b]`[/b] scores (network game)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
 	feed_box.position = Vector2(24, 20)
@@ -365,6 +372,7 @@ func _process(dt: float) -> void:
 		var en = p.weapon.get("enchant")
 		weapon_label.text = "[font_size=22]%s[/font_size]%s" % [Weapons.DATA[p.weapon.type].name,
 			("  [color=%s]✦ %s[/color]" % [en.colors[0], en.name]) if en is Dictionary else ""]
+		_page_line(g)
 		for i in Game.SLOT_COUNT:
 			var s: Dictionary = slot_panels[i]
 			var sp = g.slots[i]
@@ -458,6 +466,23 @@ func show_screen(sname: String) -> void:
 			b.grab_focus.call_deferred()
 
 
+func _page_line(g: Game) -> void:
+	var sp := g.page_spell()
+	var t := "[color=#c8b898]Page %d / %d[/color]   " % [g.page + 1, g.pages.size() + 1]
+	if sp.is_empty():
+		t += "[color=#e8d8b0][b]Spell Creator[/b][/color]"
+	else:
+		var m := String(sp.get("meaning", ""))
+		t += "[color=%s][b]%s[/b][/color]%s" % [sp.colors[0], sp.name, ("  [color=#b8a890][i]%s[/i][/color]" % m) if m != "" else ""]
+		if g.listen_mode == "hands_free" and g.voice.available():
+			if g.voice.hearing():
+				t += "   [color=#8ff0ff]● hearing[/color]"
+			elif g.voice.listening:
+				t += "   [color=#7fa8a0]○ listening[/color]"
+	page_label.text = t
+	page_label.modulate.a = clampf(1.0 - g.player.read_k * 1.5, 0.0, 1.0)   # the raised book shows the page itself
+
+
 func set_status(bb: String) -> void:
 	status_label.text = bb
 
@@ -472,7 +497,12 @@ func ptt(kind: String, bb: String) -> void:
 
 
 func ptt_idle() -> void:
-	ptt_label.text = "[color=#c8b898]Hold [b]V[/b] and speak a spell[/color]"
+	var g := Game.I
+	if g and g.page > 0:
+		ptt_label.text = "[color=#c8b898]%s · [b]V[/b] forges a new spell[/color]" % (
+			"Say a spell's name to cast it" if g.listen_mode == "hands_free" else "Hold [b]V[/b] and say a spell's name")
+	else:
+		ptt_label.text = "[color=#c8b898]Hold [b]V[/b] and speak a spell[/color]"
 
 
 func ptt_idle_later(t: float) -> void:
@@ -866,6 +896,13 @@ func _build_pause() -> void:
 	cb.button_pressed = true
 	cb.toggled.connect(func(on): Game.I.audio.tts = on)
 	v.add_child(cb)
+	v.add_child(_label("Spell pages", 18))
+	var lm := OptionButton.new()
+	lm.add_item("Listen: say a spell's name to cast it")
+	lm.add_item("Hold V and say a spell's name")
+	lm.selected = 0 if Game.I.listen_mode == "hands_free" else 1
+	lm.item_selected.connect(func(i): Game.I.set_listen_mode("hands_free" if i == 0 else "hold"))
+	v.add_child(lm)
 
 
 func _build_gameover() -> void:

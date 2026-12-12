@@ -2,6 +2,7 @@
  "presets": {
   "emberBolt": {
    "name": "Telum Ignis",
+   "meaning": "Fire Dart",
    "flavor": "",
    "incantation": "ember bolt",
    "element": "fire",
@@ -69,6 +70,7 @@
   },
   "frostShards": {
    "name": "Fragmenta Gelu",
+   "meaning": "Shards of Frost",
    "flavor": "",
    "incantation": "frost shards",
    "element": "ice",
@@ -123,6 +125,7 @@
   },
   "arcMissiles": {
    "name": "Sagittae Arcanae",
+   "meaning": "Arcane Arrows",
    "flavor": "",
    "incantation": "arcane missiles",
    "element": "arcane",
@@ -173,6 +176,7 @@
   },
   "zap": {
    "name": "Ictus Fulminis",
+   "meaning": "Lightning Stroke",
    "flavor": "",
    "incantation": "zap",
    "element": "lightning",
@@ -215,6 +219,7 @@
   },
   "boulder": {
    "name": "Saxum Volans",
+   "meaning": "Flying Stone",
    "flavor": "",
    "incantation": "boulder toss",
    "element": "earth",
@@ -265,6 +270,7 @@
   },
   "meteor": {
    "name": "Casus Stellae",
+   "meaning": "Fall of a Star",
    "flavor": "",
    "incantation": "meteor",
    "element": "fire",
@@ -325,6 +331,7 @@
   },
   "stoneWall": {
    "name": "Murus Lapideus",
+   "meaning": "Stone Wall",
    "flavor": "",
    "incantation": "stone wall",
    "element": "earth",
@@ -367,6 +374,7 @@
   },
   "ward": {
    "name": "Scutum Lucis",
+   "meaning": "Shield of Light",
    "flavor": "",
    "incantation": "ward",
    "element": "holy",
@@ -412,6 +420,7 @@
   },
   "blinkAway": {
    "name": "Saltus Arcanus",
+   "meaning": "Arcane Leap",
    "flavor": "",
    "incantation": "blink",
    "element": "arcane",
@@ -447,6 +456,7 @@
   },
   "voidOrb": {
    "name": "Orbis Vacui",
+   "meaning": "Orb of the Void",
    "flavor": "",
    "incantation": "void orb",
    "element": "void",
@@ -529,6 +539,7 @@
   },
   "toxicCloud": {
    "name": "Nubes Venenata",
+   "meaning": "Poisoned Cloud",
    "flavor": "",
    "incantation": "toxic cloud",
    "element": "nature",
@@ -599,6 +610,7 @@
   },
   "sunLance": {
    "name": "Lancea Solis",
+   "meaning": "Lance of the Sun",
    "flavor": "",
    "incantation": "sun lance",
    "element": "holy",
@@ -638,6 +650,7 @@
   },
   "bubble": {
    "name": "Bulla Captiva",
+   "meaning": "Captive Bubble",
    "flavor": "",
    "incantation": "bubble trap",
    "element": "water",
@@ -692,6 +705,7 @@
   },
   "stormCrown": {
    "name": "Corona Tempestatis",
+   "meaning": "Crown of the Storm",
    "flavor": "",
    "incantation": "storm crown",
    "element": "lightning",
@@ -746,6 +760,7 @@
   },
   "holyDome": {
    "name": "Tholus Sanctus",
+   "meaning": "Holy Dome",
    "flavor": "",
    "incantation": "holy dome",
    "element": "holy",
@@ -787,6 +802,7 @@
   },
   "mendingCircle": {
    "name": "Circulus Medicus",
+   "meaning": "Healing Circle",
    "flavor": "",
    "incantation": "mending circle",
    "element": "nature",
@@ -826,6 +842,7 @@
   },
   "boneCall": {
    "name": "Ossa Surgite",
+   "meaning": "Bones, Rise",
    "flavor": "",
    "incantation": "raise the dead",
    "element": "shadow",
@@ -865,6 +882,7 @@
   },
   "falseSelf": {
    "name": "Imago Fallax",
+   "meaning": "False Image",
    "flavor": "",
    "incantation": "false self",
    "element": "arcane",
@@ -911,6 +929,7 @@
   },
   "phoenixWings": {
    "name": "Alae Phoenicis",
+   "meaning": "Wings of the Phoenix",
    "flavor": "",
    "incantation": "phoenix wings",
    "element": "fire",

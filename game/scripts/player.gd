@@ -19,6 +19,8 @@ var _struck := false
 var recoil := 0.0
 var bob := 0.0
 var book_flash := 0.0
+var book_read := 0.0      # seconds left of lifting the book to read a page just turned
+var read_k := 0.0
 var weave_color := Color(0, 0, 0, 0)
 var fov_kick := 0.0           # degrees added to the view (blink, big blasts)
 var cast_anim := 0.0          # 1 at the moment of a cast, falls to 0
@@ -33,6 +35,8 @@ var _weapon_node: Node3D
 var _weapon_light: OmniLight3D
 var _page_left: Label3D
 var _page_right: Label3D
+var _page_title: Label3D
+var _page_foot: Label3D
 var _book_light: OmniLight3D
 var charge_k := 0.0           # 0..1 while a spell charges up, else 0
 var _charging := false
@@ -232,32 +236,75 @@ func _build_book() -> void:
 		lbl.width = 520
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.double_sided = false
-		lbl.position = Vector3(s * 0.085, 0.0175 + 0.01 * (0.12 * s), 0)
-		lbl.rotation = Vector3(-PI / 2.0, 0, -s * 0.12)
+		# lie on the tilted page: the page's tilt, then face up (a z rotation after the x one would only spin the text)
+		var tilt: float = -s * 0.12
+		var nrm := Vector3(-sin(tilt), cos(tilt), 0.0)
+		lbl.basis = Basis(Vector3(0, 0, 1), tilt) * Basis(Vector3(1, 0, 0), -PI / 2.0)
+		lbl.position = Vector3(s * 0.085, 0.006, 0) + nrm * 0.0106
 		lbl.shaded = true
 		book.add_child(lbl)
 		if s < 0.0:
 			_page_left = lbl
+			# the spell's name, big, at the top of the left page (label space: +y is up the page)
+			_page_title = lbl.duplicate()
+			_page_title.font_size = 66
+			_page_title.transform = Transform3D(Basis(), Vector3(0, 0.072, 0.0004))
+			_page_title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			lbl.add_child(_page_title)
 		else:
 			_page_right = lbl
+			_page_foot = lbl.duplicate()
+			_page_foot.font_size = 30
+			_page_foot.transform = Transform3D(Basis(), Vector3(0, -0.092, 0.0004))
+			_page_foot.modulate = Color(0.25, 0.14, 0.06, 0.75)
+			lbl.add_child(_page_foot)
 	_book_light = OmniLight3D.new()
 	_book_light.light_energy = 0.0
 	_book_light.omni_range = 1.2
 	_book_light.position = Vector3(0, 0.15, 0)
 	book.add_child(_book_light)
-	write_page({}, 0)
+	show_page({}, 0, 0)
 
 
-func write_page(spell: Dictionary, count: int) -> void:
-	if spell.is_empty():
-		_page_left.text = "Spellbook\n\nHold V and speak.\nEvery spell you forge is written here."
-		_page_right.text = ""
+var READ_POS := Vector3(-0.16, -0.19, -0.36)
+var READ_ROT := Vector3(0.62, 0.3, 0.0)
+
+
+## Writes the open page of the hand-held spellbook. index 0 is the Spell Creator page.
+func show_page(spell: Dictionary, index: int, total: int, listen := "hands_free") -> void:
+	if _page_left == null:
 		return
-	_page_left.text = "Page %d\n\n%s\n\n%s" % [count, spell.get("name", ""), spell.get("flavor", "")]
-	var lines := "%s\n\nMana %d\nCooldown %.1fs\nPower %d\n\n" % [String(spell.get("element", "")).capitalize(), spell.get("manaCost", 0), spell.get("cooldown", 0), spell.get("power", 0)]
+	book_read = 1.8
+	_page_foot.text = "%d / %d" % [index + 1, total + 1]
+	if spell.is_empty():
+		_page_title.text = "Spell Creator"
+		_page_title.modulate = Color(0.42, 0.1, 0.06)
+		_page_left.text = "\n\n\nHold V and speak\nwhat your spell does.\n\nThe forge writes it\non a new page."
+		_page_right.text = ("Turn the page\n(mouse wheel)\nto your spells.\n\n%s" % (
+			"On a spell page,\njust say its name." if listen == "hands_free" else "On a spell page,\nhold V and say its name.")) \
+			if total > 0 else "Your spells\nwill be written\non the next pages."
+		return
+	var col := Color(String(spell.get("colors", ["#6a2a10"])[0]))
+	_page_title.text = String(spell.get("name", ""))
+	_page_title.modulate = Color(col.r * 0.55, col.g * 0.55, col.b * 0.55).lerp(Color(0.25, 0.12, 0.05), 0.35)
+	var meaning := String(spell.get("meaning", ""))
+	if meaning == "":
+		meaning = String(spell.get("incantation", "")).left(40)
+	_page_left.text = "\n\n\n\"%s\"\n\n%s" % [meaning, String(spell.get("flavor", "")).left(110)]
+	var lines := "%s\n\nMana %d\nCooldown %.1fs\nPower %d\n\n" % [String(spell.get("element", "")).capitalize(),
+		spell.get("manaCost", 0), spell.get("cooldown", 0), spell.get("power", 0)]
+	var kinds: PackedStringArray = []
 	for e in spell.get("effects", []):
-		lines += "• " + String(e.get("type", "")) + "\n"
+		var t := String(e.get("type", ""))
+		if not kinds.has(t):
+			kinds.append(t)
+	lines += ", ".join(kinds) + "\n\n" + ("Say its name" if listen == "hands_free" else "Hold V, say its name")
 	_page_right.text = lines
+
+
+## Old name (one spell page, no page count): kept for older callers.
+func write_page(spell: Dictionary, count: int) -> void:
+	show_page(spell, count, count)
 
 
 func set_weapon(w: Dictionary) -> void:
@@ -509,6 +556,7 @@ func _view(dt: float) -> void:
 	camera.v_offset = absf(cos(bob)) * 0.04 * bob_amt + sp * 0.6
 	recoil = maxf(0.0, recoil - dt * 4.0)
 	book_flash = maxf(0.0, book_flash - dt)
+	book_read = maxf(0.0, book_read - dt)
 	cast_anim = maxf(0.0, cast_anim - dt * 3.5)
 	fov_kick = move_toward(fov_kick, 0.0, dt * 30.0)
 	# landing: the view dips by how hard you hit the ground
@@ -584,8 +632,14 @@ func _view(dt: float) -> void:
 	if book_flash > 0.0:
 		lp += Vector3(0.03, 0.03, -0.04) * book_flash
 	lp += Vector3(0.08, 0.05, -0.12) * ca
+	var lr := Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25)
+	# a page was turned: the book comes up so its page can be read, then goes back down
+	read_k = lerpf(read_k, 1.0 if book_read > 0.0 and ca < 0.2 else 0.0, 1.0 - exp(-get_physics_process_delta_time() * 9.0))
+	if read_k > 0.001:
+		lp = lp.lerp(READ_POS, read_k)
+		lr = lr.lerp(READ_ROT, read_k)
 	_l_pivot.position = lp + _lp
-	_l_pivot.rotation = Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25) + _lr
+	_l_pivot.rotation = lr + _lr
 	if _charging:
 		_book_light.light_color = _charge_color
 		_book_light.light_energy = 0.25 + ch * 0.9 + sin(Time.get_ticks_msec() * 0.03) * 0.12 * ch
