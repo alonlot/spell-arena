@@ -8,9 +8,10 @@ extends SceneTree
 ##   (shatter, wet + ice, doused), a new match puts the world back, and ms per frame with 30 burning
 ##   things, 3 ice discs and 5 rocks.
 ## Run: godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --start practice --quality 1
-## Network (start the host first; the client joins a match that runs already, then sees more changes):
-##   godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
-##   godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
+## Network (no --fixed-fps: both sides must run in real time; start the host first; the client joins a
+## match that runs already, then sees more changes):
+##   godot --headless --path . -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
+##   godot --headless --path . -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
 ## Prints WORLDTEST lines, then "WORLD TEST DONE pass=N fail=M" (or "WNET <role> PASS/FAIL ...").
 
 var main: Node
@@ -114,14 +115,15 @@ func open_ground(x: float, z: float) -> Vector3:
 		var pz := z + sin(a) * r
 		var h := TD.height_at(px, pz)
 		if h > TD.WATER_Y + 0.6 and TD.slope_at(px, pz) < 0.12 and not Structures.blocked(px, pz, 3.0):
-			var gp := ground(px, pz)
+			# terrain only (not a ray): the same answer before and after spells changed the ground
+			var gp := Vector3(px, h, pz)
 			var clear := true
 			for i in g.foliage.plants_near(gp, 4.0):
 				if g.foliage.plants[i].kind in ["tree", "bush"]:
 					clear = false
-			if absf(gp.y - h) < 0.3 and clear:
+			if clear:
 				return gp
-	return ground(x, z)
+	return Vector3(x, TD.height_at(x, z), z)
 
 
 func _run() -> void:

@@ -216,7 +216,9 @@ func _soak(p: Vector3, R: float, _ctx: Dictionary) -> void:
 
 func set_wet(a: Actor, dur: float, net := true) -> void:
 	var id := a.get_instance_id()
+	var fresh := true
 	if wet.has(id):
+		fresh = float(wet[id].t) < dur - 2.0     # tell the others only when it was drying off
 		wet[id].t = maxf(float(wet[id].t), dur)
 	else:
 		var sheen := MeshInstance3D.new()
@@ -226,7 +228,7 @@ func set_wet(a: Actor, dur: float, net := true) -> void:
 		sm.radial_segments = 16
 		sm.rings = 8
 		sheen.mesh = sm
-		var m := Vfx.fresnel_mat(Color(0.45, 0.72, 1.0), 0.9)
+		var m := Vfx.fresnel_mat(Color(0.45, 0.72, 1.0), 0.55)
 		sheen.material_override = m
 		sheen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		a.add_child(sheen)
@@ -238,7 +240,7 @@ func set_wet(a: Actor, dur: float, net := true) -> void:
 			a.statuses.erase("burn")
 			a.call("_on_status_end", "burn")
 			steam_actor(a)
-	if net and host():
+	if net and fresh and host():
 		var k: int = Game.I.mp.call("_actor_key", a)
 		if k != 0:
 			emit(["wet", k, dur])
@@ -454,6 +456,8 @@ func _water_flash(p: Vector3) -> void:
 # ---------------------------------------------------------------- earth
 func _rock(pos: Vector3, R: float, ctx: Dictionary, kind: String, dmg := 0.0) -> void:
 	var c = ctx.get("caster")
+	if c is Enemy and is_instance_valid(c):
+		return    # only wizards' (players') earth spells raise rock: hordes of foes would wall the map in
 	var key: int = c.get_instance_id() if c is Actor and is_instance_valid(c) else 0
 	var now := Time.get_ticks_msec() / 1000.0
 	if kind != "wall" and float(_rock_cd.get(key, -9.0)) > now:

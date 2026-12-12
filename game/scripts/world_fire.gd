@@ -172,6 +172,7 @@ func ignite(id: int, gen := 0, budget := {}, t0 := 0.0, net := true) -> bool:
 func _start(id: int, inf: Dictionary, gen: int, budget: Dictionary, t0: float) -> void:
 	var kind: String = inf.kind
 	var pos: Vector3 = inf.pos
+	inf["t0"] = t0
 	var node := _fire_node(kind, inf)
 	add_child(node)
 	node.global_position = pos
@@ -555,6 +556,8 @@ func _fire_node(kind: String, inf: Dictionary) -> Node3D:
 		gp.visibility_aabb = AABB(Vector3(-8, -2, -8), Vector3(16, 30, 16))
 		gp.amount_ratio = 0.05
 		gp.local_coords = false
+		if float(inf.get("t0", 0.0)) > 0.3:
+			gp.preprocess = minf(float(inf.t0), pr[3] * 1.5)   # a fire seen late (a late joiner) is already full
 		match kind:
 			"tree":
 				# crowns of the models are about 0.35 to 0.95 of the height
