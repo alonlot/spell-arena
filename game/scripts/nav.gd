@@ -50,6 +50,10 @@ class Route:
 	var partial := false
 	var last_ok := -100.0      # game time the route last moved its walker along
 	var wide_until := -1.0     # search the whole valley until then (a chunked search found no full way)
+	var side_steps := 0        # side steps lately (something not in the mesh blocks the way: a spell's wall)
+	var steer_until := -1.0    # until then the walker steers the old way around what blocks it
+	var detour: Array = []     # points around a spell's wall (not in the mesh), walked before the path
+	var detour_t := 0.0
 
 	func clear() -> void:
 		pts = PackedVector3Array()
@@ -84,6 +88,7 @@ var query_us := 0
 var query_max_us := 0
 var skipped := 0
 var wide_queries := 0
+var steer_fallbacks := 0
 var follow_us := 0             # main-thread time in follow() and the separation, all told
 var frames := 0
 var bake_ms := {}
@@ -504,6 +509,8 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 		r.clear()
 		return Vector3.INF
 	var now: float = Game.I.time
+	if now < r.steer_until:
+		return Vector3.INF
 	var hs := Vector2(actor.velocity.x, actor.velocity.z).length()
 	# stuck: much slower than asked
 	if hs < spd * 0.3 and spd > 1.0:
@@ -553,11 +560,30 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 		goal = dest
 	else:
 		goal = r.pts[r.i]
+	# a wall raised by a spell (not in the mesh) across the way ahead: around its nearer end, then
+	# past it (the two points are kept until reached, so the path does not pull it back)
+	var detour := false
+	if r.detour.is_empty() and not r.pts.is_empty():
+		r.detour = _wall_detour(pos, r, goal, (actor as Actor).radius)
+		r.detour_t = 4.0
+	if not r.detour.is_empty():
+		r.detour_t -= dt
+		var dp: Vector3 = r.detour[0]
+		if Vector2(dp.x - pos.x, dp.z - pos.z).length() < 0.6 or r.detour_t <= 0.0:
+			r.detour.remove_at(0)
+			r.detour_t = 3.0
+			if r.detour.is_empty():
+				r.next_t = 0.0
+		if not r.detour.is_empty():
+			goal = r.detour[0]
+			detour = true
 	var dir := Vector3(goal.x - pos.x, 0, goal.z - pos.z)
 	var dist := dir.length()
 	if dist < 0.01:
 		return Vector3.ZERO
 	dir /= dist
+	if detour:
+		dist = 99.0   # no corner rounding toward the path's next leg
 	# round the corner: lean toward the next leg as the corner nears
 	if r.i + 1 < r.pts.size() and dist < 1.2:
 		var nx := r.pts[r.i + 1] - goal
@@ -576,6 +602,14 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 		r.side = Vector3(-dir.z, 0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
 		r.stuck = 0.0
 		r.next_t = 0.0
+		r.side_steps += 1
+		if r.side_steps >= 3:
+			# the mesh says go, the world says no (a wall a spell raised, a barrier): feel the way for a while
+			r.side_steps = 0
+			r.steer_until = now + 2.5
+			steer_fallbacks += 1
+	elif r.stuck <= 0.0 and r.side_steps > 0 and now - r.last_ok < 0.1 and randf() < dt * 0.2:
+		r.side_steps -= 1
 	var wish := dir * spd
 	if r.side_t > 0.0:
 		r.side_t -= dt
@@ -587,6 +621,46 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 	if hs > spd * 0.3:
 		r.last_ok = now
 	return wish
+
+
+## Spell walls (Spells.walls: boxes of `length` along local x) are not in the mesh. If one crosses the
+## way ahead (from pos along the next few legs of the path), the points around its nearer end: one on
+## this side, one past it. Else an empty array.
+func _wall_detour(pos: Vector3, r: Route, goal: Vector3, radius: float) -> Array:
+	var sp = Game.I.spells
+	if sp == null or sp.walls.is_empty():
+		return []
+	var legs: Array = [Vector2(pos.x, pos.z), Vector2(goal.x, goal.z)]
+	for k in range(r.i + 1, mini(r.pts.size(), r.i + 4)):
+		legs.append(Vector2(r.pts[k].x, r.pts[k].z))
+	var a := legs[0] as Vector2
+	for w in sp.walls:
+		if float(w.dying) > 0.0 or absf(float(w.pos.y) - pos.y) > 4.0:
+			continue
+		var c := Vector2(w.pos.x, w.pos.z)
+		if c.distance_to(a) > 30.0:
+			continue
+		var yaw := float(w.yaw)
+		var along := Vector2(cos(yaw), -sin(yaw))
+		var half := float(w.length) * 0.5 + radius + 0.2
+		var crossed := false
+		var b := a
+		for k in range(1, legs.size()):
+			if Geometry2D.segment_intersects_segment(legs[k - 1], legs[k], c - along * half, c + along * half) != null:
+				crossed = true
+				b = legs[k]
+				break
+		if not crossed:
+			continue
+		var nrm := Vector2(-along.y, along.x)
+		var side := 1.0 if (a - c).dot(nrm) >= 0.0 else -1.0
+		var off := nrm * side * (0.7 + radius)
+		var e1 := c + along * (half + 0.6)
+		var e2 := c - along * (half + 0.6)
+		var end := e1 if a.distance_to(e1) + e1.distance_to(b) <= a.distance_to(e2) + e2.distance_to(b) else e2
+		var y := pos.y
+		return [Vector3(end.x + off.x, y, end.y + off.y), Vector3(end.x - off.x, y, end.y - off.y)]
+	return []
 
 
 func _chunk_key(p: Vector3) -> Vector2i:
@@ -660,8 +734,8 @@ func straight(r: Route) -> bool:
 
 
 func stats_line() -> String:
-	return "queries %d (%d whole-valley retries), avg %.0f us, max %d us, deferred %d; nav main-thread cost %.3f ms/frame (paths, following, separation) over %d frames; bake %s" % [
-		queries, wide_queries, float(query_us) / maxf(1.0, queries), query_max_us, skipped, follow_us / 1000.0 / maxf(1.0, frames), frames, str(bake_ms)]
+	return "queries %d (%d whole-valley retries, %d stuck fallbacks to steering), avg %.0f us, max %d us, deferred %d; nav main-thread cost %.3f ms/frame (paths, following, separation) over %d frames; bake %s" % [
+		queries, wide_queries, steer_fallbacks, float(query_us) / maxf(1.0, queries), query_max_us, skipped, follow_us / 1000.0 / maxf(1.0, frames), frames, str(bake_ms)]
 
 
 ## Screenshots (--navdebug): the valley mesh drawn over the world in translucent cyan, and a few

@@ -5,6 +5,7 @@ extends SceneTree
 ##   bridge  - across the river (the bridge is the only way over)
 ##   woods   - the far side of the Whispering Woods (trees, bushes and rocks)
 ##   crypt, caves - the deepest rooms of two dungeons, the player in the start hall (corridors, doors)
+##   spellwall - a 16 m wall raised by a spell (not in the mesh) between them and the player
 ##   crowd   - 44 knights, wizards and monsters around the castle (frame time and path queries)
 ## Per walker: arrived yes/no, time to arrive, time stuck (slower than 0.4 m/s while not there) and
 ## teleports (the old unstick tricks: relocate, poof). Arrived counts only walkers that got there
@@ -80,6 +81,8 @@ func _run() -> void:
 		await _bridge()
 	if _on("woods"):
 		await _woods()
+	if _on("spellwall"):
+		await _spellwall()
 	if _on("crowd"):
 		await _crowd()
 	for id in ["crypt", "caves"]:
@@ -226,6 +229,9 @@ func _go(limit: float, perf := false) -> void:
 		print("PTEST %-22s %-9s arrived=%s time=%5.1f stuck=%5.1f tp=%d start=%s end=%s dist_left=%.1f" % [w.name, w.kind,
 			"yes" if good else ("tp" if w.arrived else "no"), w.t_arr if w.arrived else limit, w.stuck, w.tp,
 			(w.start as Vector3).snapped(Vector3.ONE * 0.1), at.snapped(Vector3.ONE * 0.1), Vector2(at.x - hold.x, at.z - hold.z).length()])
+		if (not good or OS.get_cmdline_user_args().has("--traceall")) and OS.get_cmdline_user_args().has("--trace"):
+			for qi in range(0, mini(w.trail.size(), 900), 15):
+				print("   ", w.trail[qi])
 		if is_instance_valid(e):
 			e.remove_me = true
 			e.alive = false
@@ -279,6 +285,28 @@ func _woods() -> void:
 	_spawn("skeleton", _valley_free(f.x - 18.0, f.z + 12.0), "far_skel")
 	_spawn("knight", _valley_free(f.x - 10.0, f.z - 20.0), "far_knight2")
 	await _go(secs)
+
+
+## A wall raised by a spell (not in the navigation mesh) between the walkers and the player.
+func _spellwall() -> void:
+	var c := Vector3(-30.0, 0, -6.0)
+	_begin("spellwall", _valley_free(c.x, c.z - 9.0))
+	var preset: Dictionary = g.presets["stoneWall"]
+	var e: Dictionary = (preset.effects[0] as Dictionary).duplicate()
+	e.duration = 120.0
+	e.hp = 99999.0
+	e.length = 16.0
+	var wp := Vector3(c.x, 0, c.z)
+	wp.y = g.spells.ground_at(wp.x, wp.z, TD.height_at(wp.x, wp.z) + 5.0)
+	g.spells.call("_add_wall_segment", e, {spell = preset, caster = g.player, dir = Vector3.FORWARD}, wp, 0.0, 16.0)
+	await _wait(0.5)
+	for w in g.spells.walls:
+		print("PTEST spell wall at %s yaw %.2f length %.1f top %.1f" % [(w.pos as Vector3).snapped(Vector3.ONE * 0.1), w.yaw, w.length, (w.node as Node3D).global_position.y + (float(w.h) + float(w.sink)) * 0.5])
+	_spawn("knight", _valley_free(c.x - 1.0, c.z + 7.0), "behind_wall_knight")
+	_spawn("skeleton", _valley_free(c.x + 2.0, c.z + 8.0), "behind_wall_skel")
+	await _go(secs)
+	for w in g.spells.walls.duplicate():
+		g.spells.call("_destroy_wall", w, true)
 
 
 func _crowd() -> void:
