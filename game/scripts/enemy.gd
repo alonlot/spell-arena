@@ -159,18 +159,9 @@ func hand_pos() -> Vector3:
 	return rig.tip_pos() if rig else center()
 
 
-## The nearest living player (there can be several in a network game).
+## The nearest living foe it can see: players, their summoned creatures, decoys (SpellKinds).
 func pick_target() -> Actor:
-	var best: Actor = Game.I.player
-	var bd := INF
-	for a in Game.I.actors:
-		if not a.alive or not (a is Player or a is RemotePlayer):
-			continue
-		var d: float = a.global_position.distance_squared_to(global_position)
-		if d < bd:
-			bd = d
-			best = a
-	return best
+	return Game.I.spells.kinds.ai_pick_target(self)
 
 
 func net_target(pos: Vector3, y: float, vel: Vector3) -> void:

@@ -52,6 +52,15 @@ func setup(peer: int, pname: String, team_id: int) -> void:
 	add_child(plate)
 
 
+## Invisibility (illusion "invisible"): 0 normal .. 1 a faint shimmer, the name plate hidden.
+func set_cloak(k: float) -> void:
+	for mi in rig.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).transparency = 0.94 * k
+	plate.visible = k < 0.5
+	if _enchant_light:
+		_enchant_light.visible = k < 0.5
+
+
 ## state = [host time, pos, yaw, pitch, vel, alive, swing started]
 func push_state(s: Array) -> void:
 	var mp: MP = Game.I.mp

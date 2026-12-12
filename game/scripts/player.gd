@@ -50,6 +50,7 @@ var _kick := Vector3.ZERO
 var _kick_v := Vector3.ZERO
 var _shake_t := 0.0
 var _book: Node3D
+var _sprinting := false
 
 
 func _ready() -> void:
@@ -79,6 +80,24 @@ func _ready() -> void:
 
 
 # ---------------------------------------------------------------- first-person view
+## The camera-space node of the first-person arms (morph parts hang there).
+func fp_root() -> Node3D:
+	return _fp
+
+
+## The first-person hand (right holds the weapon, left the book).
+func fp_hand(right: bool) -> Node3D:
+	var pv := _r_pivot if right else _l_pivot
+	return pv.get_child(0) if pv.get_child_count() > 0 else pv
+
+
+## Invisibility: the arms fade to a shimmer (k 1 = hidden).
+func set_cloak(k: float) -> void:
+	for mi in _fp.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).transparency = 0.75 * k
+
+
+# ---------------------------------------------------------------- first-person view builders
 func _build_fp() -> void:
 	_fp = Node3D.new()
 	camera.add_child(_fp)
@@ -379,6 +398,14 @@ func attack() -> void:
 	var d: Dictionary = Weapons.DATA[weapon.type]
 	var speed := 1.0 + buff("speed") * 0.5
 	attack_cd = float(d.cooldown) / speed
+	# a morph's horns (charge while sprinting) or tentacles (grab) can take the blow's place; claws are faster
+	var m := Game.I.spells.kinds.morph_of(self)
+	if m:
+		if m.try_attack(_sprinting):
+			attack_cd = maxf(attack_cd, 0.5)
+			return
+		if m.has("claws"):
+			attack_cd *= 0.6
 	swing_t = 0.0
 	_struck = false
 	Game.I.audio.play("bow_draw" if d.kind == "bow" else "swing", eye(), 0.7)
@@ -400,6 +427,7 @@ func _strike() -> void:
 			_rp_v += Vector3(-0.9, -0.2, 0)
 			_kick_v += Vector3(-0.2, 0.5, -0.5)
 	Weapons.strike(self, weapon)
+	Game.I.spells.kinds.on_strike(self)
 	Game.I.mp.send_strike(weapon)
 
 
@@ -422,7 +450,12 @@ func tick(dt: float, input_dir: Vector2, sprint: bool, jump: bool) -> void:
 		if jump and is_on_floor() and can_act():
 			velocity.y = JUMP * (1.0 + buff("jump") * 0.6)
 			Game.I.audio.play("jump", global_position, 0.4)
-	integrate(dt, wish, 60.0)
+	_sprinting = sprint
+	var accel := 60.0
+	var m := Game.I.spells.kinds.morph_of(self)
+	if m:
+		accel = m.player_move(dt, input_dir, jump, accel)
+	integrate(dt, wish, accel)
 	# swing timing
 	if swing_t >= 0.0:
 		var d: Dictionary = Weapons.DATA[weapon.type]

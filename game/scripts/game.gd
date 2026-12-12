@@ -394,6 +394,8 @@ func on_enemy_death(bot: Enemy) -> void:
 	if bot.dummy:
 		respawns.append({t = 2.5, pos = bot.home})
 		return
+	if bot.team == player.team:
+		return   # a summoned creature of ours
 	kills += 1
 	ui.feed("☠ [b]%s[/b] was defeated" % bot.display_name)
 
@@ -834,7 +836,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		ui.prompt("")
 	if mode == "battle" and not mp.puppet() and (state == "playing" or mp.active):
-		var enemies := actors.filter(func(a): return a is Enemy).size()
+		var enemies := actors.filter(func(a): return a is Enemy and a.team != player.team).size()
 		if intermission > 0.0:
 			intermission -= dt
 			if intermission <= 0.0:

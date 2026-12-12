@@ -1,7 +1,8 @@
 class_name Spells
 extends Node3D
 ## The spell engine. A spell is a tree of effects (see public/js/spell-schema.js):
-## projectile, beam, explosion, zone, chain, rain, wall, summon, heal, shield, blink, buff, light.
+## projectile, beam, explosion, zone, chain, rain, wall, summon, heal, shield, blink, buff, light,
+## and the newer kinds in SpellKinds: barrier, support, illusion, morph and creature summons.
 ## Every visible spell part asks SpellLights for real light (lights.request), so spells light the world.
 ## Same rules as the web version (public/js/spells.js), drawn with Godot meshes and lights.
 
@@ -22,6 +23,7 @@ var _shapes := {}
 var _mat_cache := {}
 var fx: SpellFx
 var lights: SpellLights
+var kinds: SpellKinds
 var _cone_shader: Shader
 var charging := {}             # the player's spell while it charges up: {caster, spell, t, dur, st}
 var _snd_t := {}               # generated sounds: "<id><kind>" -> next time (ms) it may play again
@@ -41,6 +43,10 @@ func _ready() -> void:
 	add_child(fx)
 	lights = SpellLights.new()
 	add_child(lights)
+	kinds = SpellKinds.new()
+	kinds.name = "Kinds"
+	kinds.sp = self
+	add_child(kinds)
 	# the lights of custom particle layers share the spell light budget
 	VfxLayers.light_provider = lights
 	_cone_shader = load("res://shaders/fx/lightcone.gdshader")
@@ -64,6 +70,7 @@ func clear() -> void:
 		if is_instance_valid(g.node):
 			g.node.queue_free()
 	glows.clear()
+	kinds.clear()
 	lights.clear()
 	timers.clear(); projectiles.clear(); beams.clear(); zones.clear(); walls.clear(); summons.clear(); arcs.clear()
 	if not charging.is_empty():
@@ -160,7 +167,7 @@ static func charge_time(spell: Dictionary) -> float:
 		return 0.0 if c < 0.05 else 0.15 + 0.45 * c
 	var only_self := true
 	for e in spell.get("effects", []):
-		if e is Dictionary and not (e.get("type", "") in ["blink", "shield", "heal", "buff"]):
+		if e is Dictionary and not (e.get("type", "") in ["blink", "shield", "heal", "buff", "support", "barrier", "illusion", "morph"]):
 			only_self = false
 	if only_self:
 		return 0.0
@@ -225,6 +232,20 @@ func _cast_now(caster: Actor, spell: Dictionary) -> void:
 	var ctx := {caster = caster, spell = spell, team = caster.team, depth = 1, root = true,
 		pos = aim.origin, dir = aim.dir, point = aim.point, target = aim.target, hit_actor = null}
 	run_list(spell.get("effects", []), ctx)
+	kinds.on_cast(caster, spell, aim)
+	var m := kinds.morph_of(caster)
+	if m:
+		m.after_cast(spell, aim)
+
+
+## Damage of a list of follow-up effects (a rough sum, for barriers that stop them).
+static func list_damage(list) -> float:
+	var d := 0.0
+	if list is Array:
+		for x in list:
+			if x is Dictionary:
+				d += float(x.get("damage", 0.0)) * float(x.get("count", 1))
+	return d
 
 
 ## Plays a generated sound of the spell (SpellSounds), at most every 150 ms per spell and kind.
@@ -336,6 +357,10 @@ func exec(e: Dictionary, ctx: Dictionary) -> void:
 		"blink": blink(e, ctx)
 		"buff": buff(e, ctx)
 		"light": light(e, ctx)
+		"barrier": kinds.barrier(e, ctx)
+		"support": kinds.support(e, ctx)
+		"illusion": kinds.illusion(e, ctx)
+		"morph": kinds.morph(e, ctx)
 
 
 # ---------------------------------------------------------------- projectiles
@@ -684,6 +709,7 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 	var rng := float(e.get("range", 30.0))
 	var h := ray(origin, origin + dir * rng)
 	var length := rng if h.is_empty() else origin.distance_to(h.position)
+	length = kinds.clip_beam(origin, dir, length, b.ctx.team)
 	var target: Actor = null
 	var w := float(e.get("width", 0.3)) * 0.5
 	for a in actors():
@@ -1047,6 +1073,18 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 		cur = nearest_enemy(ctx.team, cur.center(), rng, hit_set)
 	if targets.is_empty():
 		pts.append(_clamp_along_ray(ctx, rng * 2.0) if ctx.root else ctx.pos + ctx.dir * rng * 0.5)
+	# a barrier stops the arc where it crosses (the targets behind it are spared)
+	for i in pts.size() - 1:
+		var seg: Vector3 = pts[i + 1] - pts[i]
+		var l := seg.length()
+		if l < 0.01:
+			continue
+		var cl := kinds.clip_beam(pts[i], seg / l, l, ctx.team)
+		if cl < l - 0.05:
+			pts = pts.slice(0, i + 1)
+			pts.append(pts[i] + seg / l * cl)
+			targets = targets.slice(0, i)
+			break
 	var color := col(e)
 	for i in pts.size() - 1:
 		add_arc(pts[i], pts[i + 1], color, spell_col2(ctx))
@@ -1336,6 +1374,9 @@ func _update_wall(w: Dictionary, dt: float) -> bool:
 
 # ---------------------------------------------------------------- summons
 func summon(e: Dictionary, ctx: Dictionary) -> void:
+	if e.get("kind", "") == "creature":
+		kinds.summon_creatures(e, ctx)
+		return
 	var c: Actor = ctx.caster
 	var kind: String = e.get("kind", "turret")
 	var count := clampi(int(e.get("count", 1)), 1, 8)
@@ -1817,6 +1858,7 @@ func _physics_process(dt: float) -> void:
 	summons = summons.filter(func(s: Dictionary) -> bool: return _update_summon(s, dt))
 	arcs = arcs.filter(func(a: Dictionary) -> bool: return _update_arc(a, dt))
 	glows = glows.filter(func(g: Dictionary) -> bool: return _update_glow(g, dt))
+	kinds.tick(dt)
 	for a in actors():
 		if a.channeling > 0.0:
 			a.channeling -= dt

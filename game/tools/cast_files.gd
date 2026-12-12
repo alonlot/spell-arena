@@ -7,12 +7,19 @@ extends SceneTree
 ## Screenshots (needs a GPU or Mesa lavapipe, one render at a time):
 ##   xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --resolution 960x540 --fixed-fps 30 \
 ##       -s tools/cast_files.gd -- --spells DIR --out /tmp/shots/cf --times 0.4,1.2 --start practice [--only 2,5]
+## A file may also hold a "test" block that sets up a little scene for the newer spell kinds:
+##   {"spell": {...}, "test": {"foes": [{"dist": 14, "knight": false, "tier": 1, "side": 2}], "run": 8,
+##     "free": true, "press": {"jump": 2.5}, "attack": 0.5, "hurt": 50, "view": "back"|"front"|"side"}}
+## and the report then adds the SpellKinds numbers (blocked, healed, summoned, decoy targets, flight ...).
 
 const Rules := preload("res://scripts/spell_rules.gd")
 
 var files: Array = []
 var spells: Array = []
 var names: Array = []
+var tests: Array = []
+var foes: Array = []
+var track := {}
 var prefix := ""
 var times: Array = [0.5, 1.4]
 var only: Array = []
@@ -58,6 +65,7 @@ func _initialize() -> void:
 			printerr("CAST FILES: cannot read ", files[k])
 			errors += 1
 			continue
+		var test: Dictionary = raw.get("test", {}) if raw.get("test") is Dictionary else {}
 		if raw.get("spell") is Dictionary:
 			raw = raw.spell
 		var sp: Dictionary = Rules.normalize_spell(raw)
@@ -65,6 +73,7 @@ func _initialize() -> void:
 			if raw.has(key):
 				sp[key] = raw[key]
 		spells.append(sp)
+		tests.append(test)
 		names.append(files[k].get_file().get_basename())
 	print("CAST FILES: %d spells" % spells.size())
 	main = load("res://scenes/main.tscn").instantiate()
@@ -88,7 +97,7 @@ func _process(dt: float) -> bool:
 		_pick_spot()
 	if frame < WARM:
 		return false
-	if idx == -1 or t >= RUN:
+	if idx == -1 or t >= (float(tests[idx].get("run", RUN)) if idx >= 0 else RUN):
 		if idx >= 0:
 			_report()
 		idx += 1
@@ -98,7 +107,10 @@ func _process(dt: float) -> bool:
 			return true
 		_begin(idx)
 	t += dt
-	_hold_player()
+	var ts: Dictionary = tests[idx]
+	if not ts.get("free", false) or t < 0.05:
+		_hold_player()
+	_test_step(ts, dt)
 	if prefix != "" and shot_i < times.size() and t >= float(times[shot_i]) + float(spot.get("charge", 0.0)):
 		var img := root.get_viewport().get_texture().get_image()
 		var path := "%s_%d_%s_%.1fs.png" % [prefix, idx + 1, names[idx], times[shot_i]]
@@ -134,7 +146,15 @@ func _hold_player() -> void:
 
 func _begin(k: int) -> void:
 	var g: Game = Game.I
+	for f in g.actors.duplicate():
+		if f is Enemy and not f.dummy:
+			g.actors.erase(f)
+			f.queue_free()
+	foes.clear()
+	for a in ["jump", "sprint"]:
+		Input.action_release(a)
 	g.spells.clear()
+	g.spells.kinds.stats = {}
 	VfxLayers.clear_all()
 	var pl: Player = g.player
 	pl.cooldowns.clear()
@@ -148,8 +168,36 @@ func _begin(k: int) -> void:
 		if e.type in ["projectile", "beam", "chain", "rain", "zone", "explosion", "wall"]:
 			self_cast = false
 	var mid: Vector3 = (spot.pos + spot.target) * 0.5 if not self_cast else spot.pos + Vector3(0, 1.4, 0)
+	var ts: Dictionary = tests[k]
 	var dist := 8.5 if not self_cast else 4.5
 	var cp: Vector3 = mid + spot.side * dist + Vector3(0, 2.2 if not self_cast else 1.2, 0)
+	var fwd := Vector3(-sin(spot.yaw), 0, -cos(spot.yaw))
+	match ts.get("view", ""):
+		"back":
+			# behind and above the caster's shoulder, looking past it
+			cp = spot.pos - fwd * 4.2 + spot.side * 1.6 + Vector3(0, 2.6, 0)
+			mid = spot.pos + fwd * 4.0 + Vector3(0, 0.6, 0)
+		"front":
+			cp = spot.pos + fwd * 5.0 + spot.side * 1.4 + Vector3(0, 1.6, 0)
+			mid = spot.pos + Vector3(0, 1.0, 0)
+		"wide":
+			cp = spot.pos - fwd * 6.0 + spot.side * 7.0 + Vector3(0, 4.5, 0)
+			mid = spot.pos + fwd * 6.0
+	for f in ts.get("foes", []):
+		var fd: Dictionary = f
+		var fp: Vector3 = spot.pos + fwd * float(fd.get("dist", 12.0)) + spot.side * float(fd.get("side", 0.0))
+		fp.y = g.spells.ground_at(fp.x, fp.z, fp.y + 5.0)
+		var tier := int(fd.get("tier", 1))
+		var kit: Array = []
+		if not fd.get("knight", false) and g.kits.size() > tier:
+			var set: Array = g.kits[tier]
+			kit = set[randi() % set.size()]
+		var bot := g.spawn_bot({pos = fp, tier = tier, kit = kit, knight = fd.get("knight", false)})
+		bot.cast_t = 0.3
+		foes.append(bot)
+	if ts.has("hurt"):
+		g.player.hp = g.player.max_hp - float(ts.hurt)
+	track = {fly_max = 0.0, hp0 = g.player.hp, decoy_targets = 0, attack_t = 0.0, foe_hp0 = foes.map(func(f: Actor) -> float: return f.hp)}
 	cp.y = maxf(cp.y, TD.height_at(cp.x, cp.z) + 1.2)
 	cam.look_at_from_position(cp, mid + Vector3(0, 0.6, 0), Vector3.UP)
 	spot.charge = g.spells.charge_time(sp)
@@ -162,8 +210,44 @@ func _begin(k: int) -> void:
 		errors += 1
 
 
+## Holds keys, swings the weapon and keeps count while a test spell runs.
+func _test_step(ts: Dictionary, dt: float) -> void:
+	var g: Game = Game.I
+	var pl: Player = g.player
+	for a in ts.get("press", {}):
+		if t > 0.15 and t < 0.15 + float(ts.press[a]):
+			Input.action_press(a)
+		else:
+			Input.action_release(a)
+	if ts.has("attack"):
+		track.attack_t -= dt
+		if track.attack_t <= 0.0 and t > 0.4:
+			track.attack_t = float(ts.attack)
+			pl.attack()
+	var gh: float = g.spells.ground_at(pl.global_position.x, pl.global_position.z, pl.global_position.y + 0.5)
+	track.fly_max = maxf(track.fly_max, pl.global_position.y - gh)
+	track.fly_end = pl.global_position.y - gh
+	var n := 0
+	for f in foes:
+		if is_instance_valid(f) and f.alive and is_instance_valid(f.target) and f.target is Decoy:
+			n += 1
+	track.decoy_targets = maxi(track.decoy_targets, n)
+
+
 func _report() -> void:
 	var s: Spells = Game.I.spells
+	var k: SpellKinds = s.kinds
+	if not k.stats.is_empty() or not tests[idx].is_empty():
+		var pl: Player = Game.I.player
+		var foe_dmg := 0.0
+		for i in foes.size():
+			if is_instance_valid(foes[i]):
+				foe_dmg += float(track.foe_hp0[i]) - foes[i].hp
+		var alive_summons := k.summoned.filter(func(x: Dictionary) -> bool: return is_instance_valid(x.bot) and x.bot.alive).size()
+		print("  kinds: %s" % JSON.stringify(k.stats))
+		print("  test: player_hp %.0f -> %.0f  fly_max %.1f m  fly_end %.1f m  decoy_targets %d  foes_damage %.0f  summons_alive %d  barriers %d  decoys %d  morphs %d" % [
+			track.get("hp0", 0.0), pl.hp, track.get("fly_max", 0.0), track.get("fly_end", 0.0), track.get("decoy_targets", 0), foe_dmg,
+			alive_summons, k.barriers.size(), k.decoys.size(), k.morphs.size()])
 	print("  -> projectiles=%d beams=%d zones=%d walls=%d summons=%d glows=%d layer_particles=%d dummy_damage=%.0f" % [
 		s.projectiles.size(), s.beams.size(), s.zones.size(), s.walls.size(), s.summons.size(), s.glows.size(),
 		VfxLayers.live_particles(), hp0 - _dummy_hp()])
