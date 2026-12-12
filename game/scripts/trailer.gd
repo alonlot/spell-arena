@@ -1,0 +1,420 @@
+extends Node
+## Trailer shots. main.gd adds this with "-- --trailer <shot>"; each shot is one short clip:
+##   godot --path . --resolution 1280x720 --write-movie out/vale.avi --fixed-fps 30 -- --trailer vale --scale3d 0.75
+## The clips are cut together (with music and title cards) by tools/make_trailer.sh.
+## "--still T --out file.png" saves one frame at T seconds instead (to check the framing).
+## Spells come from data/trailer_spells.json (forged by Claude in earlier tests) and data/presets.json.
+
+const SPELLS_FILE := "res://data/trailer_spells.json"
+const YARD := Vector3(0, 7, -55)
+
+var shot := ""
+var t := 0.0
+var dur := 6.0
+var cam: Camera3D
+var keys: Array = []          # [t, pos, look]
+var events: Array = []        # [t, callable]
+var _ev := 0
+var hero: Rig
+var hero_walk := 0.0
+var spells := {}
+var still_t := -1.0
+var still_out := ""
+var foes: Array = []
+var _follow: Node3D
+var _follow_off := Vector3.ZERO
+var ext := true               # the trailer camera is used (false: the player's own eyes)
+
+
+func _ready() -> void:
+	var g := Game.I
+	var args: Dictionary = g.main.get("args")
+	shot = args.get("trailer", "vale")
+	if args.has("scale3d"):
+		get_viewport().scaling_3d_scale = float(args["scale3d"])
+	if args.has("still"):
+		still_t = float(args["still"])
+		still_out = args.get("out", "/tmp/still.png")
+	spells = JSON.parse_string(FileAccess.get_file_as_string(SPELLS_FILE))
+	cam = Camera3D.new()
+	cam.fov = 58.0
+	cam.near = 0.05
+	cam.far = 900.0
+	add_child(cam)
+	if g.music:
+		g.music.set_volume(0.0)   # the trailer gets one music track in the edit
+	g.audio.tts = false
+	call("_shot_" + shot)
+	if keys.is_empty():
+		keys = [[0.0, Vector3(0, 30, 40), YARD]]
+	if ext:
+		_camera()
+	print("TRAILER shot %s, %.1f s" % [shot, dur])
+
+
+func _process(dt: float) -> void:
+	var g := Game.I
+	t += dt
+	var p := g.player
+	p.mana = p.max_mana
+	p.hp = p.max_hp
+	while _ev < events.size() and t >= float(events[_ev][0]):
+		(events[_ev][1] as Callable).call()
+		_ev += 1
+	if hero:
+		hero.global_position = p.global_position
+		hero.global_rotation = Vector3(0, p.yaw + PI, 0)
+		hero.animate(dt, hero_walk, true, true)
+	if ext:
+		_camera()
+	if still_t >= 0.0 and t >= still_t:
+		get_viewport().get_texture().get_image().save_png(still_out)
+		print("TRAILER still %s t=%.2f" % [still_out, t])
+		get_tree().quit()
+	elif t >= dur:
+		print("TRAILER DONE %s" % shot)
+		get_tree().quit()
+
+
+# ---------------------------------------------------------------- camera
+func _camera() -> void:
+	if keys.size() == 1 or t <= float(keys[0][0]):
+		_look(keys[0][1], keys[0][2])
+		return
+	var i := 0
+	while i + 1 < keys.size() and t > float(keys[i + 1][0]):
+		i += 1
+	if i + 1 >= keys.size():
+		_look(keys[-1][1], keys[-1][2])
+		return
+	var a: Array = keys[i]
+	var b: Array = keys[i + 1]
+	var u := clampf((t - float(a[0])) / maxf(float(b[0]) - float(a[0]), 0.001), 0.0, 1.0)
+	var s := u * u * (3.0 - 2.0 * u) if keys.size() == 2 else u
+	# Catmull-Rom through the keys (smooth speed through the middle keys)
+	var p0: Vector3 = keys[maxi(i - 1, 0)][1]
+	var p3: Vector3 = keys[mini(i + 2, keys.size() - 1)][1]
+	var l0: Vector3 = keys[maxi(i - 1, 0)][2]
+	var l3: Vector3 = keys[mini(i + 2, keys.size() - 1)][2]
+	var pos := _cr(p0, a[1], b[1], p3, s)
+	var look := _cr(l0, a[2], b[2], l3, s)
+	_look(pos, look)
+
+
+func _cr(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, u: float) -> Vector3:
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u * u * u)
+
+
+func _look(pos: Vector3, look: Vector3) -> void:
+	if _follow and is_instance_valid(_follow):
+		pos += _follow.global_position
+		look += _follow.global_position
+	if pos.distance_to(look) < 0.01:
+		return
+	# like a third-person camera: never behind a wall, it slides toward what it looks at
+	var q := PhysicsRayQueryParameters3D.create(look, pos)
+	q.collision_mask = 1
+	var hit := cam.get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var hp: Vector3 = hit.position
+		pos = hp + (look - hp).normalized() * 0.6
+	cam.look_at_from_position(pos, look, Vector3.UP)
+	cam.current = true
+
+
+func _external(on: bool) -> void:
+	var g := Game.I
+	ext = on
+	g.ui.visible = not on
+	g.player.fp_root().visible = not on
+	if not on:
+		g.player.camera.current = true
+	else:
+		cam.current = true
+
+
+# ---------------------------------------------------------------- helpers
+func _gy(x: float, z: float, from := 60.0) -> float:
+	return Game.I.spells.ground_at(x, z, from)
+
+
+func _g(x: float, z: float, up := 0.0, from := 60.0) -> Vector3:
+	return Vector3(x, _gy(x, z, from) + up, z)
+
+
+func _place(pos: Vector3, look_at_pos: Vector3) -> void:
+	var p := Game.I.player
+	p.global_position = pos + Vector3(0, 0.05, 0)
+	p.velocity = Vector3.ZERO
+	_aim(look_at_pos)
+
+
+func _aim(at: Vector3) -> void:
+	var p := Game.I.player
+	var d := at - p.eye()
+	p.yaw = atan2(-d.x, -d.z)
+	p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+
+
+func _hero() -> void:
+	if hero:
+		return
+	hero = Rig.make("wizard", Color("2b3f78"), Color("d8b060"), "staff")
+	Game.I.main.add_child(hero)
+	for gi in hero.find_children("*", "GeometryInstance3D", true, false):
+		(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+func _spell(k: String) -> Dictionary:
+	if spells.has(k):
+		return (spells[k] as Dictionary).duplicate(true)
+	return (Game.I.presets[k] as Dictionary).duplicate(true)
+
+
+func _cast(k: String, at: Vector3) -> void:
+	var g := Game.I
+	_aim(at)
+	g.player.cooldowns.clear()
+	var sp := _spell(k)
+	SpellLook.warm(sp, g.main)
+	var ok := g.cast_spell(sp)
+	if hero:
+		hero.play_cast()
+	print("TRAILER t=%.2f cast %s (%s) ok=%s" % [t, sp.name, sp.get("meaning", ""), ok])
+
+
+func _foe(pos: Vector3, opts := {}) -> Enemy:
+	var o := {pos = pos, tier = 1, knight = true}
+	o.merge(opts, true)
+	var e: Enemy = Game.I.spawn_bot(o)
+	foes.append(e)
+	return e
+
+
+func _at(time: float, f: Callable) -> void:
+	events.append([time, f])
+	events.sort_custom(func(a, b): return a[0] < b[0])
+
+
+func _start(mode: String, time_preset: String) -> void:
+	var g := Game.I
+	g.start(mode)
+	g.player.practice_immortal = true
+	g.intermission = 9999.0
+	var w = g.main.get("world")
+	if w and w.has_method("set_time_preset"):
+		w.set_time_preset(time_preset, true)
+
+
+# ================================================================ shots
+## The vale at dawn: high over the lake, toward the castle.
+func _shot_vale() -> void:
+	dur = 7.0
+	_start("practice", "dawn")
+	_external(true)
+	_place(YARD + Vector3(0, 0, 12), YARD)
+	keys = [
+		[0.0, Vector3(-95, 46, 95), Vector3(-30, 8, 10)],
+		[3.5, Vector3(-62, 34, 52), Vector3(-5, 12, -30)],
+		[7.0, Vector3(-30, 26, 10), Vector3(0, 14, -50)],
+	]
+
+
+## The village by day, low and slow.
+func _shot_village() -> void:
+	dur = 4.5
+	_start("practice", "day")
+	_external(true)
+	var v := Vector3(TD.VILLAGE.x, 0, TD.VILLAGE.z)
+	keys = [
+		[0.0, _g(v.x - 22, v.z + 14, 2.2), _g(v.x, v.z, 3.0)],
+		[4.5, _g(v.x - 14, v.z + 6, 2.6), _g(v.x + 8, v.z - 6, 3.5)],
+	]
+
+
+## First person: say a spell, Claude forges it, it is cast.
+func _shot_speak() -> void:
+	dur = 6.0
+	_start("practice", "day")
+	var g := Game.I
+	var d: Vector3 = g.structures.dummy_spots[1]
+	var target := _g(d.x, d.z, 1.1, d.y + 3.0)
+	_place(_g(d.x + 9.0, d.z + 9.0, 0.0, d.y + 3.0), target)
+	g.player.pitch += 0.05
+	_external(false)
+	g.show_page(0, false)
+	_at(0.2, func(): g.ui.ptt("live", "[i]listening ...[/i]"); g.player.book_read = 1.2)
+	_at(1.4, func(): g.ui.ptt("live", "» \"a beam of light from the heavens\""))
+	_at(2.2, func(): g._weave_begin("✧ Weaving \"a beam of light from the heavens\" ...", Color("ffd36b")))
+	_at(3.6, func():
+		g._weave_end()
+		var sp := _spell("beam")
+		g.ui.card(sp, "claude", 5600.0, false)
+		g.ui.ptt("ok", "✦ [b]%s[/b]  [i]%s[/i]" % [sp.name, sp.meaning])
+		_cast("beam", target))
+
+
+## Five custom spells at the training dummies (side and close shots).
+func _shot_montage() -> void:
+	dur = 15.0
+	_start("practice", "day")
+	_external(true)
+	_hero()
+	var g := Game.I
+	var sp: Array = g.structures.dummy_spots
+	var c := Vector3.ZERO
+	for s: Vector3 in sp:
+		c += s
+	c /= float(sp.size())
+	var hp := _g(c.x + 12.0, c.z + 6.0, 0.0, c.y + 3.0)
+	_place(hp, c)
+	var tg := func(i: int) -> Vector3:
+		var s: Vector3 = sp[i]
+		return _g(s.x, s.z, 1.1, s.y + 3.0)
+	var mid := _g(c.x, c.z, 0.0, c.y + 3.0)
+	var side := -(hp - mid).normalized().cross(Vector3.UP)   # toward the open, northern part of the yard
+	keys = [
+		[0.0, hp + side * 5.0 + Vector3(0, 2.2, 3.5), mid + Vector3(0, 1.2, 0)],
+		[3.0, hp + side * 4.0 + Vector3(0, 1.8, 2.0), mid + Vector3(0, 1.2, 0)],
+		[3.01, mid + side * 9.0 + Vector3(-2.0, 2.5, 0), mid + Vector3(0, 1.0, 0)],
+		[6.0, mid + side * 7.5 + Vector3(-4.0, 3.5, 0), mid + Vector3(0, 1.0, 0)],
+		[6.01, hp + Vector3(0, 9.0, 0) + side * 6.0, mid],
+		[9.0, hp + Vector3(0, 12.0, 0) + side * 3.0, mid],
+		[9.01, (hp + mid) * 0.5 + side * 7.0 + Vector3(0, 1.6, 0), mid + Vector3(0, 1.4, 0)],
+		[12.0, (hp + mid) * 0.5 + side * 5.0 + Vector3(0, 2.4, 0), mid + Vector3(0, 1.4, 0)],
+		[12.01, hp + (hp - mid).normalized() * 6.0 + Vector3(0, 2.0, 0), mid + Vector3(0, 1.5, 0)],
+		[15.0, hp + (hp - mid).normalized() * 4.0 + Vector3(0, 2.6, 0), mid + Vector3(0, 1.5, 0)],
+	]
+	_at(0.4, func(): _cast("spear", tg.call(0)))
+	_at(3.4, func(): _cast("ravens", tg.call(1)))
+	_at(6.3, func(): _cast("galaxy", mid + Vector3(0, 0.5, 0)))
+	_at(9.3, func(): _cast("whip", tg.call(2)))
+	_at(12.3, func(): _cast("crane", tg.call(3)))
+
+
+## The newer kinds: a mirror shield against wizards, a spectral legion, a veil of shadow, wings.
+func _shot_kinds() -> void:
+	dur = 13.0
+	_start("practice", "day")
+	_external(true)
+	_hero()
+	var g := Game.I
+	var hp := _g(-2.0, -46.0, 0.0, 12.0)
+	var fdir := Vector3(0, 0, -1)
+	_place(hp, hp + fdir * 10.0)
+	var fpos: Array = [hp + fdir * 16.0 + Vector3(-3, 0, 0), hp + fdir * 17.0 + Vector3(2.5, 0, 0), hp + fdir * 15.0 + Vector3(5, 0, 0)]
+	for i in 3:
+		var fp: Vector3 = fpos[i]
+		_foe(_g(fp.x, fp.z, 0.0, 12.0), {knight = false, tier = 1, kit = g.kits[0][i % g.kits[0].size()]})
+	var side := Vector3(1, 0, 0)
+	keys = [
+		[0.0, hp + side * 4.5 + Vector3(0, 1.8, 3.0), hp + fdir * 6.0 + Vector3(0, 1.2, 0)],
+		[3.2, hp + side * 3.5 + Vector3(0, 2.0, 1.8), hp + fdir * 6.0 + Vector3(0, 1.2, 0)],
+		[3.21, hp + side * -6.0 + Vector3(0, 3.0, -3.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
+		[6.4, hp + side * -5.0 + Vector3(0, 4.0, -1.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
+		[6.41, hp + side * 7.0 + Vector3(0, 2.2, -6.0), hp + Vector3(0, 1.0, 0)],
+		[9.6, hp + side * 6.0 + Vector3(0, 2.8, -4.0), hp + Vector3(0, 1.0, 0)],
+		[9.61, hp + side * 5.0 + Vector3(0, 1.4, 2.5), hp + Vector3(0, 2.4, 0)],
+		[13.0, hp + side * 4.0 + Vector3(0, 3.5, 4.5), hp + Vector3(0, 4.0, -2.0)],
+	]
+	_at(0.3, func(): _cast("mirror", hp + fdir * 10.0 + Vector3(0, 1, 0)))
+	_at(3.5, func(): _cast("legion", hp + fdir * 10.0))
+	_at(6.7, func(): _cast("veil", hp + fdir * 10.0))
+	_at(9.8, func():
+		if hero:
+			hero.visible = false   # the morph draws its own body
+		_cast("phoenix", hp + fdir * 12.0 + Vector3(0, 2, 0)))
+	_at(10.6, func(): Input.action_press("jump"))
+	_at(12.4, func(): Input.action_release("jump"))
+
+
+## Battle at the castle gate: knights and wizards charge, a meteor falls.
+func _shot_battle() -> void:
+	dur = 8.0
+	_start("battle", "day")
+	_external(true)
+	_hero()
+	var gate := _g(0.0, -30.0, 0.0, 14.0)
+	_place(gate + Vector3(0, 0, -1.0), gate + Vector3(0, 1.0, 20.0))
+	for i in 9:
+		var x := -9.0 + i * 2.3 + randf_range(-0.6, 0.6)
+		var z := -2.0 + randf_range(-3.0, 3.0) + (i % 3) * 2.0
+		if i % 3 == 2:
+			_foe(_g(x, z, 0.0, 30.0), {knight = false, tier = 0, kit = Game.I.kits[0][i % Game.I.kits[0].size()]})
+		else:
+			_foe(_g(x, z, 0.0, 30.0))
+	keys = [
+		[0.0, gate + Vector3(-9.0, 5.5, -3.0), gate + Vector3(0, 0.5, 18.0)],
+		[8.0, gate + Vector3(-6.0, 3.2, 3.5), gate + Vector3(0, 0.5, 18.0)],
+	]
+	_at(1.0, func(): _cast("ravens", gate + Vector3(-2, 1.2, 14.0)))
+	_at(3.0, func(): _cast("meteor", gate + Vector3(0, 0, 22.0)))
+	_at(5.6, func(): _cast("whip", gate + Vector3(3, 1.0, 11.0)))
+
+
+## Night in the village: a lantern wisp and fire light the street.
+func _shot_night() -> void:
+	dur = 6.0
+	_start("practice", "night")
+	_external(true)
+	_hero()
+	var v := Vector3(TD.VILLAGE.x, 0, TD.VILLAGE.z)
+	var hp := _g(v.x - 6.0, v.z + 4.0)
+	_place(hp, _g(v.x + 4.0, v.z - 4.0, 1.0))
+	keys = [
+		[0.0, hp + Vector3(-5.0, 2.2, 6.0), hp + Vector3(2.0, 1.4, -3.0)],
+		[6.0, hp + Vector3(-2.5, 2.8, 7.5), hp + Vector3(3.0, 1.8, -4.0)],
+	]
+	_at(0.4, func(): _cast("lantern", hp + Vector3(3.0, 1.5, -3.0)))
+	_at(2.8, func(): _cast("emberBolt", hp + Vector3(9.0, 1.2, -8.0)))
+	_at(4.2, func(): _cast("spear", hp + Vector3(8.0, 1.4, -9.0)))
+
+
+## The crypt: torchlit halls and its monsters.
+func _shot_dungeon() -> void:
+	dur = 8.0
+	_start("dungeon", "night")
+	var g := Game.I
+	g.dungeon._build("crypt", 7, 2)
+	var gen = g.dungeon.gen
+	var r: Dictionary = gen.rooms[gen.start_room]
+	for rr in gen.rooms:
+		if rr.kind == "combat":
+			r = rr
+			break
+	var dr: Dictionary = r.doors[0]
+	for d2 in r.doors:
+		if d2.to == r.parent:
+			dr = d2
+	var n: Vector3 = dr.n
+	var pos: Vector3 = (dr.p as Vector3) - n * 1.4
+	g.player.global_position = pos + Vector3(0, 0.05, 0)
+	g.player.velocity = Vector3.ZERO
+	var c: Vector3 = r.c
+	_aim(c + Vector3(0, 1.0, 0))
+	g.dungeon.cur_room = r.id
+	g.dungeon.visited[r.id] = true
+	g.dungeon._set_inside(true)
+	g.dungeon._visibility()
+	g.dungeon._activate(r)
+	_external(false)
+	g.ui.visible = false
+	_at(1.0, func(): _cast("lantern", c + Vector3(0, 2.0, 0)))
+	_at(2.6, func(): _cast("galaxy", c + Vector3(0, 0.8, 0)))
+	_at(5.2, func(): _cast("whip", c + Vector3(1.5, 1.0, 0)))
+
+
+## Dusk: the castle, a last great spell.
+func _shot_finale() -> void:
+	dur = 7.0
+	_start("practice", "dusk")
+	_external(true)
+	_hero()
+	var hp := _g(-8.0, -22.0, 0.0, 30.0)
+	_place(hp, YARD)
+	keys = [
+		[0.0, hp + Vector3(-3.0, 1.6, 4.5), hp + Vector3(3.0, 6.0, -20.0)],
+		[7.0, hp + Vector3(-8.0, 9.0, 12.0), hp + Vector3(5.0, 10.0, -26.0)],
+	]
+	_at(0.6, func(): _cast("galaxy", YARD + Vector3(-4, 14, 10)))
+	_at(2.4, func(): _cast("meteor", _g(6.0, -10.0)))

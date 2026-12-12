@@ -41,6 +41,8 @@ func _ready() -> void:
 		add_child(load("res://scripts/mptest.gd").new())
 	if args.has("demo"):
 		add_child(load("res://scripts/demo.gd").new())
+	if args.has("trailer"):
+		add_child(load("res://scripts/trailer.gd").new())
 	if args.has("host"):
 		var err: String = game.mp.host(args["host"], args.get("name", "Host"), int(args.get("port", "7777")))
 		if err != "":

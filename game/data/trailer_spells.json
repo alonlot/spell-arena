@@ -1,0 +1,3526 @@
+{
+ "beam": {
+  "name": "Radius Caelestis",
+  "flavor": "A single sunbeam, sharpened into a blade. It cuts through everything it touches, including the dark.",
+  "incantation": "beam of light",
+  "element": "holy",
+  "colors": [
+   "#fff6c2",
+   "#ffd23a"
+  ],
+  "vfx": {
+   "intensity": 1.4,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "chime",
+   "core": "sharp",
+   "impact": "pillar",
+   "density": 1.1,
+   "trailLength": 1.2,
+   "glow": 1.6,
+   "accent": "#ffffff",
+   "charge": 0.7,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "star",
+     "motion": "implode",
+     "count": 36,
+     "life": 0.4,
+     "speed": 4,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.12,
+      0.02
+     ],
+     "colors": [
+      "c3",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mote",
+     "motion": "swirl",
+     "rate": 60,
+     "life": 0.5,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 0.25,
+     "size": [
+      0.06,
+      0.01
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0.6,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "spark",
+     "motion": "fountain",
+     "count": 70,
+     "life": 0.9,
+     "speed": 10,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 4,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 5,
+      "range": 10
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "dust",
+     "motion": "rise",
+     "rate": 30,
+     "life": 1.6,
+     "speed": 0.8,
+     "spread": 0.5,
+     "radius": 1.5,
+     "size": [
+      0.3,
+      0.6
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.35,
+     "fade": "pulse",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0.4,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, pow(r, 2.0)) * (1.0 + 0.6 * stripes(uv.x * 3.0 - t * 6.0, 6.0))",
+    "alpha": "0.9 - 0.4 * r",
+    "glow": "1.8 + 2.2 * fres + 0.4 * pulse(t, 8.0)",
+    "distort": "0.05 * sin(uv.y * 40.0 - t * 30.0)"
+   }
+  },
+  "manaCost": 31,
+  "cooldown": 4,
+  "power": 60,
+  "effects": [
+   {
+    "type": "beam",
+    "color": "#fff6c2",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "vfx": {
+     "surface": {
+      "color": "mix(c1, c3, r) * (1.0 + 0.8 * fbm(vec3(uv * 6.0, t * 4.0)))",
+      "alpha": "1.0 - 0.6 * r",
+      "glow": "2.0 + 2.0 * fres"
+     }
+    },
+    "duration": 1.6,
+    "range": 40,
+    "width": 0.6,
+    "dps": 30,
+    "knockback": 4,
+    "status": {
+     "type": "blind",
+     "duration": 1.2,
+     "strength": 0.4
+    }
+   },
+   {
+    "type": "explosion",
+    "color": "#ffd23a",
+    "delay": 1.6,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "lightning",
+    "at": "aim",
+    "radius": 2.5,
+    "damage": 10,
+    "knockback": 12,
+    "status": null
+   }
+  ],
+  "sound": {
+   "cast": "rising glassy chime with a rush of warm air",
+   "impact": "bright crackling burst with a brief bell-like shimmer and fading sizzle",
+   "flight": "steady high hum like a taut wire of sunlight"
+  },
+  "createdAt": 1797067262909,
+  "meaning": "Heavenly Beam"
+ },
+ "spear": {
+  "name": "Hasta Glaciei Nigri",
+  "flavor": "Frost born in the dark, sharp enough to break into a crown of thorns.",
+  "incantation": "a spear of black ice that shatters into thorns",
+  "element": "ice",
+  "colors": [
+   "#1a1f3a",
+   "#7fd8ff"
+  ],
+  "vfx": {
+   "intensity": 1.3,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "shatter",
+   "core": "crystal",
+   "impact": "burst",
+   "density": 1,
+   "trailLength": 1.4,
+   "glow": 1.1,
+   "accent": "#c4f2ff",
+   "layers": [
+    {
+     "phase": "flight",
+     "kind": "shard",
+     "motion": "trail",
+     "rate": 60,
+     "life": 0.5,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mist",
+     "motion": "swirl",
+     "rate": 25,
+     "life": 0.8,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.5,
+      0.9
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.4,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "crystal",
+     "motion": "fountain",
+     "count": 40,
+     "life": 1.2,
+     "speed": 9,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.2,
+      0.05
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 8,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 6,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 3,
+      "range": 7
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "shard",
+     "motion": "orbit",
+     "rate": 20,
+     "life": 1.5,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 2,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    }
+   ],
+   "form": [
+    {
+     "prim": "spike",
+     "pos": [
+      0,
+      0,
+      -0.4
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.4,
+      0.4,
+      1.6
+     ],
+     "color": "c3",
+     "material": "glass"
+    },
+    {
+     "prim": "crystal",
+     "pos": [
+      0,
+      0,
+      0.3
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.5,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "spike",
+     "pos": [
+      0,
+      0.25,
+      0.5
+     ],
+     "rot": [
+      0,
+      0,
+      35
+     ],
+     "scale": [
+      0.15,
+      0.15,
+      0.6
+     ],
+     "color": "c1",
+     "material": "stone"
+    }
+   ]
+  },
+  "manaCost": 71,
+  "cooldown": 4,
+  "power": 165,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#1a1f3a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 1,
+    "spread": 0,
+    "speed": 32,
+    "size": 0.9,
+    "damage": 18,
+    "gravity": 0.1,
+    "homing": 0,
+    "bounces": 0,
+    "pierce": true,
+    "lifetime": 3,
+    "knockback": 3,
+    "path": "straight",
+    "shape": "spear",
+    "trail": true,
+    "status": {
+     "type": "freeze",
+     "duration": 1.5,
+     "strength": 0.4
+    },
+    "onHit": [
+     {
+      "type": "projectile",
+      "color": "#1a1f3a",
+      "delay": 0.05,
+      "repeat": 1,
+      "interval": 0.25,
+      "count": 10,
+      "spread": 220,
+      "speed": 16,
+      "size": 0.25,
+      "damage": 5,
+      "gravity": 0.4,
+      "homing": 0,
+      "bounces": 0,
+      "pierce": false,
+      "lifetime": 1.2,
+      "knockback": 3,
+      "path": "straight",
+      "shape": "shard",
+      "trail": true,
+      "status": {
+       "type": "poison",
+       "duration": 2,
+       "strength": 0.3
+      },
+      "onHit": [],
+      "onExpire": []
+     }
+    ],
+    "onExpire": [
+     {
+      "type": "projectile",
+      "color": "#1a1f3a",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "count": 10,
+      "spread": 220,
+      "speed": 14,
+      "size": 0.25,
+      "damage": 5,
+      "gravity": 0.4,
+      "homing": 0,
+      "bounces": 0,
+      "pierce": false,
+      "lifetime": 1.2,
+      "knockback": 3,
+      "path": "straight",
+      "shape": "shard",
+      "trail": true,
+      "status": {
+       "type": "poison",
+       "duration": 2,
+       "strength": 0.3
+      },
+      "onHit": [],
+      "onExpire": []
+     }
+    ]
+   }
+  ],
+  "sound": {
+   "cast": "brittle crackle of freezing air and a low dark hum",
+   "impact": "sharp glass shatter followed by a spray of brittle thorn-like chimes",
+   "flight": "whistling rush of wind over cold glass"
+  },
+  "meaning": "Spear of Black Ice"
+ },
+ "ravens": {
+  "name": "Corvi Ardentes",
+  "flavor": "Nine hundred black wings, each one a torch. They come for the eyes first.",
+  "incantation": "a swarm of burning crows",
+  "element": "fire",
+  "colors": [
+   "#ff5a1f",
+   "#2a0a05"
+  ],
+  "vfx": {
+   "intensity": 1.4,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "crackle",
+   "core": "sharp",
+   "impact": "burst",
+   "density": 1.6,
+   "trailLength": 1.6,
+   "glow": 1.5,
+   "accent": "#ffd27a",
+   "charge": 0.4,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "ember",
+     "motion": "swirl",
+     "count": 40,
+     "life": 0.6,
+     "speed": 4,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "flame",
+     "motion": "trail",
+     "rate": 60,
+     "life": 0.5,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.5,
+      0.15
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.7,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.8,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "feather",
+     "motion": "swarm",
+     "rate": 20,
+     "life": 1.1,
+     "speed": 2,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.2,
+      0.1
+     ],
+     "colors": [
+      "c2",
+      "#000000"
+     ],
+     "alpha": 0.9,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 2.5,
+     "spin": 8,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "ash",
+     "motion": "fountain",
+     "count": 70,
+     "life": 1.4,
+     "speed": 9,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.15,
+      0.05
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 5,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 4,
+      "range": 10
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "ember",
+     "motion": "rise",
+     "rate": 30,
+     "life": 1.2,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.1,
+      0.03
+     ],
+     "colors": [
+      "c3",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "flicker",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    }
+   ]
+  },
+  "manaCost": 100,
+  "cooldown": 5.1,
+  "power": 334,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#ff5a1f",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 9,
+    "spread": 60,
+    "speed": 22,
+    "size": 0.5,
+    "damage": 5,
+    "gravity": 0.1,
+    "homing": 0.35,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 3,
+    "knockback": 3,
+    "path": "zigzag",
+    "shape": "bird",
+    "trail": true,
+    "status": {
+     "type": "burn",
+     "duration": 3,
+     "strength": 0.5
+    },
+    "onHit": [
+     {
+      "type": "explosion",
+      "color": "#ff5a1f",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "fire",
+      "at": "aim",
+      "radius": 2.2,
+      "damage": 4.4,
+      "knockback": 12,
+      "status": {
+       "type": "burn",
+       "duration": 2,
+       "strength": 0.4
+      }
+     }
+    ],
+    "onExpire": [
+     {
+      "type": "zone",
+      "color": "#ff5a1f",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "at": "aim",
+      "radius": 2.5,
+      "duration": 2,
+      "dps": 3.3,
+      "heal": 0,
+      "pull": 0,
+      "lift": 0,
+      "status": {
+       "type": "burn",
+       "duration": 1.5,
+       "strength": 0.3
+      }
+     }
+    ]
+   }
+  ],
+  "sound": {
+   "cast": "sharp chorus of crow caws over a rising whoosh of fire",
+   "impact": "scattered wet thumps with brief fiery pops and a spray of cinders",
+   "flight": "fluttering wing beats mixed with crackling flames and harsh caws"
+  },
+  "meaning": "Burning Ravens"
+ },
+ "galaxy": {
+  "name": "Galaxia Vorax",
+  "flavor": "It spins politely, smiles with a thousand stars, and then simply does not let go.",
+  "incantation": "a galaxy that swallows my enemies",
+  "element": "void",
+  "colors": [
+   "#1a0b3d",
+   "#7fd8ff"
+  ],
+  "vfx": {
+   "intensity": 1.4,
+   "trail": "sparks",
+   "sky": "darken",
+   "sfx": "choir",
+   "core": "void",
+   "impact": "implode",
+   "density": 1.5,
+   "trailLength": 1.6,
+   "glow": 0.8,
+   "accent": "#ffd27a",
+   "charge": 0.7,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "star",
+     "motion": "spiral",
+     "count": 60,
+     "life": 0.9,
+     "speed": 4,
+     "spread": 0.9,
+     "radius": 3,
+     "size": [
+      0.12,
+      0.03
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 6,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mote",
+     "motion": "orbit",
+     "rate": 80,
+     "life": 0.8,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "dust",
+     "motion": "swirl",
+     "rate": 40,
+     "life": 1.2,
+     "speed": 3,
+     "spread": 0.5,
+     "radius": 1,
+     "size": [
+      0.5,
+      0.9
+     ],
+     "colors": [
+      "c1",
+      "#3a1a6e"
+     ],
+     "alpha": 0.4,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.5,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "star",
+     "motion": "implode",
+     "count": 120,
+     "life": 1.4,
+     "speed": 10,
+     "spread": 0.5,
+     "radius": 6,
+     "size": [
+      0.2,
+      0.02
+     ],
+     "colors": [
+      "c2",
+      "c3",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 5,
+      "range": 12
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "mist",
+     "motion": "swirl",
+     "rate": 50,
+     "life": 2.5,
+     "speed": 1,
+     "spread": 0.5,
+     "radius": 5,
+     "size": [
+      1.2,
+      0.6
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.35,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "form": [
+    {
+     "prim": "sphere",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.6,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "ring",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 1.2,
+     "color": "c1",
+     "material": "glass",
+     "spin": 2.5
+    },
+    {
+     "prim": "ring",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      60,
+      0,
+      0
+     ],
+     "scale": 0.8,
+     "color": "c1",
+     "material": "glass",
+     "spin": -3.5
+    },
+    {
+     "prim": "spike",
+     "pos": [
+      0,
+      0,
+      -0.4
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.25,
+      0.7
+     ],
+     "color": "c3",
+     "material": "core"
+    }
+   ]
+  },
+  "manaCost": 56,
+  "cooldown": 8,
+  "power": 68,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#1a0b3d",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 1,
+    "spread": 0,
+    "speed": 11,
+    "size": 1.3,
+    "damage": 4,
+    "gravity": 0,
+    "homing": 0.6,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 2,
+    "knockback": -10,
+    "path": "spiral",
+    "shape": "disc",
+    "trail": true,
+    "status": null,
+    "onHit": [],
+    "onExpire": [
+     {
+      "type": "zone",
+      "color": "#1a0b3d",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "at": "aim",
+      "radius": 7,
+      "duration": 3,
+      "dps": 8,
+      "heal": 0,
+      "pull": 30,
+      "lift": 0,
+      "status": {
+       "type": "slow",
+       "duration": 2,
+       "strength": 0.4
+      }
+     },
+     {
+      "type": "explosion",
+      "color": "#1a0b3d",
+      "delay": 3,
+      "repeat": 1,
+      "interval": 0.25,
+      "at": "aim",
+      "radius": 8,
+      "damage": 30,
+      "knockback": -25,
+      "status": {
+       "type": "blind",
+       "duration": 1.5,
+       "strength": 0.6
+      }
+     }
+    ]
+   },
+   {
+    "type": "zone",
+    "color": "#1a0b3d",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "holy",
+    "at": "self",
+    "radius": 3,
+    "duration": 2,
+    "dps": 0,
+    "heal": 4,
+    "pull": 0,
+    "lift": 0,
+    "status": null
+   }
+  ],
+  "sound": {
+   "cast": "soft celestial choir rising with a low cosmic hum and distant chimes",
+   "impact": "deep swallowing bass implosion followed by a shimmering glass chime cascade",
+   "flight": "whooshing vortex wind with faint shimmering starlight crackle"
+  },
+  "meaning": "Devouring Galaxy"
+ },
+ "whip": {
+  "name": "Flagellum Fulminis",
+  "flavor": "It cracks once across the air, then once across the earth. Both cracks are red.",
+  "incantation": "a whip of red lightning that cracks the ground",
+  "element": "lightning",
+  "colors": [
+   "#ff1a1a",
+   "#3a0008"
+  ],
+  "vfx": {
+   "intensity": 1.3,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "crackle",
+   "core": "sharp",
+   "impact": "crater",
+   "density": 1.2,
+   "trailLength": 1.5,
+   "glow": 1.4,
+   "accent": "#ffd0a0",
+   "charge": 0.4,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "spark",
+     "motion": "burst",
+     "count": 40,
+     "life": 0.35,
+     "speed": 9,
+     "spread": 0.6,
+     "radius": 0.3,
+     "size": [
+      0.12,
+      0.02
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "ember",
+     "motion": "trail",
+     "rate": 70,
+     "life": 0.5,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.03
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 2.5,
+     "spin": 0,
+     "glow": 2.5,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "shard",
+     "motion": "fountain",
+     "count": 50,
+     "life": 1.1,
+     "speed": 11,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.22,
+      0.06
+     ],
+     "colors": [
+      "#5a2a1a",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 12,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 8,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 4,
+      "range": 10
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "ash",
+     "motion": "rise",
+     "rate": 30,
+     "life": 1.6,
+     "speed": 1.2,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.2,
+      0.4
+     ],
+     "colors": [
+      "#2a0a0a",
+      "c2"
+     ],
+     "alpha": 0.6,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c2, c1, smoothstep(0.2, 0.9, fract(p.x * 3.0 - t * 12.0 + noise(p * 6.0) * 0.8)))",
+    "alpha": "0.95",
+    "glow": "1.5 + 2.0 * fres + 0.6 * pulse(t, 8.0)",
+    "distort": "0.25 * noise(p * 9.0 + t * 20.0)"
+   }
+  },
+  "manaCost": 45,
+  "cooldown": 4,
+  "power": 97,
+  "effects": [
+   {
+    "type": "beam",
+    "color": "#ff3030",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "duration": 0.6,
+    "range": 22,
+    "width": 0.3,
+    "dps": 18,
+    "knockback": 6,
+    "status": null
+   },
+   {
+    "type": "chain",
+    "color": "#ff1a1a",
+    "delay": 0.2,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "lightning",
+    "jumps": 3,
+    "range": 10,
+    "damage": 14,
+    "status": null,
+    "onHit": []
+   },
+   {
+    "type": "explosion",
+    "color": "#ff1a1a",
+    "delay": 0.5,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "earth",
+    "at": "aim",
+    "radius": 3,
+    "damage": 25,
+    "knockback": 20,
+    "status": null
+   },
+   {
+    "type": "wall",
+    "color": "#7a1a10",
+    "delay": 0.5,
+    "repeat": 1,
+    "interval": 0.25,
+    "at": "aim",
+    "shape": "line",
+    "length": 6,
+    "height": 0.6,
+    "thickness": 0.3,
+    "duration": 3,
+    "hp": 40,
+    "dps": 8,
+    "status": null
+   }
+  ],
+  "sound": {
+   "cast": "sharp leather snap like a whip cracking in a thunderclap",
+   "impact": "splintering earth crack with a rolling thunder rumble and gravel spray",
+   "flight": "hissing electric buzz streaking through dry air"
+  },
+  "createdAt": 1797066468469,
+  "meaning": "Lightning Whip"
+ },
+ "goldrain": {
+  "name": "Pluviae Aureae",
+  "flavor": "Each golden petal knits a wound closed as it drifts down. Catch one, and the wound forgets it was ever open.",
+  "incantation": "healing rain of golden petals",
+  "element": "holy",
+  "colors": [
+   "#ffd76a",
+   "#fff6d8"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "choir",
+   "core": "soft",
+   "impact": "ring",
+   "density": 1.3,
+   "trailLength": 1.2,
+   "glow": 1.4,
+   "accent": "#ff9e3d",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "petal",
+     "motion": "swirl",
+     "count": 40,
+     "life": 0.9,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.16,
+      0.08
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 3,
+     "glow": 2,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mote",
+     "motion": "spiral",
+     "rate": 35,
+     "life": 0.7,
+     "speed": 3,
+     "spread": 0.5,
+     "radius": 0.4,
+     "size": [
+      0.07,
+      0.02
+     ],
+     "colors": [
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "petal",
+     "motion": "fountain",
+     "count": 70,
+     "life": 2.2,
+     "speed": 6,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.2,
+      0.1
+     ],
+     "colors": [
+      "c1",
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 2.5,
+     "drag": 1.2,
+     "turbulence": 0,
+     "spin": 4,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 3,
+      "range": 8
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "petal",
+     "motion": "fall",
+     "rate": 45,
+     "life": 2.5,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 4,
+     "size": [
+      0.18,
+      0.09
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "late",
+     "gravity": -0.4,
+     "drag": 1,
+     "turbulence": 0.8,
+     "spin": 2,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "linger",
+     "kind": "mist",
+     "motion": "rise",
+     "rate": 14,
+     "life": 1.8,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 3,
+     "size": [
+      0.8,
+      1.4
+     ],
+     "colors": [
+      "c2"
+     ],
+     "alpha": 0.18,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, smoothstep(0.2, 0.9, fbm(p * 3.0 + vec3(0, t * 0.8, 0))))",
+    "alpha": "0.55 + 0.25 * sin(t * 4.0 + r * 6.0)",
+    "glow": "1.0 + 2.0 * fres + 0.4 * pulse(t, 1.5)",
+    "distort": "0.15 * noise(p * 2.5 + t * 0.6)"
+   },
+   "form": [
+    {
+     "prim": "sphere",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.5,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "wing",
+     "pos": [
+      0,
+      0.1,
+      -0.2
+     ],
+     "rot": [
+      0,
+      0,
+      35
+     ],
+     "scale": [
+      0.4,
+      0.25,
+      0.4
+     ],
+     "color": "c2",
+     "material": "core"
+    },
+    {
+     "prim": "wing",
+     "pos": [
+      0,
+      0.1,
+      -0.2
+     ],
+     "rot": [
+      0,
+      0,
+      -35
+     ],
+     "scale": [
+      0.4,
+      0.25,
+      0.4
+     ],
+     "color": "c2",
+     "material": "core"
+    }
+   ]
+  },
+  "manaCost": 45,
+  "cooldown": 6,
+  "power": 96,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#ffd76a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 3,
+    "spread": 25,
+    "speed": 14,
+    "size": 0.5,
+    "damage": 0,
+    "gravity": 0.6,
+    "homing": 0,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 3,
+    "knockback": 3,
+    "path": "wave",
+    "shape": "star",
+    "trail": true,
+    "status": null,
+    "onHit": [],
+    "onExpire": [
+     {
+      "type": "rain",
+      "color": "#ffd76a",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "at": "aim",
+      "count": 22,
+      "radius": 5,
+      "duration": 4,
+      "damage": 0,
+      "size": 0.3,
+      "speed": 10,
+      "shape": "star",
+      "status": {
+       "type": "weaken",
+       "duration": 0.5,
+       "strength": 0.1
+      },
+      "onHit": [
+       {
+        "type": "heal",
+        "color": "#ffd76a",
+        "delay": 0,
+        "repeat": 1,
+        "interval": 0.25,
+        "amount": 4,
+        "duration": 0
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "zone",
+    "color": "#ffd76a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "holy",
+    "at": "aim",
+    "radius": 5,
+    "duration": 5,
+    "dps": 0,
+    "heal": 8,
+    "pull": 0,
+    "lift": 0,
+    "status": null
+   },
+   {
+    "type": "buff",
+    "color": "#ffd76a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "stat": "regen",
+    "amount": 0.4,
+    "duration": 6
+   }
+  ],
+  "sound": {
+   "cast": "soft harp strum rising into a breathy choir note",
+   "impact": "warm bell chime softened by a rush of feathery wind",
+   "flight": "gentle rustling of silk and faint tinkling chimes"
+  },
+  "meaning": "Rains of Gold"
+ },
+ "lantern": {
+  "name": "Lucerna Fatua",
+  "flavor": "A foolish little flame that never lets you walk alone in the dark.",
+  "incantation": "a lantern wisp that follows me",
+  "element": "holy",
+  "colors": [
+   "#ffb347",
+   "#7fe7d6"
+  ],
+  "vfx": {
+   "intensity": 0.9,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "chime",
+   "core": "soft",
+   "impact": "ring",
+   "density": 0.8,
+   "trailLength": 0.8,
+   "glow": 1.3,
+   "accent": "#fff3c4",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "spark",
+     "motion": "burst",
+     "count": 18,
+     "life": 0.4,
+     "speed": 4,
+     "spread": 0.6,
+     "radius": 0.3,
+     "size": [
+      0.08,
+      0.02
+     ],
+     "colors": [
+      "c3",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "linger",
+     "kind": "mote",
+     "motion": "orbit",
+     "rate": 20,
+     "life": 1.2,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.06,
+      0.02
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 1.5,
+      "range": 4
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "ember",
+     "motion": "rise",
+     "rate": 6,
+     "life": 1.8,
+     "speed": 0.8,
+     "spread": 0.4,
+     "radius": 0.3,
+     "size": [
+      0.05,
+      0.01
+     ],
+     "colors": [
+      "c3",
+      "c2"
+     ],
+     "alpha": 0.7,
+     "fade": "flicker",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "mote",
+     "motion": "burst",
+     "count": 24,
+     "life": 0.6,
+     "speed": 6,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.07,
+      0.01
+     ],
+     "colors": [
+      "c3",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, smoothstep(0.2, 0.9, fbm(p * 5.0 + vec3(0, t * 0.8, 0))))",
+    "glow": "1.0 + 1.8 * fres + 0.4 * pulse(t, 0.7)",
+    "distort": "0.08 * noise(p * 6.0 + t * 2.0)"
+   },
+   "form": [
+    {
+     "prim": "sphere",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.5,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "ring",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.9,
+     "color": "c1",
+     "material": "glass",
+     "spin": 0.6
+    }
+   ]
+  },
+  "manaCost": 18,
+  "cooldown": 6,
+  "power": 25,
+  "effects": [
+   {
+    "type": "light",
+    "color": "#ffb347",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "at": "follow",
+    "kind": "wisp",
+    "radius": 3,
+    "energy": 2.5,
+    "duration": 30,
+    "flicker": 0.4,
+    "pulse": 0.5,
+    "shadows": false,
+    "blind": 0
+   },
+   {
+    "type": "summon",
+    "color": "#ffb347",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 1,
+    "style": "holy",
+    "kind": "orbiter",
+    "at": "self",
+    "count": 1,
+    "duration": 20,
+    "damage": 4,
+    "size": 0.35,
+    "status": null,
+    "fire": []
+   }
+  ],
+  "sound": {
+   "cast": "soft glass chime with a match striking into a tiny flame",
+   "impact": "small airy pop like a candle snuffed, followed by a bright tinkle",
+   "flight": "faint breathy hum with a gentle warbling flutter"
+  },
+  "createdAt": 1797067307934,
+  "meaning": "Lantern Wisp"
+ },
+ "mirror": {
+  "name": "Clipeus Speculi",
+  "flavor": "Every blow comes back to the one who threw it, a little sharper.",
+  "incantation": "a shield of mirrors",
+  "element": "holy",
+  "colors": [
+   "#c8f4ff",
+   "#7a5cff"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "sparks",
+   "sky": "none",
+   "sfx": "chime",
+   "core": "crystal",
+   "impact": "ring",
+   "density": 0.8,
+   "trailLength": 0.8,
+   "glow": 1.4,
+   "accent": "#ffffff",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "shard",
+     "motion": "implode",
+     "count": 40,
+     "life": 0.4,
+     "speed": 4,
+     "spread": 0.5,
+     "radius": 1.6,
+     "size": [
+      0.12,
+      0.03
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "linger",
+     "kind": "mote",
+     "motion": "orbit",
+     "rate": 30,
+     "life": 0.8,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 1.1,
+     "size": [
+      0.06,
+      0.02
+     ],
+     "colors": [
+      "c3",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "pulse",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "shard",
+     "motion": "fountain",
+     "count": 50,
+     "life": 1,
+     "speed": 9,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.04
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 5,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 8,
+     "glow": 5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 3,
+      "range": 6
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, fres) + 0.35 * cracks(uv * 6.0 + vec2(t * 0.05, 0.0)) + 0.15 * sin(a * 8.0 + t * 2.0)",
+    "alpha": "0.35 + 0.5 * fres",
+    "glow": "1.0 + 2.2 * fres + 0.4 * pulse(t, 1.5)",
+    "distort": "0.05 * sin(p.y * 12.0 + t * 3.0)"
+   },
+   "form": [
+    {
+     "prim": "ring",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 1.2,
+     "color": "c1",
+     "material": "glass",
+     "spin": 0.6
+    },
+    {
+     "prim": "crystal",
+     "pos": [
+      0.6,
+      0,
+      -0.2
+     ],
+     "rot": [
+      0,
+      30,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6,
+      0.1
+     ],
+     "color": "c2",
+     "material": "glass"
+    },
+    {
+     "prim": "crystal",
+     "pos": [
+      -0.6,
+      0,
+      -0.2
+     ],
+     "rot": [
+      0,
+      -30,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6,
+      0.1
+     ],
+     "color": "c2",
+     "material": "glass"
+    }
+   ]
+  },
+  "manaCost": 40,
+  "cooldown": 6,
+  "power": 84,
+  "effects": [
+   {
+    "type": "shield",
+    "color": "#c8f4ff",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "amount": 45,
+    "duration": 6,
+    "reflect": true
+   },
+   {
+    "type": "summon",
+    "color": "#c8f4ff",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 1,
+    "kind": "orbiter",
+    "at": "self",
+    "count": 4,
+    "duration": 6,
+    "damage": 8,
+    "size": 0.4,
+    "status": null,
+    "fire": []
+   }
+  ],
+  "sound": {
+   "cast": "bright glass chime rising with a soft silver ring",
+   "impact": "sharp glass shatter with a quick high chime and a fading tinkle",
+   "flight": "faint crystalline hum with a brief shimmer"
+  },
+  "createdAt": 1797067297728,
+  "meaning": "Mirror Shield"
+ },
+ "legion": {
+  "name": "Legio Spectralis",
+  "flavor": "They marched out of the grave still wearing their oaths, and no blade can stop a man already dead.",
+  "incantation": "an army of ghost knights",
+  "element": "shadow",
+  "colors": [
+   "#5fe0d0",
+   "#1c2a3a"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "whisper",
+   "core": "smoky",
+   "impact": "ring",
+   "density": 0.8,
+   "trailLength": 1.6,
+   "glow": 1.4,
+   "accent": "#c8fff6",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "mist",
+     "motion": "swirl",
+     "rate": 50,
+     "life": 1.2,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 2,
+     "size": [
+      0.5,
+      0.9
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.45,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.4,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "cast",
+     "kind": "rune",
+     "motion": "implode",
+     "count": 24,
+     "life": 0.6,
+     "speed": 3,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mote",
+     "motion": "trail",
+     "rate": 35,
+     "life": 0.7,
+     "speed": 0.4,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.25
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "pulse",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "ash",
+     "motion": "fountain",
+     "count": 70,
+     "life": 1.8,
+     "speed": 5,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.2,
+      0.08
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 0.6,
+     "fade": "linear",
+     "gravity": -1,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 2.5,
+      "range": 7
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c2, c1, smoothstep(0.2, 0.9, fbm(p * 3.0 + vec3(0, -t * 0.8, 0))))",
+    "alpha": "0.55 + 0.3 * fres",
+    "glow": "0.8 + 1.6 * fres + 0.4 * pulse(t, 1.5)",
+    "distort": "0.15 * noise(p * 4.0 + t * 0.7)"
+   },
+   "form": [
+    {
+     "prim": "skull",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.6,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "blade",
+     "pos": [
+      0.3,
+      0,
+      -0.2
+     ],
+     "rot": [
+      0,
+      0,
+      20
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.9
+     ],
+     "color": "c3",
+     "material": "core"
+    },
+    {
+     "prim": "cube",
+     "pos": [
+      -0.3,
+      -0.2,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.25,
+     "color": "c2",
+     "material": "glass"
+    }
+   ]
+  },
+  "manaCost": 56,
+  "cooldown": 12,
+  "power": 119,
+  "effects": [
+   {
+    "type": "summon",
+    "color": "#5fe0d0",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "creature",
+    "at": "self",
+    "creature": "skeleton",
+    "count": 4,
+    "duration": 25,
+    "level": 1.5
+   },
+   {
+    "type": "illusion",
+    "color": "#5fe0d0",
+    "delay": 0.5,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "army",
+    "count": 6,
+    "duration": 12
+   }
+  ],
+  "sound": {
+   "cast": "low chanting of hollow voices and a rattle of chain mail rising from the ground",
+   "impact": "soft ghostly sigh and a dull metallic clatter of armor settling",
+   "flight": "faint whispering wind with distant marching footsteps"
+  },
+  "createdAt": 1797072179158,
+  "meaning": "Spectral Legion"
+ },
+ "wolves": {
+  "name": "Lupi Umbrae",
+  "flavor": "They hunt in silence beneath the moonless sky, and they never tire of the chase.",
+  "incantation": "summon a pack of shadow wolves",
+  "element": "shadow",
+  "colors": [
+   "#1a0b2e",
+   "#6a3fbf"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "auto",
+   "core": "smoky",
+   "impact": "burst",
+   "density": 1.2,
+   "trailLength": 1.4,
+   "glow": 1,
+   "accent": "#c9b8ff",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "mote",
+     "motion": "swirl",
+     "count": 40,
+     "life": 0.6,
+     "speed": 3,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.1,
+      0.03
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "smoke",
+     "motion": "trail",
+     "rate": 50,
+     "life": 1,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.4,
+      0.9
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.45,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.5,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "ash",
+     "motion": "burst",
+     "count": 50,
+     "life": 1.4,
+     "speed": 6,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.12,
+      0.05
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": -1,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 2,
+      "range": 6
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "mist",
+     "motion": "rise",
+     "rate": 20,
+     "life": 1.8,
+     "speed": 0.8,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.6,
+      1.2
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.35,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, fbm(p * 3.0 + vec3(0, t * 0.8, 0)))",
+    "alpha": "0.7 + 0.3 * fres",
+    "glow": "0.4 + 1.5 * fres + 0.3 * pulse(t, 1.5)",
+    "distort": "0.2 * noise(p * 4.0 + t * 2.0)"
+   },
+   "form": [
+    {
+     "prim": "sphere",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.6,
+     "color": "c1",
+     "material": "core"
+    },
+    {
+     "prim": "spike",
+     "pos": [
+      0,
+      0.2,
+      -0.4
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.8
+     ],
+     "color": "c3",
+     "material": "core"
+    },
+    {
+     "prim": "spike",
+     "pos": [
+      0,
+      -0.1,
+      -0.4
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.25,
+      0.6
+     ],
+     "color": "c2",
+     "material": "core"
+    }
+   ]
+  },
+  "manaCost": 44,
+  "cooldown": 8,
+  "power": 91,
+  "effects": [
+   {
+    "type": "summon",
+    "color": "#1a0b2e",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "creature",
+    "at": "aim",
+    "creature": "wolf",
+    "count": 4,
+    "duration": 30,
+    "level": 1.2
+   }
+  ],
+  "sound": {
+   "cast": "low guttural growl and a soft rush of wind through dark pines",
+   "impact": "muffled thud with a short distant howl that fades into silence",
+   "flight": "faint padded paw steps and rasping breath moving in unison"
+  },
+  "createdAt": 1797072133207,
+  "meaning": "Shadow Wolves"
+ },
+ "veil": {
+  "name": "Velum Umbrae",
+  "flavor": "Now you see me. Now you see my foolish double, who will not survive the next minute.",
+  "incantation": "become invisible and leave a decoy behind",
+  "element": "shadow",
+  "colors": [
+   "#1a1030",
+   "#7a5cff"
+  ],
+  "vfx": {
+   "intensity": 1,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "whisper",
+   "core": "smoky",
+   "impact": "implode",
+   "density": 1.1,
+   "trailLength": 1.2,
+   "glow": 0.8,
+   "accent": "#c9b8ff",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "mote",
+     "motion": "implode",
+     "count": 40,
+     "life": 0.6,
+     "speed": 4,
+     "spread": 0.5,
+     "radius": 2,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "linger",
+     "kind": "smoke",
+     "motion": "swirl",
+     "rate": 20,
+     "life": 1.8,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 1.5,
+     "size": [
+      0.5,
+      0.9
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.35,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.4,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "dust",
+     "motion": "burst",
+     "count": 50,
+     "life": 1.2,
+     "speed": 5,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.15,
+      0.05
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 2,
+      "range": 6
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, fbm(p * 3.0 + vec3(0, t * 0.8, 0)))",
+    "alpha": "0.4 + 0.5 * fres",
+    "glow": "0.6 + 1.2 * fres + 0.3 * pulse(t, 1.5)",
+    "distort": "0.15 * noise(p * 4.0 + t)"
+   }
+  },
+  "manaCost": 32,
+  "cooldown": 10,
+  "power": 40,
+  "effects": [
+   {
+    "type": "illusion",
+    "color": "#1a1030",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "invisible",
+    "count": 1,
+    "duration": 8
+   },
+   {
+    "type": "illusion",
+    "color": "#1a1030",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "decoy",
+    "count": 1,
+    "duration": 8
+   }
+  ],
+  "sound": {
+   "cast": "soft cloth rustle and a breath drawn inward, like a candle going out",
+   "impact": "muffled thump of cloth and a brief dissolving hiss",
+   "flight": "faint airy whisper with a low hollow hum"
+  },
+  "createdAt": 1797072137907,
+  "meaning": "Veil of Shadow"
+ },
+ "phoenix": {
+  "name": "Ala Phoenicis",
+  "flavor": "It was reborn from its own ashes, and it is still angry about it.",
+  "incantation": "wings of a burning phoenix",
+  "element": "fire",
+  "colors": [
+   "#ff5a12",
+   "#ffd23a"
+  ],
+  "vfx": {
+   "intensity": 1.4,
+   "trail": "sparks",
+   "sky": "golden",
+   "sfx": "roar",
+   "core": "sharp",
+   "impact": "burst",
+   "density": 1.3,
+   "trailLength": 1.8,
+   "glow": 1.5,
+   "accent": "#fff4c8",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "ember",
+     "motion": "implode",
+     "count": 60,
+     "life": 0.6,
+     "speed": 4,
+     "spread": 0.5,
+     "radius": 2,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c2",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "cast",
+     "kind": "flame",
+     "motion": "burst",
+     "count": 25,
+     "life": 0.5,
+     "speed": 6,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.5,
+      0.15
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 0.8,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 4,
+      "range": 8
+     }
+    },
+    {
+     "phase": "flight",
+     "kind": "ember",
+     "motion": "trail",
+     "rate": 90,
+     "life": 0.9,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c2",
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": -1.5,
+     "drag": 1,
+     "turbulence": 1.5,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "ash",
+     "motion": "trail",
+     "rate": 30,
+     "life": 1.4,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.25,
+      0.5
+     ],
+     "colors": [
+      "#3a2418",
+      "#7a4a2a"
+     ],
+     "alpha": 0.5,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "flame",
+     "motion": "fountain",
+     "count": 90,
+     "life": 1.2,
+     "speed": 12,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.6,
+      0.1
+     ],
+     "colors": [
+      "c3",
+      "c1",
+      "c2"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": -2,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 6,
+      "range": 12
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "ember",
+     "motion": "rise",
+     "rate": 40,
+     "life": 2,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.08,
+      0.03
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "flicker",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, clamp(fbm(p * 3.0 + vec3(0, t * 2.0, 0)) * 1.4, 0.0, 1.0))",
+    "glow": "1.6 + 2.2 * fres + 0.4 * pulse(t, 4.0)",
+    "distort": "0.25 * noise(p * 4.0 + t * 3.0)"
+   },
+   "form": [
+    {
+     "prim": "sphere",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.5,
+     "color": "c2",
+     "material": "core"
+    },
+    {
+     "prim": "wing",
+     "pos": [
+      0.6,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      20
+     ],
+     "scale": [
+      0.9,
+      0.6,
+      0.1
+     ],
+     "color": "c1",
+     "material": "core",
+     "spin": 0.4
+    },
+    {
+     "prim": "crown",
+     "pos": [
+      0,
+      0.6,
+      -0.2
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.35,
+     "color": "c2",
+     "material": "core"
+    }
+   ]
+  },
+  "manaCost": 55,
+  "cooldown": 7,
+  "power": 124,
+  "effects": [
+   {
+    "type": "morph",
+    "color": "#ff7a1a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "vfx": {
+     "layers": [
+      {
+       "phase": "linger",
+       "kind": "ember",
+       "motion": "rise",
+       "rate": 50,
+       "life": 1.2,
+       "speed": 3,
+       "spread": 0.5,
+       "radius": 0.8,
+       "size": [
+        0.1,
+        0.02
+       ],
+       "colors": [
+        "c2",
+        "c1"
+       ],
+       "alpha": 1,
+       "fade": "linear",
+       "gravity": 0,
+       "drag": 1,
+       "turbulence": 0,
+       "spin": 0,
+       "glow": 3,
+       "blend": "add",
+       "orient": "auto"
+      }
+     ],
+     "surface": {
+      "color": "mix(c1, c2, fbm(p * 5.0 + vec3(0, t * 3.0, 0)))",
+      "glow": "2.0 + 1.5 * fres",
+      "distort": "0.15 * noise(p * 6.0 + t * 4.0)"
+     }
+    },
+    "parts": [
+     "wings"
+    ],
+    "duration": 20,
+    "material": "core"
+   },
+   {
+    "type": "projectile",
+    "color": "#ff8a1f",
+    "delay": 0.4,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 1,
+    "spread": 0,
+    "speed": 22,
+    "size": 0.9,
+    "damage": 14,
+    "gravity": 0,
+    "homing": 0.35,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 3,
+    "knockback": 3,
+    "path": "straight",
+    "shape": "bird",
+    "trail": true,
+    "status": null,
+    "onHit": [
+     {
+      "type": "explosion",
+      "color": "#ff5a12",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "fire",
+      "at": "aim",
+      "radius": 4.5,
+      "damage": 18,
+      "knockback": 35,
+      "status": {
+       "type": "burn",
+       "duration": 3,
+       "strength": 0.6
+      }
+     },
+     {
+      "type": "rain",
+      "color": "#ff5a12",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "fire",
+      "at": "aim",
+      "count": 18,
+      "radius": 4,
+      "duration": 1.5,
+      "damage": 6,
+      "size": 0.5,
+      "speed": 18,
+      "shape": "spear",
+      "status": null,
+      "onHit": []
+     }
+    ],
+    "onExpire": [
+     {
+      "type": "zone",
+      "color": "#ff5a12",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "at": "aim",
+      "radius": 3,
+      "duration": 2.5,
+      "dps": 8,
+      "heal": 0,
+      "pull": 0,
+      "lift": 0,
+      "status": {
+       "type": "burn",
+       "duration": 1.5,
+       "strength": 0.4
+      }
+     }
+    ]
+   }
+  ],
+  "sound": {
+   "cast": "whoosh of huge wings catching air with a rising roar of flame",
+   "impact": "deep fiery boom with a shower of hissing embers",
+   "flight": "crackling fire streaming behind a sharp birdcry"
+  },
+  "createdAt": 1797072197655,
+  "meaning": "Wing of the Phoenix"
+ },
+ "crane": {
+  "name": "Grus Chartacea",
+  "flavor": "Folded by a patient hand, sharpened by a grudge. Each crane remembers the throat it was aimed at.",
+  "incantation": "a flock of paper cranes that slice my foes",
+  "element": "wind",
+  "colors": [
+   "#f4f1e6",
+   "#d6402a"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "ribbon",
+   "sky": "none",
+   "sfx": "whisper",
+   "core": "sharp",
+   "impact": "burst",
+   "density": 1.2,
+   "trailLength": 1.4,
+   "glow": 0.9,
+   "accent": "#ffd27a",
+   "charge": 0.4,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "feather",
+     "motion": "burst",
+     "count": 40,
+     "life": 0.8,
+     "speed": 9,
+     "spread": 0.9,
+     "radius": 0.3,
+     "size": [
+      0.16,
+      0.08
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "late",
+     "gravity": -1,
+     "drag": 2,
+     "turbulence": 0,
+     "spin": 8,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "feather",
+     "motion": "trail",
+     "rate": 45,
+     "life": 0.9,
+     "speed": 0.8,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.8,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.5,
+     "spin": 10,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "spark",
+     "motion": "trail",
+     "rate": 30,
+     "life": 0.4,
+     "speed": 0.5,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.05,
+      0.01
+     ],
+     "colors": [
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "shard",
+     "motion": "burst",
+     "count": 50,
+     "life": 1,
+     "speed": 14,
+     "spread": 1,
+     "radius": 0.3,
+     "size": [
+      0.14,
+      0.03
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 4,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 12,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 3,
+      "range": 7
+     }
+    },
+    {
+     "phase": "linger",
+     "kind": "ash",
+     "motion": "fall",
+     "rate": 20,
+     "life": 1.6,
+     "speed": 1,
+     "spread": 0.5,
+     "radius": 2,
+     "size": [
+      0.1,
+      0.06
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.6,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    }
+   ],
+   "surface": {
+    "color": "mix(c1, c2, step(0.82, fres + 0.15 * sin(uv.y * 14.0 + t * 9.0)))",
+    "alpha": "0.95",
+    "glow": "0.8 + 1.6 * fres",
+    "distort": "0.06 * sin(uv.x * 22.0 + t * 12.0)"
+   },
+   "form": [
+    {
+     "prim": "blade",
+     "pos": [
+      0,
+      0,
+      -0.2
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.7,
+      0.5,
+      1.2
+     ],
+     "color": "c1",
+     "material": "solid",
+     "spin": 0.4
+    },
+    {
+     "prim": "wing",
+     "pos": [
+      0.5,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      25
+     ],
+     "scale": [
+      0.6,
+      0.3,
+      0.8
+     ],
+     "color": "c2",
+     "material": "solid",
+     "pulse": 0.4
+    },
+    {
+     "prim": "wing",
+     "pos": [
+      -0.5,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      -25
+     ],
+     "scale": [
+      0.6,
+      0.3,
+      0.8
+     ],
+     "color": "c2",
+     "material": "solid",
+     "pulse": 0.4
+    }
+   ]
+  },
+  "manaCost": 100,
+  "cooldown": 4.2,
+  "power": 275,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#f4f1e6",
+    "delay": 0,
+    "repeat": 2,
+    "interval": 0.35,
+    "count": 6,
+    "spread": 50,
+    "speed": 28,
+    "size": 0.7,
+    "damage": 5.9,
+    "gravity": 0,
+    "homing": 0.35,
+    "bounces": 0,
+    "pierce": true,
+    "lifetime": 2.2,
+    "knockback": 6,
+    "path": "wave",
+    "shape": "bird",
+    "trail": true,
+    "status": {
+     "type": "weaken",
+     "duration": 2.5,
+     "strength": 0.3
+    },
+    "onHit": [
+     {
+      "type": "explosion",
+      "color": "#ffd27a",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "wind",
+      "at": "aim",
+      "radius": 1.5,
+      "damage": 2.6,
+      "knockback": 8,
+      "status": null
+     }
+    ],
+    "onExpire": []
+   }
+  ],
+  "sound": {
+   "cast": "a brisk rustle of folded paper unfurling, like a fan snapping open, with a soft chime of wings",
+   "impact": "a quick crisp tearing of paper followed by a bright metallic ting of a small blade",
+   "flight": "a looping fluttering of many paper wings cutting through air with thin whistling edges"
+  },
+  "meaning": "Paper Crane"
+ },
+ "bones": {
+  "name": "Legio Ossium",
+  "flavor": "They marched once for a crown. Now they march for whoever wakes them.",
+  "incantation": "summon the skeletons of fallen knights",
+  "element": "shadow",
+  "colors": [
+   "#c9c2a8",
+   "#3b4a3a"
+  ],
+  "vfx": {
+   "intensity": 1.1,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "auto",
+   "core": "smoky",
+   "impact": "crater",
+   "density": 1.2,
+   "trailLength": 1.4,
+   "glow": 0.8,
+   "accent": "#9fe0b0",
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "ash",
+     "motion": "swirl",
+     "count": 60,
+     "life": 1.2,
+     "speed": 2,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.12,
+      0.04
+     ],
+     "colors": [
+      "c1",
+      "c2"
+     ],
+     "alpha": 0.6,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 1.5,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "cast",
+     "kind": "mist",
+     "motion": "rise",
+     "rate": 40,
+     "life": 1.4,
+     "speed": 1.5,
+     "spread": 0.5,
+     "radius": 1.2,
+     "size": [
+      0.5,
+      1
+     ],
+     "colors": [
+      "c2",
+      "c3"
+     ],
+     "alpha": 0.35,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "linger",
+     "kind": "rune",
+     "motion": "orbit",
+     "rate": 12,
+     "life": 1.8,
+     "speed": 0.6,
+     "spread": 0.5,
+     "radius": 1.6,
+     "size": [
+      0.1,
+      0.1
+     ],
+     "colors": [
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "pulse",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "shard",
+     "motion": "fountain",
+     "count": 45,
+     "life": 1.1,
+     "speed": 7,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.14,
+      0.05
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 5,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 6,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 2.5,
+      "range": 7
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c2, c1, smoothstep(0.2, 0.9, fbm(p * 3.0 + vec3(0, t * 0.4, 0))))",
+    "glow": "0.6 + 1.4 * fres + 0.3 * pulse(t, 1.5)",
+    "distort": "0.15 * noise(p * 4.0 + t * 0.7)"
+   },
+   "form": [
+    {
+     "prim": "skull",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.6,
+     "color": "c1",
+     "material": "stone"
+    },
+    {
+     "prim": "blade",
+     "pos": [
+      0,
+      0,
+      -0.4
+     ],
+     "rot": [
+      0,
+      0,
+      30
+     ],
+     "scale": [
+      0.4,
+      0.4,
+      1
+     ],
+     "color": "c3",
+     "material": "core"
+    },
+    {
+     "prim": "crown",
+     "pos": [
+      0,
+      0.4,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.4,
+     "color": "#7a8a6a",
+     "material": "metal"
+    }
+   ]
+  },
+  "manaCost": 61,
+  "cooldown": 10,
+  "power": 140,
+  "effects": [
+   {
+    "type": "summon",
+    "color": "#c9c2a8",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "kind": "creature",
+    "at": "aim",
+    "creature": "skeleton",
+    "count": 4,
+    "duration": 37.5,
+    "level": 1
+   },
+   {
+    "type": "summon",
+    "color": "#c9c2a8",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "style": "shadow",
+    "kind": "creature",
+    "at": "aim",
+    "creature": "skeleton_archer",
+    "count": 2,
+    "duration": 40,
+    "level": 1
+   }
+  ],
+  "sound": {
+   "cast": "rattling bones and a low rising dirge of distant bugles",
+   "impact": "hollow thud of bones and shattering of old steel on stone",
+   "flight": "dry clatter of armor plates marching in step"
+  },
+  "createdAt": 1797072184984,
+  "meaning": "Legion of Bones"
+ }
+}
