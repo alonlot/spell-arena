@@ -1,16 +1,18 @@
 extends Node
 ## Scripted spell showcase for recording a video (main.gd adds it with "-- --demo").
 ## Record with Movie Maker mode, for example:
-##   godot --path . --resolution 960x540 --write-movie demo.avi --fixed-fps 30 -- --demo --quality 2
+##   godot --path . --write-movie demo.avi --fixed-fps 30 -- --demo --quality 2 --scale3d 0.6
+## Movie Maker records at the project viewport size (1600x900); "--scale3d" renders the 3D view at a
+## lower resolution and upscales it, which saves a lot of time on a software renderer.
 ## It starts practice in the castle yard, casts a list of presets at the training dummies with
 ## first-person and side camera shots, then quits.
 
 # Shots: [start time, camera ("fp" or "x,y,z|x,y,z" = position|look-at), player position xz]
 const SHOTS := [
-	[0.0, "fp", Vector2(1.0, -42.0)],
+	[0.0, "fp", Vector2(-3.0, -43.0)],
 	[8.5, "-4,11,-35|-12.5,7.5,-45.5", Vector2(1.0, -42.0)],
-	[17.0, "fp", Vector2(1.0, -42.0)],
-	[22.5, "3,12.5,-33|-9,7.5,-44", Vector2(-4.5, -43.0)],
+	[17.0, "fp", Vector2(-3.0, -43.0)],
+	[22.5, "1,12,-36|-9,7.5,-44", Vector2(-4.5, -43.0)],
 	[29.5, "-4,11,-35|-12.5,7.5,-45.5", Vector2(-4.5, -43.0)],
 ]
 # Casts: [time, preset, target dummy index (-1 = cluster centre, on the ground)]
@@ -39,6 +41,9 @@ var spots: Array = []
 
 func _ready() -> void:
 	var g := Game.I
+	var args: Dictionary = g.main.get("args")
+	if args.has("scale3d"):
+		get_viewport().scaling_3d_scale = float(args["scale3d"])
 	g.start("practice")
 	g.player.practice_immortal = true
 	spots = g.structures.dummy_spots.duplicate()
