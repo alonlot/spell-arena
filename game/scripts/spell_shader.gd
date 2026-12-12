@@ -493,6 +493,11 @@ static func _template(variant: String, lit: bool, fns: Dictionary) -> String:
 	code += "\tvec3 col = max(u_color(%s), vec3(0.0));\n" % call_args
 	code += "\tfloat al = %s;\n" % ("clamp(u_alpha(%s), 0.0, 1.0) * mask * fade" % call_args if fns.has("alpha") else "mask * fade")
 	code += "\tfloat gl = %s * energy;\n" % ("clamp(u_glow(%s), 0.0, 16.0)" % call_args if fns.has("glow") else "1.0")
+	if variant == "beam" and not lit:
+		# a white-hot thread inside a coloured shaft: the rim takes the second palette colour and the glow is
+		# capped there, so a pale palette does not turn into a flat blown-out tube
+		code += "\tfloat core = pow(nv, 7.0);\n\tcol = mix(c2.rgb, col, core);\n"
+		code += "\tgl = min(gl, 1.8) * (0.25 + 0.75 * core);\n\tal *= nv * nv;\n"
 	if lit:
 		code += "\tALBEDO = clamp(col, vec3(0.0), vec3(1.0));\n\tEMISSION = col * gl * 0.5;\n\tROUGHNESS = 0.45;\n"
 		if fns.has("alpha") or variant != "sphere":

@@ -84,6 +84,7 @@ const MAX_SOUND_IDS := 30        # generated sound sets one player may send per 
 const RATES := {
 	"pstate": [30.0, 45.0], "cast": [4.0, 8.0], "strike": [5.0, 8.0], "chat": [1.0, 5.0],
 	"weapon": [2.0, 6.0], "ping": [6.0, 12.0], "lobby": [4.0, 10.0], "sounds": [0.5, 3.0],
+	"ability": [3.0, 5.0],
 }
 const MODES := ["coop", "dungeon", "pvp", "practice"]
 
@@ -1488,6 +1489,9 @@ func rstrike(origin: Vector3, dir: Vector3, point: Vector3, view_e: float, view_
 		return # faster than the weapon allows
 	# same rule as Player.attack(): the speed buff makes blows faster
 	var cd := float(d.cooldown) / (1.0 + rp.buff("speed") * 0.5)
+	var mo := g().spells.kinds.morph_of(rp)
+	if mo and mo.has("claws"):
+		cd *= 0.6
 	_strike_ready[id] = maxf(t, float(_strike_ready.get(id, 0.0))) + cd * 0.8
 	var aim := _check_aim(rp, origin, dir, point)
 	var r := _peer_rtt(id)
@@ -1511,6 +1515,7 @@ func _play_strike(rp: RemotePlayer, aim: Dictionary, ff: float, lc: Dictionary) 
 	rp.swing_anim()
 	var saved := _rewind(lc, rp) if not lc.is_empty() else []
 	Weapons.strike(rp, rp.weapon)
+	g().spells.kinds.on_strike(rp)
 	_restore(saved)
 	rp.aim_override = {}
 	_fast_forward(sp.projectiles.slice(n0), ff)
@@ -1564,6 +1569,7 @@ func _spawn_enemy_local(id: int, opts: Dictionary) -> void:
 	var e := g().spawn_bot(opts)
 	e.net_id = id
 	enemies[id] = e
+	g().spells.kinds.on_net_spawn(e, opts)
 
 
 func enemy_removed(e: Enemy) -> void:
@@ -1578,7 +1584,102 @@ func egone(id: int) -> void:
 	enemies.erase(id)
 	_etracks.erase(id)
 	if ev != null and is_instance_valid(ev):
-		(ev as Enemy).remove_me = true
+		var e: Enemy = ev
+		if e.alive and e.net_opts.get("summoned", false):
+			# a summoned creature's time ran out
+			g().spells.kinds.poof(e.center(), Color("9a6bff"))
+		e.remove_me = true
+
+
+# ================================================================ spell kinds (spell_kinds.gd, morph.gd)
+## A morph ability of my wizard (horn charge, tentacle grab). The host checks the part and its
+## cooldown and plays it (damage there); the others see it.
+func send_ability(kind: String, origin: Vector3, dir: Vector3, point: Vector3) -> void:
+	if not active or phase != "game":
+		return
+	if is_host:
+		_to_all(&"rability_show", [1, kind, origin, dir, point])
+	else:
+		rability.rpc_id(1, kind, origin, dir, point)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func rability(kind: String, origin: Vector3, dir: Vector3, point: Vector3) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var rp: RemotePlayer = peers.get(id)
+	if not is_host or rp == null or not rp.alive or not _allow(id, "ability"):
+		return
+	var m := g().spells.kinds.morph_of(rp)
+	if m == null or not m.can(kind) or not m.ability_ready(kind):
+		return
+	var aim := _check_aim(rp, origin, dir, point)
+	if kind == "grab" and rp.center().distance_to(point) <= Morph.GRAB_RANGE + 3.0:
+		aim.point = point
+	aim.fwd = aim.dir
+	m.run_ability(kind, aim)
+	for pid in info:
+		if pid != 1 and pid != id:
+			rability_show.rpc_id(pid, id, kind, aim.origin, aim.dir, aim.point)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rability_show(id: int, kind: String, origin: Vector3, dir: Vector3, point: Vector3) -> void:
+	var rp: RemotePlayer = peers.get(id)
+	if rp == null or not is_instance_valid(rp):
+		return
+	var m := g().spells.kinds.morph_of(rp)
+	if m and m.can(kind):
+		m.run_ability(kind, {origin = origin, dir = dir.normalized(), point = point, fwd = dir.normalized()})
+
+
+## Host: a revive spell raises a fallen co-op wizard where it fell. False when it can't.
+func revive(a: Actor, amount: float) -> bool:
+	if not (active and is_host) or mode == "pvp" or a.alive:
+		return false
+	var pid: int = 1 if a == g().player else (a.peer_id if a is RemotePlayer else 0)
+	if pid == 0:
+		return false
+	var found := false
+	for r in _respawns.duplicate():
+		if r.peer == pid:
+			_respawns.erase(r)
+			found = true
+	if not found:
+		return false
+	var pos := a.global_position
+	pos.y = maxf(pos.y, TD.height_at(pos.x, pos.z))
+	_respawn_peer_at(pid, pos)
+	var hp_k := clampf(0.3 + amount / 100.0, 0.3, 0.9)
+	a.hp = a.max_hp * hp_k
+	feed_all("✦ [b]%s[/b] was raised from the dead" % (my_name if pid == 1 else str(a.get("display_name"))))
+	diag.revives = int(diag.get("revives", 0)) + 1
+	return true
+
+
+func _respawn_peer_at(pid: int, pos: Vector3) -> void:
+	if pid == 1:
+		g().respawn_local(pos)
+		return
+	var rp: RemotePlayer = peers.get(pid)
+	if rp == null:
+		return
+	rp.alive = true
+	rp.hp = rp.max_hp
+	rp.statuses.clear()
+	rp.global_position = pos
+	rp.revive_look()
+	respawn.rpc_id(pid, pos)
+
+
+## Host: something of the spell kinds happened that only the host knows (a decoy burst).
+func kinds_event(kind: String, pos: Vector3) -> void:
+	if active and is_host:
+		_to_all(&"rkinds_event", [kind, pos])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rkinds_event(kind: String, pos: Vector3) -> void:
+	g().spells.kinds.net_event(kind, pos)
 
 
 ## Host: damage numbers and flinches for everyone.
@@ -1780,6 +1881,9 @@ static func _clean_list(list, depth: int, budget: Array) -> Array:
 			var v = e[k]
 			if v is Array and k in ["onHit", "onExpire", "fire"]:
 				c[k] = _clean_list(v, depth + 1, budget)
+			elif v is Array and k == "parts":
+				# morph body parts: a few short words
+				c[k] = v.slice(0, 3).filter(func(x) -> bool: return x is String).map(func(x) -> String: return str(x).left(20))
 			elif v is String:
 				c[k] = v.left(40)
 			elif v is float or v is int or v is bool or v == null:

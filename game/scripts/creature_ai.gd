@@ -204,7 +204,12 @@ func pick_target() -> Actor:
 			continue
 		if a is Enemy and (a as Enemy).dummy and e.team != 0:
 			continue
+		var kinds = Game.I.spells.kinds
+		if kinds and not kinds.ai_can_see(e, a):
+			continue   # invisible, or behind an illusion wall
 		var dd: float = a.global_position.distance_squared_to(e.global_position)
+		if a is Decoy:
+			dd *= 0.12   # decoys draw aggro
 		if dd >= bd:
 			continue
 		if leash > 0.0 and home != Vector3.ZERO and a.global_position.distance_to(home) > leash + 12.0:

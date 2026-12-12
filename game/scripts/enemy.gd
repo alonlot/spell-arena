@@ -240,24 +240,12 @@ func hand_pos() -> Vector3:
 	return rig.tip_pos() if rig else center()
 
 
-## The nearest living foe: players first (there can be several in a network game), then monsters of
-## other teams (allied summons) that are clearly closer.
+## The nearest living foe it can see: players, their summoned creatures, decoys (SpellKinds).
+## Creatures use their own brain (CreatureAI), which asks SpellKinds about decoys and invisibility.
 func pick_target() -> Actor:
 	if ai:
 		return ai.pick_target()
-	var best: Actor = Game.I.player
-	var bd := INF
-	for a in Game.I.actors:
-		if not a.alive or a == self or a.team == team:
-			continue
-		var pl: bool = a is Player or a is RemotePlayer
-		if not pl and not (a is Enemy and not (a as Enemy).dummy):
-			continue
-		var d: float = a.global_position.distance_squared_to(global_position) * (1.0 if pl else 2.5)
-		if d < bd:
-			bd = d
-			best = a
-	return best
+	return Game.I.spells.kinds.ai_pick_target(self)
 
 
 func net_target(pos: Vector3, y: float, vel: Vector3) -> void:

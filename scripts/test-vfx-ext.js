@@ -87,7 +87,7 @@ test('sound prompts are cleaned', () => {
 
 test('prompt text is compact and its example is fully valid', () => {
   assert.ok(VFX_EXT_DOCS.length < 3600, `docs are ${VFX_EXT_DOCS.length} chars`);
-  assert.ok(SYSTEM_PROMPT.length < 11500, `system prompt is ${SYSTEM_PROMPT.length} chars`);
+  assert.ok(SYSTEM_PROMPT.length < 12500, `system prompt is ${SYSTEM_PROMPT.length} chars`);
   const json = JSON.parse(VFX_EXT_EXAMPLE.slice(VFX_EXT_EXAMPLE.indexOf('{')));
   const spell = applyLookExt(json, { vfx: {} });
   assert.equal(spell.vfx.layers.length, json.vfx.layers.length);

@@ -175,8 +175,14 @@ A spell is a list of effects. Effects can nest (`onHit`, `onExpire`, `fire`) and
 | `chain` | Lightning that jumps between enemies |
 | `rain` | Things fall from the sky over an area |
 | `wall` | Line or ring of walls that block movement and projectiles |
-| `summon` | Turrets that cast effects, or orbiters that circle you and block projectiles |
+| `summon` | Turrets that cast effects, orbiters that circle you and block projectiles, or creatures that fight for you (skeletons, wolves, wraiths, golems ...; they rise from a rune circle and leave when their time is up) |
 | `heal`, `shield` (can reflect), `blink`, `buff` | Self effects |
+| `barrier` | A dome, a bubble that follows a wizard, or a glowing ward line. Friends walk through; it stops enemy projectiles, beams and lightning, and can store the damage and burst when it ends |
+| `support` | Heal, haste, mana, cleanse or revive yourself or your friends, or an aura ring that buffs friends inside it |
+| `illusion` | A decoy that lures foes, mirror copies that repeat your spells weakly, invisibility until you attack, a phantom army that makes foes flee, or a fake wall that hides you |
+| `morph` | Up to 3 body parts for a while: wings (hold jump to fly, costs mana), a scorpion tail (stings), claws (fast bleeding blows), horns (sprint and attack to charge), spider legs (climb walls), tentacles (attack grabs and pulls), extra arms (each spell is cast twice) |
+
+Presets with one spell of each newer kind: *Tholus Sanctus* (dome), *Circulus Medicus* (healing aura), *Ossa Surgite* (skeletons), *Imago Fallax* (decoys and invisibility), *Alae Phoenicis* (wings and a tail). In the browser the newer kinds are simple stand-ins (a shield, a heal, a buff, turrets).
 
 Status effects: burn, poison, freeze, slow, stun, levitate, blind, shrink, weaken.
 
@@ -244,6 +250,8 @@ bash tools/check_spell_rules.sh
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
 # add --out /abs/prefix --times 0.3,1.0 with xvfb-run (no --headless) to save side-view screenshots
 godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice
+# a file may add {"test": {...}} (foes, held keys, attacks, camera; see the tool) and the tool then prints what the
+# newer kinds did: projectiles blocked, HP healed, creatures summoned, foes chasing a decoy, flight height, tail stings
 ```
 
 Server side: `npm test` (spell schema, custom looks, prompt size).

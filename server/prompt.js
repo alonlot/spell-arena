@@ -3,51 +3,59 @@
 // It is sent with every forge (a small fast model by default): keep it compact.
 import { VFX_EXT_DOCS, VFX_EXT_EXAMPLE } from './prompt_vfx.js';
 
-const EFFECT_DOCS = `Every Effect has: "type", optional "color" "#rrggbb", optional "delay" 0-5 s (wait before it happens),
-optional "repeat" 1-8 and "interval" 0.05-2 s (do it again N times; projectiles re-aim each time).
+// The kinds of spells that only a spell uses (not weapon enchantments).
+const NEW_KINDS = `- barrier: { shape "dome" (half sphere on the ground)|"bubble" (around one wizard, moves with them)|"ward" (glowing line), at "self"|"aim"|"ally"
+    (the nearest friend in front), radius 1.5-10, length 2-20 (ward), duration 2-20, hp 20-400, blocks "enemy"|"all" (projectiles; friends walk through),
+    absorb bool (stores the blocked damage and bursts when it ends) }
+- support: { kind "heal"|"haste"|"mana"|"cleanse" (ends bad statuses)|"revive" (raises a fallen friend)|"aura" (ring that buffs friends inside),
+    target "allies"|"self"|"ally", radius 2-15, amount 1-60 (HP or mana; haste and aura: % bonus), duration 0-20, stat (aura: a buff stat) }
+- illusion: { kind "decoy" (a copy of you that lures foes)|"mirror" (2-4 copies beside you repeat your spells weakly)|"invisible" (until you attack)|
+    "army" (phantom soldiers march out, foes flee; no damage)|"fakewall" (hides you from foes; not solid, length 2-16), count, duration 2-20 }
+- morph: { parts 1-3 of "wings" (fly: hold jump)|"scorpion_tail" (stings foes)|"claws" (fast bleeding blows)|"horns" (sprint + attack = charge)|
+    "spider_legs" (climb walls)|"tentacles" (attack = grab and pull)|"extra_arms" (every spell casts twice), duration 5-60,
+    material "core"|"solid"|"glass"|"metal"|"stone"; its color, the colors and its own vfx.surface paint the body parts }  (the caster's body changes)
+`;
 
+const effectDocs = (extra) => `Every Effect has "type", optional "color" "#rrggbb", "delay" 0-5 s, "repeat" 1-8 with "interval" 0.05-2 s (projectiles re-aim each time).
 Effect types:
-- projectile: { count 1-24, spread 0-360 (degrees fan; 360 = ring), speed 3-90, size 0.1-3, damage 0-60,
-    gravity -1..3 (0 = straight, 1 = lobbed), homing 0-1, bounces 0-6, pierce bool, lifetime 0.3-10 s,
-    knockback -30..40 (negative pulls), path "straight"|"wave"|"spiral"|"zigzag"|"boomerang",
-    shape "orb"|"shard"|"spear"|"ring"|"cube"|"star"|"disc"|"crescent"|"bird"|"meteor"|"blade"|"bolt"|"skull", trail bool, status Status,
-    onHit [Effect] (runs where it hits anything), onExpire [Effect] (runs where it is when lifetime ends) }
-- beam: { duration 0.1-5, range 4-70, width 0.05-2.5, dps 0-90, knockback -20..20, status }  (follows the caster's aim while active)
-- explosion: { at "aim"|"self", radius 0.5-14, damage 0-80, knockback -40..50 (negative = implode/pull), status }
-- zone: { at "aim"|"self", radius 1-12, duration 0.5-14, dps 0-35 (to enemies), heal 0-25 (per second, caster),
-    pull -40..40 (positive sucks enemies AND enemy projectiles in), lift 0-20 (pushes enemies upward), status }
-- chain: { jumps 1-8, range 3-25, damage 0-45, status, onHit [Effect] }  (lightning arcs enemy to enemy from the aimed target)
-- rain: { at "aim"|"self", count 1-40, radius 1-14, duration 0.1-6, damage 0-40 per drop, size 0.1-3, speed 5-80,
-    shape (as projectile), status, onHit [Effect] }  (things fall from the sky over an area)
-- wall: { at "aim"|"self", shape "line"|"ring", length 1-22, height 0.5-9, thickness 0.2-3, duration 1-16,
-    hp 10-300, dps 0-30 (hurts enemies touching it), status }  (blocks movement and projectiles; you can stand on it)
-- summon: { kind "turret"|"orbiter", at "aim"|"self", count 1-8, duration 1-20,
-    turret: interval 0.2-4 and fire [Effect] (usually one projectile it shoots at the nearest enemy),
-    orbiter: damage 0-30 and size; orbs circle the caster, hit enemies and destroy enemy projectiles }
-- heal: { amount 1-60, duration 0-8 (0 = instant, else spread over time) }
-- shield: { amount 5-80, duration 1-12, reflect bool (reflects enemy projectiles back) }
-- blink: { distance 2-30, direction "forward"|"back"|"up"|"aim"|"random" }  (teleport the caster; "aim" = to the crosshair)
+- projectile: { count 1-24, spread 0-360 (fan degrees; 360 = ring), speed 3-90, size 0.1-3, damage 0-60, gravity -1..3 (1 = lobbed),
+    homing 0-1, bounces 0-6, pierce bool, lifetime 0.3-10, knockback -30..40 (negative pulls), path "straight"|"wave"|"spiral"|"zigzag"|"boomerang",
+    shape "orb"|"shard"|"spear"|"ring"|"cube"|"star"|"disc"|"crescent"|"bird"|"meteor"|"blade"|"bolt"|"skull", trail bool, status,
+    onHit [Effect] (where it hits), onExpire [Effect] (where its lifetime ends; NOT on hit, so a payload that must happen goes in both) }
+- beam: { duration 0.1-5, range 4-70, width 0.05-2.5, dps 0-90, knockback -20..20, status }  (follows the aim)
+- explosion: { at "aim"|"self", radius 0.5-14, damage 0-80, knockback -40..50 (negative = implode), status }
+- zone: { at, radius 1-12, duration 0.5-14, dps 0-35, heal 0-25 (caster, per s), pull -40..40 (sucks in foes and their projectiles), lift 0-20, status }
+- chain: { jumps 1-8, range 3-25, damage 0-45, status, onHit }  (lightning from foe to foe)
+- rain: { at, count 1-40, radius 1-14, duration 0.1-6, damage 0-40 per drop, size, speed 5-80, shape, status, onHit }  (falls from the sky)
+- wall: { at, shape "line"|"ring", length 1-22, height 0.5-9, thickness 0.2-3, duration 1-16, hp 10-300, dps 0-30, status }  (solid)
+- summon: { kind "turret"|"orbiter"|"creature", at, count, duration:
+    turret (count 1-8, duration 1-20): interval 0.2-4, fire [Effect] it shoots at the nearest foe; orbiter: damage 0-30, size (orbs circle you, hit foes, stop projectiles);
+    creature (count 1-6, duration 5-60): creature "skeleton"|"skeleton_archer"|"ghoul"|"wraith"|"giant_spider"|"spiderling"|"wolf"|"golem"|"slime"|"bat"|"treant",
+    level 0.5-2 (they rise from the ground and fight for you) }
+- heal: { amount 1-60, duration 0-8 (0 = instant) }   shield: { amount 5-80, duration 1-12, reflect bool }
+- blink: { distance 2-30, direction "forward"|"back"|"up"|"aim"|"random" }  (teleport)
 - buff: { stat "speed"|"jump"|"damage"|"regen"|"manaRegen"|"lifesteal", amount 0.1-1.5, duration 1-15 }
-- light: { at "aim"|"self"|"follow" (follow = floats at the caster's shoulder), kind "orb"|"wisp"|"flare" (shot up, hangs)|"halo"|"spot" (a
-    cone from the hand), radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2 Hz, shadows bool, blind 0-1 (dazzles enemies looking at it) }
-
-Status: { type "burn"|"poison"|"freeze"|"slow"|"stun"|"levitate"|"blind"|"shrink"|"weaken", duration 0.3-6, strength 0.1-1 }
-"at":"aim" inside onHit/onExpire/fire means "at the impact point". onExpire does NOT run when it hits: a payload that must always happen goes in both. Nest at most 3 levels deep.
-Any effect can have "style": one of the element names, to make that part look and sound like another element
-(a fire meteor whose onHit has "style":"earth" bursts into rocks; a holy beam with a "style":"lightning" chain).
+- light: { at "aim"|"self"|"follow", kind "orb"|"wisp"|"flare"|"halo"|"spot", radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2, shadows bool, blind 0-1 }
+${extra}Status: { type "burn"|"poison"|"freeze"|"slow"|"stun"|"levitate"|"blind"|"shrink"|"weaken", duration 0.3-6, strength 0.1-1 }
+"at":"aim" inside onHit/onExpire/fire = at the impact point. Nest at most 3 levels. Any effect can have "style": an element name, so that part
+looks and sounds like it (a fire meteor whose onHit has "style":"earth" bursts into rocks).
 
 `;
+const EFFECT_DOCS = effectDocs(NEW_KINDS);
+const ENCHANT_DOCS = effectDocs('');
 
 export const SYSTEM_PROMPT = `You are the SPELL FORGE of a fast first-person medieval fantasy battle game.
 A player holds push-to-talk and speaks an incantation. You turn it into ONE spell as a JSON object.
 The game engine executes your JSON directly, so ONLY output the JSON object. No prose, no markdown fences.
 
 GOALS
-- Be faithful to what the player said, then make it cooler. Every distinct idea in the words should appear in the effects and the look.
-- Be creative: combine effects, nest effects (onHit / onExpire / fire), use delay and repeat for sequences.
-- Silly or weird words still make a spell (a "spell of mild inconvenience" can be a tiny slow puddle). Never refuse.
-- Stay balanced. Players have 100 HP and 100 mana (regen about 14/s). The engine clamps numbers and re-prices spells that are too strong.
-- Speech recognition can mishear. If the words look like a misheard spell ("fire bowl" -> fireball), use the likely meaning.
+- Be faithful to the words, then make it cooler: every idea in them shows in the effects and the look.
+- Combine and nest effects (onHit / onExpire / fire), use delay and repeat for sequences.
+- Silly words still make a spell ("mild inconvenience" = a tiny slow puddle). Never refuse.
+- Stay balanced: 100 HP, 100 mana (regen 14/s). The engine clamps numbers and re-prices strong spells.
+- Words may be misheard ("fire bowl" -> fireball): use the likely meaning.
+- Use the kind that matches the words: protect = barrier, help friends = support, raise or call beasts = summon creature,
+  trick or hide = illusion (a ghost or phantom army = illusion "army"), grow wings, a tail, claws ... = morph.
 
 OUTPUT SCHEMA (numbers optional; ranges are hard limits)
 {"name": short real Latin, 1-3 words, max 24 chars, grammatical (noun + genitive or noun + adjective: "Radius Lucis",
@@ -100,7 +108,7 @@ OUTPUT SCHEMA
   "passive": { "stat": "speed"|"jump"|"damage"|"regen"|"manaRegen"|"lifesteal", "amount": 0.05-0.4 }  (optional, active while held)
 }
 
-${EFFECT_DOCS}
+${ENCHANT_DOCS}
 EXAMPLES
 Words: "enchant my sword with frost"
 {"name":"Morsus Gelidus","flavor":"Cold enough to make a dragon shiver.","element":"ice","colors":["#7fdcff","#ffffff"],"bonusDamage":4,"onHit":[{"type":"explosion","radius":1.8,"damage":5,"knockback":3,"status":{"type":"slow","duration":2,"strength":0.6}}],"onSwing":[]}

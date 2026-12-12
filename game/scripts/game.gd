@@ -407,6 +407,8 @@ func on_enemy_death(bot: Enemy) -> void:
 	if bot.dummy:
 		respawns.append({t = 2.5, pos = bot.home})
 		return
+	if bot.team == player.team:
+		return   # a summoned creature of ours
 	kills += 1
 	dungeon.on_enemy_death(bot)
 	ui.feed("☠ [b]%s[/b] was defeated" % bot.display_name)
