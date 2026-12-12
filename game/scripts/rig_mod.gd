@@ -206,7 +206,8 @@ func _aim(sk: Skeleton3D) -> void:
 	var target := Vector3.UP.lerp(to2, weapon_tilt).normalized()
 	var ax2 := wa.cross(target)
 	if ax2.length() > 1e-5:
-		_rot_global(sk, _b.hand_r, ax2.normalized(), minf(wa.angle_to(target), 1.4) * w)
+		# (the arm swinging forward can tip the staff far back, so allow a large turn)
+		_rot_global(sk, _b.hand_r, ax2.normalized(), minf(wa.angle_to(target), 2.6) * minf(1.0, w * 1.1))
 
 
 func _point(sk: Skeleton3D, inv: Transform3D, bone: String) -> Vector3:

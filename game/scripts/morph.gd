@@ -327,7 +327,7 @@ func _tick_fp_claws(grow: float) -> void:
 
 
 func _build_horns() -> void:
-	var h := _bone_holder("Head", Vector3(0, 0.05, -0.01))     # ART: at the temples, under a hat's brim
+	var h := _bone_holder("Head", Vector3(0, 0.16, 0.0))     # ART: at the temples (the bone starts at the neck), under a hat's brim
 	if h == null:
 		h = Node3D.new()
 		root.add_child(h)
