@@ -24,6 +24,8 @@ Textures (1k and 2k):
 - metal_plate
 - fabric_leather_02
 - quatrefoil_jacquard_fabric
+- castle_wall_varriation, medieval_blocks_03, clay_roof_tiles_02, grey_roof_tiles, weathered_planks,
+  worn_mossy_plasterwall, brown_mud_leaves_01, mossy_rock
 
 Models:
 - rock_07
@@ -40,6 +42,9 @@ Models:
 - ornate_medieval_mace
 - painted_wooden_bench
 - modular_wooden_pier
+- wooden_crate_01, wooden_crate_02, wine_barrel_01, wooden_bucket_01, wicker_basket_01, stone_fire_pit,
+  wooden_stool_01, tree_stump_01, rock_moss_set_01, rock_moss_set_02, shrub_02, shrub_04, grass_medium_02,
+  celandine_01, wooden_ladder, moss_01, rock_face_01
 
 Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 
@@ -56,7 +61,9 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 
 - Trees, bushes, weapons, knight and wizard: Blender scripts in `game/tools/blender/`
 - Leaf, pine and grass atlases: `game/tools/make_foliage_atlas.py`
-- Castle, village and other buildings: built in code in `game/scripts/structures.gd`
+- Castle, village and other buildings: built in code in `game/scripts/structures.gd` with the mesh builder
+  `game/scripts/geo.gd` and the weathering shader `game/shaders/building.gdshader`
+- Dusk and night sky (stars, moon, clouds): `game/shaders/sky.gdshader`
 - Ambient sounds, wind, flight loops, choir, whisper and howl layers: made in code in `game/scripts/audio.gd`
 - Spell shaders, rune circles, decal textures: `game/shaders/fx/` and `game/scripts/spell_fx.gd`
 

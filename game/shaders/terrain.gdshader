@@ -18,6 +18,8 @@ uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D snow_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cobble_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cobble_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform float map_half = 130.0;
 uniform float water_y = -0.8;
@@ -25,16 +27,19 @@ uniform vec3 grass_tint = vec3(0.46, 0.8, 0.3);
 
 varying vec3 wpos;
 varying vec3 wnrm;
+varying float vdist;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vdist = length(wpos - CAMERA_POSITION_WORLD);
 }
 
-// Two scales, mixed by a macro noise, hides repetition.
+// Two scales (the second rotated), mixed by a macro noise and by distance, hides repetition.
 vec4 tex2(sampler2D t, vec2 uv, float m) {
 	vec4 a = texture(t, uv);
-	vec4 b = texture(t, uv * 0.31 + vec2(0.37, 0.11));
+	vec2 r = vec2(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8);
+	vec4 b = texture(t, r * 0.31 + vec2(0.37, 0.11));
 	return mix(a, b, m);
 }
 
@@ -47,15 +52,26 @@ void fragment() {
 	vec4 c = texture(control, cuv);
 	float macro = texture(macro_noise, wpos.xz * 0.004).r;
 	float macro2 = texture(macro_noise, wpos.xz * 0.021 + 0.5).r;
-	float m = smoothstep(0.35, 0.65, macro2);
+	// far ground leans on the larger scale so tiling does not show
+	float m = clamp(smoothstep(0.35, 0.65, macro2) * 0.7 + smoothstep(18.0, 70.0, vdist) * 0.75, 0.0, 1.0);
 	vec2 uv = wpos.xz / 3.0;
+	float macro3 = texture(macro_noise, wpos.xz * 0.05 + 0.21).r;
 
-	vec3 col = tex2(grass_a, uv, m).rgb * grass_tint;
+	// the grass texture is busy: pull it toward its mean color, more with distance
+	vec3 gavg = textureLod(grass_a, vec2(0.5), 12.0).rgb;
+	float far = smoothstep(10.0, 60.0, vdist);
+	vec3 col = mix(gavg, tex2(grass_a, uv, m).rgb, mix(0.7, 0.3, far)) * grass_tint;
 	vec3 nrm = tex2(grass_n, uv, m).rgb;
 	float rough = 0.95;
 	// dry meadow patches and large scale color variation
 	col *= mix(vec3(0.8, 0.95, 0.75), vec3(1.12, 1.05, 0.8), macro);
 	col = mix(col, col * vec3(1.35, 1.15, 0.9), c.a * 0.6);
+
+	// muddy, leaf-littered patches in the meadows, more near woods and on paths' edges
+	vec4 ma = tex2(mud_a, uv * 0.9, m);
+	float mw = smoothstep(0.62, 0.78, macro3 + c.g * 0.25 + c.r * 0.2 - c.a * 0.3 + (ma.r - 0.5) * 0.3);
+	col = mix(col, ma.rgb * 0.9, mw * 0.85);
+	nrm = mix(nrm, tex2(mud_n, uv * 0.9, m).rgb, mw * 0.85);
 
 	vec4 fa = tex2(forest_a, uv * 0.8, m);
 	float fw = hb(c.g, fa.r, 0.8);
@@ -79,20 +95,27 @@ void fragment() {
 	float sw = 1.0 - smoothstep(water_y + 0.3, water_y + 1.1, h + (sa.r - 0.5) * 0.6);
 	col = mix(col, sa.rgb * mix(1.0, 0.55, smoothstep(water_y, water_y - 2.0, h)), sw);
 	nrm = mix(nrm, tex2(sand_n, uv, m).rgb, sw);
+	// wet band at the water line
+	float wet = 1.0 - smoothstep(water_y + 0.05, water_y + 0.6, h);
+	col *= mix(1.0, 0.62, wet);
+	rough = mix(rough, 0.35, wet * step(water_y - 0.05, h));
 
 	// triplanar rock on steep slopes and high ground
 	vec3 an = abs(wnrm);
 	an = pow(an, vec3(4.0));
 	an /= (an.x + an.y + an.z);
-	vec3 rx = texture(rock_a, wpos.zy / 6.0).rgb;
-	vec3 ry = texture(rock_a, wpos.xz / 6.0).rgb;
-	vec3 rz = texture(rock_a, wpos.xy / 6.0).rgb;
+	vec3 rx = mix(texture(rock_a, wpos.zy / 6.0).rgb, texture(rock_a, wpos.zy / 17.0).rgb, 0.5);
+	vec3 ry = mix(texture(rock_a, wpos.xz / 6.0).rgb, texture(rock_a, wpos.xz / 17.0).rgb, 0.5);
+	vec3 rz = mix(texture(rock_a, wpos.xy / 6.0).rgb, texture(rock_a, wpos.xy / 17.0).rgb, 0.5);
 	vec3 rock = rx * an.x + ry * an.y + rz * an.z;
 	float rl = dot(rock, vec3(0.3, 0.55, 0.15));
 	rock = mix(vec3(rl), rock, 0.35) * vec3(1.05, 1.03, 1.08) * mix(0.8, 1.2, macro);
 	float slope = 1.0 - wnrm.y;
 	float rw = smoothstep(0.2, 0.34, slope + (macro2 - 0.5) * 0.12);
 	rw = max(rw, smoothstep(22.0, 30.0, h + macro * 6.0));
+	// moss on the gentler rock and in the woods
+	float rmoss = smoothstep(0.5, 0.75, macro2 + wnrm.y * 0.4 + c.g * 0.2 - 0.3) * (1.0 - smoothstep(20.0, 34.0, h));
+	rock = mix(rock, vec3(0.16, 0.2, 0.08) * mix(0.8, 1.2, macro3), rmoss * 0.55);
 	col = mix(col, rock * vec3(0.95, 0.93, 0.9), rw);
 	nrm = mix(nrm, texture(rock_n, (an.y > 0.5 ? wpos.xz : (an.x > an.z ? wpos.zy : wpos.xy)) / 6.0).rgb, rw);
 	rough = mix(rough, 0.8, rw);
