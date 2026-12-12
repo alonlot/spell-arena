@@ -2098,7 +2098,7 @@ func sky(hour: float, cycle: bool, minutes_per_day: float, choice: String, insta
 ## and size limits here, and the server's own per-player limits. A spell that comes back is cleaned on the
 ## guest with the same rules as every spell (spell_rules.gd). Speech uses channel 2, so a long recording
 ## does not hold up the game messages.
-const RELAY_FORGE := [4.0, 3.0]      # per guest: new spells per minute, burst
+const RELAY_FORGE := [0.0, 0.0]      # per guest: new spells per minute, burst (0 = no limit)
 const RELAY_SPEECH := [40.0, 10.0]   # per guest: recordings per minute, burst
 const RELAY_TIMEOUT := 150.0
 const MAX_RELAY_PCM := 16000 * 2 * 15   # 15 s of speech
@@ -2149,6 +2149,8 @@ static func _guest_pid(pid: String, peer: int) -> String:
 
 
 func _relay_allow(id: int, kind: String, lim: Array) -> bool:
+	if float(lim[0]) <= 0.0:
+		return true   # no limit
 	var t := now()
 	var key := "%d:%s" % [id, kind]
 	var b: Array = _relay_bucket.get(key, [float(lim[1]), t])

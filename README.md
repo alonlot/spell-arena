@@ -97,7 +97,7 @@ Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web S
 | `WHISPER_MODEL` | `Xenova/whisper-base.en` | Speech-to-text model for the native game. `Xenova/whisper-small.en` is more accurate and slower. |
 | `DATA_DIR` | `data/` | Folder for spellbooks and the forge cache |
 | `MODEL_CACHE_DIR` | transformers.js default | Folder for the speech model |
-| `FORGE_PER_MIN_PLAYER`, `FORGE_BURST`, `FORGE_PER_DAY_PLAYER` | `4`, `4`, `150` | Forge limits per player (see [Hosting](#hosting-and-the-spell-server)) |
+| `FORGE_PER_MIN_PLAYER`, `FORGE_BURST`, `FORGE_PER_DAY_PLAYER` | `0` (no limit), `4`, `0` (no limit) | Optional forge limits per player. The forge has no limit unless you set one (see [Hosting](#hosting-and-the-spell-server)) |
 | `NO_STT` | | Set to `1` to not load speech-to-text at start |
 | `ELEVENLABS_API_KEY` | | Optional. With a key, every forged spell gets its own generated cast, flight and impact sounds (ElevenLabs sound effects, about 3 short generations per new spell). Without it the built-in element sounds play. |
 | `SPELL_SOUNDS` | | Set to `0` to turn generated spell sounds off even with a key |
@@ -144,7 +144,7 @@ The host's computer is the server for its game. When you click **Host game**, th
 
 - **Forging.** Only the host needs Claude Code. Every spell and enchantment is forged with `claude -p` on the host (the model is set with `SPELL_MODEL`, see the options table). Players who join send their words to the host over the game connection; the host forges them and sends back the spell, which the guest checks with the same rules. If `claude` is missing or fails, the server makes a simple keyword spell and the game says so.
 - **Speech.** A guest's recorded voice goes to the host over the game connection (at most 15 s per spell), and the host's Whisper turns it into text.
-- **Limits per player.** The host forges at most 4 new spells per minute for each guest (bursts of 3) and transcribes at most 40 recordings per minute for each guest. The spell server adds its own limits per player: `FORGE_PER_MIN_PLAYER` (4), `FORGE_BURST` (4), `FORGE_PER_DAY_PLAYER` (150), and caps the size of every request (spell text, audio 30 s, JSON bodies). Words that were forged before come from the cache and do not count.
+- **Limits per player.** The forge has no limit: every player can forge as many spells as they want. Each forge uses the host's Claude Code account, so many forges use the host's Claude usage faster. A host can set optional limits with `FORGE_PER_MIN_PLAYER`, `FORGE_BURST` and `FORGE_PER_DAY_PLAYER`. The host transcribes at most 40 recordings per minute for each guest, and the server caps the size of every request (spell text, audio 30 s, JSON bodies).
 - **Spellbooks.** Each player has their own spellbook on the host (`data/players/<id>.json` in the server's data folder; the id is a random number the game makes once). The host's own spells are in the normal spellbook. In the zip builds the data folder is the game's user folder (`server_data`), with the speech model (`speech_model`) and the server log (`spell_server.log`) next to it.
 - **Password.** With a password, a player who gives a wrong one cannot join. The host can kick players from the lobby.
 - **Firewall.** The host must accept UDP 7777 (game) and UDP 7778 (game list). If friends cannot see the game in the list, they can still try joining by IP.

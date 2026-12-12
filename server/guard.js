@@ -64,9 +64,9 @@ const num = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' && 
 /** The limits of one server, from env (see .env.example). */
 export function makeLimits() {
   return {
-    forgeIp: new Limiter(num('FORGE_PER_MIN_IP', 6), num('FORGE_BURST', 4)),
-    forgePlayer: new Limiter(num('FORGE_PER_MIN_PLAYER', 4), num('FORGE_BURST', 4)),
-    forgeDay: new DailyCount(num('FORGE_PER_DAY_PLAYER', 150)),
+    forgeIp: new Limiter(num('FORGE_PER_MIN_IP', 0), num('FORGE_BURST', 4)),
+    forgePlayer: new Limiter(num('FORGE_PER_MIN_PLAYER', 0), num('FORGE_BURST', 4)),
+    forgeDay: new DailyCount(num('FORGE_PER_DAY_PLAYER', 0)),   // 0 = no limit (the default for the forge)
     speechIp: new Limiter(num('SPEECH_PER_MIN_IP', 40), 10),
     speechPlayer: new Limiter(num('SPEECH_PER_MIN_PLAYER', 30), 8),
     otherIp: new Limiter(num('API_PER_MIN_IP', 240), 60),
