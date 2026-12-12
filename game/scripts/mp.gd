@@ -570,6 +570,7 @@ func hello(pname: String, their_version: String) -> void:
 		# a match is running: bring them straight in
 		var spawn := _spawn_pos(id)
 		welcome.rpc_id(id, mode, g().wave, g().kills, _enemy_list(), spawn, team_for(id), _weapon_list())
+		_send_world(id)   # WORLD: what burns, the ice and the rocks (world_react.gd)
 		_to_all(&"joined", [id], id)
 		_add_remote(id, spawn)
 
@@ -2053,3 +2054,30 @@ func sky(hour: float, cycle: bool, minutes_per_day: float, choice: String, insta
 	if choice in Game.TIME_CHOICES:
 		g().time_choice = choice
 	g().ui.lobby_refresh()
+
+
+# ---------------------------------------------------------------- world changes (world_react.gd)
+## The host decides what burns, freezes and rises; the others get each change and, when they join
+## during a match, the whole state once (after "welcome", on the same reliable channel).
+const MAX_WORLD_EVENTS := 400
+
+
+func world_events(list: Array) -> void:
+	if active and is_host and phase == "game" and not list.is_empty():
+		_to_all(&"rworld", [list])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rworld(list: Array) -> void:
+	if phase == "game" and list.size() <= MAX_WORLD_EVENTS:
+		g().spells.world.net_apply(list)
+
+
+func _send_world(id: int) -> void:
+	rworld_full.rpc_id(id, g().spells.world.pack())
+
+
+@rpc("authority", "call_remote", "reliable")
+func rworld_full(st: Dictionary) -> void:
+	if phase == "game":
+		g().spells.world.unpack(st)

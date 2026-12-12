@@ -98,6 +98,9 @@ func take_damage(amount: float, source: Actor = null, color := Color.WHITE, sile
 	if source and source != self:
 		amount *= source.damage_mul()
 	last_element = el_hint if el_hint != "" else Creatures.element_of(color)
+	# WORLD hook (world_react.gd): wet, frozen, burning and poisoned targets react to the element
+	if Game.I.spells and Game.I.spells.world:
+		amount = Game.I.spells.world.on_damage(self, amount, source, last_element)
 	if not resist.is_empty():
 		amount *= float(resist.get(last_element, 1.0))
 		if amount <= 0.0:
