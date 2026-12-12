@@ -143,12 +143,15 @@ func _build_body() -> void:
 	_body_weapon()
 
 
-## Puts every visual under n on a render layer (FP_LAYER or BODY_LAYER).
+## Puts every visual under n on a render layer (FP_LAYER or BODY_LAYER). Nodes with the meta
+## "own_layer" keep theirs (morph wings and tail, which the player's own view may show).
 static func set_layer(n: Node, mask: int) -> void:
+	if n.has_meta("own_layer"):
+		return
 	if n is VisualInstance3D:
 		(n as VisualInstance3D).layers = mask
-	for vi in n.find_children("*", "VisualInstance3D", true, false):
-		(vi as VisualInstance3D).layers = mask
+	for c in n.get_children():
+		set_layer(c, mask)
 
 
 ## After parts were added to the body or the arms (weapons, morph parts): puts them on their layers.
