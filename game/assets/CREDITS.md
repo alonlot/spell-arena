@@ -85,6 +85,8 @@ loudness-matches the takes). Generated categories:
 - Voices (wordless): `grunt`, `pain`, `death`, `chant`, `whisper`
 - Interface: `page`, `forged`, `horn`, `fanfare`, `pickup`, `enchant`, `heartbeat`, `fizzle`
 - Ambience loops: `amb_wind`, `amb_forest`, `amb_river`, `amb_torch`, `amb_battle`
+- Dungeons: ambience loops `amb_cave`, `amb_crypt`, `amb_flood`; `drip`, `growl`, `stone_grind` (coffin lids),
+  traps `spikes`, `pendulum`, `firejet`, `rockfall`; `chest`; the portal loop `beam_portal`
 
 ## Sound effects (CC0), https://opengameart.org
 
@@ -120,6 +122,8 @@ From OpenGameArt.org, all CC0 (public domain); credit is not required but given 
 - Battle: "Laments of the War" by Cethiel, https://opengameart.org/content/laments-of-the-war
 - Boss: "Epic Boss Battle" by Juhani Junkala (SubspaceAudio), https://opengameart.org/content/boss-battle-music
 - Boss: "Fantasy Choir 3" from "Fantasy Choir - 3 orchestral pieces" by cesisco, https://opengameart.org/content/fantasy-choir-3-orchestral-pieces
+- Dungeon: "Dungeon Ambience" by yd, https://opengameart.org/content/dungeon-ambience
+- Dungeon: "Echoes of the Past" by isaiah658, https://opengameart.org/content/echoes-of-the-past
 
 Generated for this game with the ElevenLabs sound generation API (the prompts are in `make_music.py`):
 
@@ -133,3 +137,5 @@ Generated for this game with the ElevenLabs sound generation API (the prompts ar
 - Skeleton, base body mesh and animations: Universal Animation Library and Universal Animation Library 2 by Quaternius (CC0), https://quaternius.com, downloaded from https://opengameart.org. Clips are retargeted and baked into `models/chars/char_anims.glb` by `game/tools/blender/make_char_anims.py`.
 - Armor, robes, hoods, hats, beards, capes and the training dummy are built on that body by `game/tools/blender/make_skinned_chars.py`.
 - Character textures in `textures/chars/` are made by `game/tools/make_char_textures.py` from: ambientCG Chainmail004 (CC0, https://ambientcg.com); Poly Haven poly_wool_herringbone, rough_linen, velour_velvet, brown_leather, hessian_230 (CC0, https://polyhaven.com); steel and dark steel are procedural.
+- Dungeons (scripts/dungeon_gen.gd, dungeon_kit.gd, structures.gd entrances): all geometry, the cobweb and rune
+  textures and the barrier and portal shaders are made in code; they reuse the textures and models listed above.

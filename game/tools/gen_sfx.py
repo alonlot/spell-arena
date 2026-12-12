@@ -169,8 +169,26 @@ AMB = {
 for k, t in AMB.items():
     add(k, 1, 22.0, 0.3, 'amb', t)
 
+# dungeons (dungeon.gd, audio.gd): ambience per theme, drips, distant growls, traps, chests, portal
+DUNGEON_AMB = {
+    'amb_cave': 'Deep cave ambience: low hollow wind moaning softly through long rock tunnels, slow water drips echoing in a huge cavern, a faint distant rumble, no music.',
+    'amb_crypt': 'Ancient underground crypt ambience: deep low droning air in stone halls, faint distant ghostly moaning wind, an occasional soft stone creak and slow echoing drips, no music, no words.',
+    'amb_flood': 'Flooded underground stone ruins ambience: water lapping softly against old walls, steady trickling and dripping echoing in a large stone hall, no music.',
+}
+for k, t in DUNGEON_AMB.items():
+    add(k, 1, 22.0, 0.3, 'amb', t)
+add('drip', 1, 6.0, 0.6, 'slice:6', 'Single water drops falling into a small puddle in a quiet echoing stone cave, about six clear separate drips with pauses between them.')
+add('growl', 1, 3.0, 0.5, 'one', 'A monster growling far away down dark dungeon corridors: deep guttural snarl, distant and muffled, long echoing cave reverb tail. No music.')
+add('stone_grind', 1, 2.5, 0.5, 'one', 'Heavy stone coffin lid scraping and sliding open: deep stone grinding scrape then a dull thud.' + DRY)
+add('spikes', 1, 1.2, 0.6, 'one', 'Spike trap springing up from a stone floor: a sharp metallic shing of many iron spikes shooting up at once with a mechanical clack.' + DRY)
+add('firejet', 1, 2.2, 0.5, 'one', 'Fire trap: a gas hiss ignites into a roaring jet of flame blasting out of a stone wall nozzle for a second, then cutting off.' + FX)
+add('rockfall', 1, 3.0, 0.5, 'one', 'Rocks breaking loose from a cave ceiling: a sharp crack of stone, then a heavy crash of boulders and gravel hitting a stone floor.' + FX)
+add('chest', 1, 2.0, 0.6, 'one', 'Old heavy wooden treasure chest opening: rusty iron hinges creaking as the wooden lid lifts, a soft clink of gold coins inside.' + DRY)
+add('pendulum', 1, 1.6, 0.6, 'one', 'A huge pendulum blade trap swinging past: a heavy deep whoosh of a large steel blade cutting the air and a creak of its iron chain.' + DRY)
+add('beam_portal', 1, 5.0, 0.4, 'loop', 'Continuous seamless loop: a magical portal humming, deep swirling energy hum with soft shimmering tones, even level.' + DRY)
+
 # loudness targets (LUFS) by category prefix; first match wins
-LUFS = [('amb_', -24), ('fly_', -20), ('beam_', -18), ('step_', -24), ('boom', -13), ('blast_', -13), ('thunder', -15),
+LUFS = [('drip', -26), ('growl', -24), ('amb_', -24), ('fly_', -20), ('beam_', -18), ('step_', -24), ('boom', -13), ('blast_', -13), ('thunder', -15),
         ('cast_', -16), ('imp_', -15), ('rain_', -16), ('grunt', -18), ('pain', -18), ('death', -17), ('chant', -20),
         ('whisper', -19), ('page', -20), ('heartbeat', -18), ('horn', -15), ('fanfare', -16), ('forged', -16),
         ('hit_', -15), ('swing', -17), ('bow', -17), ('bodyfall', -16), ('', -16)]
@@ -415,9 +433,11 @@ def write_ogg(x, dst, q=5):
 
 
 def cmd_process(args):
+    """process [names...]: with names, only those entries are (re)written and nothing else is removed."""
     os.makedirs(OUT, exist_ok=True)
+    only = [a for a in args if not a.startswith('--')]
     for f in glob.glob(os.path.join(OUT, '*_g*.ogg')):
-        if re.search(r'_g\d+\.ogg$', f):
+        if re.search(r'_g\d+\.ogg$', f) and (not only or re.sub(r'_g\d+\.ogg$', '', os.path.basename(f)) in [cat_of(n) for n in only]):
             os.remove(f)
     reject = set()
     rj = os.path.join(HERE, 'gen_sfx_reject.txt')
@@ -425,6 +445,8 @@ def cmd_process(args):
         reject = {l.strip() for l in open(rj) if l.strip() and not l.startswith('#')}
     count = {}
     for name, (takes, dur, infl, kind, text) in E.items():
+        if only and name not in only:
+            continue
         cat = cat_of(name)
         target = pick(LUFS, cat)
         mx = pick(MAXLEN, cat)

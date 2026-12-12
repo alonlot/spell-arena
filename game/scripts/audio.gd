@@ -533,6 +533,8 @@ func duck(db: float, delay := 0.0) -> void:
 
 
 func _surface(pos: Vector3) -> String:
+	if pos.y > 150.0:
+		return "step_stone" if _bank.has("step_stone") else "step"   # dungeons
 	var c := TD.CASTLE
 	if TD.rect_dist(pos.x, pos.z, c.x, c.z, c.hw, c.hd) <= 0.0:
 		return "step_stone" if _bank.has("step_stone") else "step"
@@ -596,6 +598,8 @@ func _process(dt: float) -> void:
 
 
 func _update_zones() -> void:
+	if _dungeon_zones():
+		return
 	var l := _listener()
 	var c := TD.CASTLE
 	var in_castle := 1.0 - clampf(TD.rect_dist(l.x, l.z, c.x, c.z, c.hw, c.hd) / 14.0, 0.0, 1.0)
@@ -808,3 +812,79 @@ func _crackle(dur: float) -> PackedFloat32Array:
 		var t := float(i) / n
 		out[i] = v * (0.6 + 0.4 * sign(sin(t * 300.0))) * exp(-t * 3.0)
 	return out
+
+
+# ---------------------------------------------------------------- dungeons
+## Underground: the vale ambience gives way to the dungeon's own bed (cave wind, crypt drone or
+## lapping water), drips fall close by, something growls far off, and the reverb opens into a
+## long stone echo. dungeon.gd calls set_dungeon(theme) on the way in and set_dungeon("") out.
+const DG_AMB := {"caves": "amb_cave", "crypt": "amb_crypt", "ruins": "amb_flood"}
+const DG_VERB := {"caves": [0.9, 0.32, 0.35], "crypt": [0.8, 0.27, 0.5], "ruins": [0.86, 0.3, 0.42]}
+var dungeon_theme := ""
+var _dg_drip_t := 2.0
+var _dg_growl_t := 12.0
+
+
+func set_dungeon(theme: String) -> void:
+	dungeon_theme = theme
+	for n in DG_AMB.values():
+		if not _amb.has(n):
+			var p := AudioStreamPlayer.new()
+			p.bus = "Amb"
+			p.stream = _pick(n)
+			p.volume_db = -60.0
+			add_child(p)
+			_amb[n] = p
+			_amb_vol[n] = -60.0
+	_zone_t = 0.0
+
+
+func _dungeon_zones() -> bool:
+	for n in DG_AMB.values():
+		if _amb_vol.has(n):
+			_amb_vol[n] = -60.0
+	if dungeon_theme == "":
+		return false
+	for n in AMB:
+		_amb_vol[n] = -60.0
+	var mine: String = DG_AMB.get(dungeon_theme, "amb_crypt")
+	if _amb.has(mine):
+		_amb_vol[mine] = -13.0
+		var p: AudioStreamPlayer = _amb[mine]
+		if p.stream and not p.playing:
+			p.play(randf() * 8.0)
+	var z := "dg_" + dungeon_theme
+	if z != _zone and _reverb:
+		_zone = z
+		var v: Array = DG_VERB.get(dungeon_theme, [0.85, 0.3, 0.45])
+		var tw := create_tween().set_parallel()
+		tw.tween_property(_reverb, "room_size", v[0], 1.5)
+		tw.tween_property(_reverb, "wet", v[1], 1.5)
+		tw.tween_property(_reverb, "damping", v[2], 1.5)
+	var l := _listener()
+	_dg_drip_t -= 0.25
+	if _dg_drip_t <= 0.0:
+		_dg_drip_t = randf_range(1.5, 4.5) if dungeon_theme != "ruins" else randf_range(0.8, 2.5)
+		sfx("drip", l + Vector3(randf_range(-9, 9), 3.0, randf_range(-9, 9)), randf_range(0.5, 1.0), randf_range(0.85, 1.25))
+	_dg_growl_t -= 0.25
+	if _dg_growl_t <= 0.0:
+		_dg_growl_t = randf_range(18.0, 40.0)
+		var a := randf() * TAU
+		sfx("growl", l + Vector3(cos(a) * 30.0, 0.0, sin(a) * 30.0), 0.7, randf_range(0.8, 1.1))
+	return true
+
+
+## A looping 3D sound attached to a node (a portal hum); null if the sound is missing.
+func loop_on(node: Node3D, cat: String, vol_db := -6.0, max_d := 30.0) -> AudioStreamPlayer3D:
+	var st := _pick(cat)
+	if st == null:
+		return null
+	var p := AudioStreamPlayer3D.new()
+	p.stream = st
+	p.bus = "SFX"
+	p.volume_db = vol_db
+	p.max_distance = max_d
+	p.unit_size = 4.0
+	node.add_child(p)
+	p.play()
+	return p

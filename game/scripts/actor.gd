@@ -263,7 +263,7 @@ func integrate(dt: float, wish_vel := Vector3.INF, accel := 50.0) -> void:
 	var lim := TD.PLAY_HALF
 	global_position.x = clampf(global_position.x, -lim, lim)
 	global_position.z = clampf(global_position.z, -lim, lim)
-	if global_position.y > 60.0:
+	if global_position.y > 60.0 and global_position.y < 150.0:   # dungeons live above y = 150
 		global_position.y = 60.0
 		velocity.y = minf(0.0, velocity.y)
 

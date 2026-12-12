@@ -85,7 +85,7 @@ const RATES := {
 	"pstate": [30.0, 45.0], "cast": [4.0, 8.0], "strike": [5.0, 8.0], "chat": [1.0, 5.0],
 	"weapon": [2.0, 6.0], "ping": [6.0, 12.0], "lobby": [4.0, 10.0], "sounds": [0.5, 3.0],
 }
-const MODES := ["coop", "pvp", "practice"]
+const MODES := ["coop", "dungeon", "pvp", "practice"]
 
 var active := false
 var is_host := false
@@ -245,16 +245,16 @@ func _peer_rtt(id: int) -> float:
 
 
 static func _mode_name(m: String) -> String:
-	return {"coop": "co-op battle", "pvp": "PvP arena", "practice": "practice"}.get(m, m)
+	return {"coop": "co-op battle", "dungeon": "dungeons", "pvp": "PvP arena", "practice": "practice"}.get(m, m)
 
 
 ## Title case for menus and the scoreboard.
 static func mode_title(m: String) -> String:
-	return {"coop": "Co-op battle", "pvp": "PvP arena", "practice": "Practice"}.get(m, m)
+	return {"coop": "Co-op battle", "dungeon": "Dungeons", "pvp": "PvP arena", "practice": "Practice"}.get(m, m)
 
 
 static func _game_mode(m: String) -> String:
-	return {"coop": "battle", "pvp": "pvp", "practice": "practice"}.get(m, "battle")
+	return {"coop": "battle", "dungeon": "dungeon", "pvp": "pvp", "practice": "practice"}.get(m, "battle")
 
 
 ## Host: send to every accepted player (not to connections that are still saying hello).
@@ -725,6 +725,8 @@ func _enemy_list() -> Array:
 
 func _spawn_pos(peer: int) -> Vector3:
 	var sp: Dictionary = g().structures.spawn_points
+	if mode == "dungeon" and g().dungeon.spawn_pos(peer) != Vector3.INF:
+		return g().dungeon.spawn_pos(peer)   # dungeon hook: rise again in the entrance hall
 	match mode:
 		"pvp":
 			return g().spawn_point(20.0, 60.0)
