@@ -27,6 +27,7 @@ const MAX_PER_LAYER := 300
 const MAX_PER_SET := 1500
 const MAX_LIVE := 24000
 const MAX_LIGHTS := 6
+const MAX_SETS := 96         # attach() returns null past this (e.g. a rain of 40 projectiles)
 
 # kind -> atlas tile (column, row), optional second tile / variant count, default orientation, draw mode, blend
 const KINDS := {
@@ -72,7 +73,8 @@ var _lod_t := 0.0
 ## Spawns the layers of one phase. target: a Node3D to follow (projectile, hand, beam start) or a
 ## Vector3. palette: [c1, c2, c3] as Color or "#hex". seed: per spell (see seed_of).
 ## opts: dir (Vector3, emitter forward), scale (radius/speed multiplier), duration (seconds a stream
-## emits; flight streams run until the target is freed or stop() is called), line (beam length).
+## emits; flight streams run until the target is freed or stop() is called), line (beam length),
+## density (0.05-2, particle count multiplier: use about 1/sqrt(n) when n projectiles share the layers).
 ## Returns the set node (or null when nothing matched).
 static func attach(phase: String, layers, target, palette: Array, seed := 0, opts := {}) -> Node3D:
 	if not (layers is Array) or layers.is_empty():
@@ -86,7 +88,7 @@ static func attach(phase: String, layers, target, palette: Array, seed := 0, opt
 	if picked.is_empty():
 		return null
 	var mgr := _manager(target if target is Node else null)
-	if mgr == null:
+	if mgr == null or mgr._sets.size() >= MAX_SETS:
 		return null
 	return mgr._spawn(phase, picked, target, _palette(palette, seed), seed, opts)
 
@@ -578,16 +580,20 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 	var root := Node3D.new()
 	root.name = "Layers_" + phase
 	add_child(root)
-	var tnode: Node3D = target if target is Node3D and is_instance_valid(target) else null
+	var tnode: Node3D = target if target is Node3D and is_instance_valid(target) and target.is_inside_tree() else null
 	var pos: Vector3 = tnode.global_position if tnode else (target if target is Vector3 else Vector3.ZERO)
 	var dir: Vector3 = opts.get("dir", Vector3.ZERO) if opts.get("dir", null) is Vector3 else Vector3.ZERO
 	if dir.length_squared() < 1e-6 and tnode:
 		dir = -tnode.global_basis.z
 	if dir.length_squared() < 1e-6:
 		dir = Vector3.FORWARD
-	root.global_position = pos
+	if root.is_inside_tree():
+		root.global_position = pos
+	else:
+		root.position = pos
 	root.basis = Basis.looking_at(dir.normalized(), Vector3.UP if absf(dir.normalized().y) < 0.98 else Vector3.RIGHT)
 	var scale := clampf(float(opts.get("scale", 1.0)), 0.2, 4.0)
+	var density := clampf(float(opts.get("density", 1.0)), 0.05, 2.0)
 	var line := clampf(float(opts.get("line", 0.0)), 0.0, 120.0)
 	var dur := clampf(float(opts.get("duration", 0.0)), 0.0, 30.0)
 	# budget: requested particles vs what is left
@@ -595,7 +601,7 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 	for l in layers:
 		want += _amount(l)
 	var room := maxi(0, MAX_LIVE - _live)
-	var k := clampf(minf(float(MAX_PER_SET) / maxf(want, 1.0), float(room) / maxf(want, 1.0)), 0.12, 1.0)
+	var k := clampf(minf(float(MAX_PER_SET) / maxf(want, 1.0), float(room) / maxf(want, 1.0)), 0.12, 1.0) * density
 	var total := 0
 	var max_life := 0.2
 	var stream := false

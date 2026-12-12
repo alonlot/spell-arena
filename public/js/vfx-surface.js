@@ -11,7 +11,7 @@
 
 export const MAX_LEN = 300;
 export const MAX_NODES = 150;
-export const MAX_DEPTH = 24;
+export const MAX_DEPTH = 64;   // grammar recursion (about 5 per nesting level)
 export const MAX_NUM = 10000;
 
 export const VARS = { uv: 2, p: 3, t: 1, r: 1, a: 1, fres: 1, seed: 1, c1: 3, c2: 3, c3: 3, pi: 1 };

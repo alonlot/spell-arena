@@ -175,10 +175,9 @@ def feather():
     w = 0.34 * np.sin(np.clip((yy - 0.12) / 0.9, 0, 1) * np.pi) ** 0.6
     vane = (np.abs(X) < w) & (yy > 0.12) & (yy < 0.99)
     barbs = 0.5 + 0.5 * np.sin((Y * 1.0 - np.abs(X) * 0.9) * 120.0)
-    gaps = fbm(X * 0.4, Y * 3.0, 61, 3.0)
-    cut = (gaps > 0.62) & (np.abs(X) > w * 0.4)
-    edge = np.clip((w - np.abs(X)) / 0.06, 0, 1)
-    a = np.maximum(vane * ~cut * (0.55 + 0.45 * edge), shaft)
+    notch = 0.05 * (0.5 + 0.5 * np.sin(Y * 23.0)) * sstep(0.3, 0.9, np.abs(X) / (w + 1e-4))
+    edge = np.clip((w - notch - np.abs(X)) / 0.05, 0, 1)
+    a = np.maximum(vane * (0.6 + 0.4 * edge) * edge, shaft)
     shade = 0.75 + 0.2 * barbs - 0.2 * (1 - edge) + 0.15 * shaft
     return out(shade, a)
 

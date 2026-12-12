@@ -63,6 +63,7 @@ const SPELLS := [
 	},
 	{
 		"name": "River of Runes", "element": "holy", "colors": ["#ffc040", "#fff2c0"],
+		"zone_vfx": {"surface": {"color": "c1 * (smoothstep(0.04, 0.0, abs(r - 0.92)) + smoothstep(0.03, 0.0, abs(r - 0.75)) + step(0.8, stripes(polar(rot(uv - 0.5, t * 0.4)).y, 16.0)) * step(0.76, r) * step(r, 0.91)) + c2 * 0.5 * exp(-r * 5.0)", "glow": "2.0"}},
 		"vfx": {"accent": "#ff7a20",
 			"surface": {"color": "mix(c1, c2, pow(fres, 0.5)) * (0.55 + 0.45 * stripes(uv.y * 6.0 - t * 2.5, 1.0)) + c3 * 0.6 * pow(ridged(p * 3.0 - vec3(t * 3.0, 0, 0)), 4.0)", "alpha": "0.4 + 0.6 * fres", "glow": "1.8"},
 			"form": [{"prim": "rune", "scale": 0.9, "material": "core", "color": "c1", "spin": [0, 0, 0.5]}, {"prim": "sphere", "scale": 0.4, "material": "core", "color": "c2"},
@@ -132,6 +133,7 @@ func _initialize() -> void:
 	VfxLayers.parent_node = world
 	idx = maxi(only, 0)
 	if stress:
+		await process_frame
 		_stress_start()
 	else:
 		_stage(idx)
@@ -276,7 +278,7 @@ func _step_spell() -> void:
 func _zone(spell: Dictionary, at: Vector3) -> void:
 	var pal := SpellLook.palette(spell)
 	var sd := SpellLook.seed_of(spell)
-	var x := SpellLook.ext(spell)
+	var x := SpellLook.ext(spell, {"vfx": spell.get("zone_vfx", {})})     # an effect's own vfx wins
 	var m := SpellShader.material_for(x.get("surface", {}), pal, "disc", sd)
 	if m:
 		var disc := MeshInstance3D.new()

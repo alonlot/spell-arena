@@ -6,7 +6,7 @@ extends RefCounted
 ## Security: the tokenizer accepts only numbers, whitelisted names and + - * / ( ) , . ; the parser
 ## type-checks everything and the code generator writes only its own text (numbers are re-printed,
 ## names are mapped to fixed identifiers). No loops, arrays, assignments or user identifiers.
-## Limits: 300 chars per expression, 150 nodes, depth 24, numbers <= 10000.
+## Limits: 300 chars per expression, 150 nodes, about 12 nesting levels, numbers <= 10000.
 ## The same grammar is in public/js/vfx-surface.js (server side); shared cases: scripts/vfx-surface-cases.json.
 ##
 ## Use:  var m := SpellShader.material_for(spell.vfx.surface, palette, "sphere")   # null = use the normal look
@@ -15,7 +15,7 @@ extends RefCounted
 
 const MAX_LEN := 300
 const MAX_NODES := 150
-const MAX_DEPTH := 24
+const MAX_DEPTH := 64     # grammar recursion (about 5 per nesting level)
 const MAX_NUM := 10000.0
 const VARIANTS := ["sphere", "billboard", "beam", "disc", "wall"]
 
