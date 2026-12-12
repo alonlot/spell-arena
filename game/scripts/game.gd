@@ -798,6 +798,8 @@ func on_spoken(text: String, via := "words") -> void:
 		cast_spell(sp, slots.find(sp))
 		ui.ptt_idle_later(2.5)
 		return
+	if page != 0:
+		show_page(0)   # a new spell is written on the Spell Creator page
 	_weave_begin("✧ Weaving \"%s\" ..." % words, Color("b45cff"))
 	var job := forge_fx.begin(words, Color("b45cff"))
 	ux_event.emit("forging", {words = words})

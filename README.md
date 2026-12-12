@@ -135,7 +135,7 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | Hold **V** or **Mouse 4** | Push to talk: speak a new spell or an enchantment (turns to the Spell Creator page) |
 | Say a spell's name | On a spell page: cast a spell from your book (Latin name or English meaning) |
 | **Mouse wheel** or **[ ]** | Turn the pages of the book in your hand |
-| **Enter** | Type instead of speaking |
+| **Enter** | The spell line: type a spell's name to cast it, or new words to forge a spell (see Typed spells) |
 | **Right click** or **Q** | Cast the spell on the open page (on the Creator page: the selected slot) |
 | **Left click** (hold to repeat) | Attack with your weapon |
 | **1–6** | Select a spell slot (the book turns to that spell) |
@@ -144,10 +144,32 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | **Tab** or **B** | Open the spellbook |
 | **M** | Map of the vale |
 | **Esc** | Pause |
-| **T** | Chat (network game) |
+| **T** | Chat (network game). A line that starts with **/** is a typed spell, not chat |
+| **O** | Offer the open spell page to the wizard you look at (network game) |
+| **Y** / **N** | Accept / decline a spell page someone offers you |
 | Hold **backtick** (`` ` ``) | Scoreboard (network game) |
 
 **Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
+
+## Tutorial
+
+Click **Tutorial** in the main menu (the game also offers it once, the first time you start it). It is a short lesson in the castle yard, about 3 to 5 minutes, one instruction at a time at the top of the screen:
+
+1. Walk and look around. 2. Open and close the big book (**Tab**). 3. Forge your first spell on the Spell Creator page (hold **V** and say "a ball of fire"). 4. Turn the pages to it. 5. Cast it by saying its name. 6. Cast it with **Q** or the right mouse button. 7. Hit three training dummies. 8. Forge a spell of another kind (a shield or helpers). 9. Cast it.
+
+Each step waits until you really did it. Without a microphone the lesson teaches typed spells instead. If the spell forge cannot be reached, the book gives you a ready spell and the lesson goes on. To skip it, press **Esc** and click **Skip tutorial**.
+
+## Typed spells
+
+For players with no microphone or in a noisy room. Press **Enter** to open the spell line, type, and press **Enter** again (**Esc** cancels). It works like speaking with **V**:
+
+- New words ("a storm of burning ravens") forge a new spell, written on a new page.
+- A spell's name or meaning ("Telum Ignis", "fire bolt") casts that spell, with the same forgiving match as the voice. The page that is open is matched most easily.
+- "Enchant my sword with ..." forges an enchantment for the weapon in your hand.
+
+In a network game **T** is the chat and **Enter** stays the spell line. A chat line that starts with **/** ("/a ball of fire") goes to the spell line, not to the other players.
+
+While the forge works (a few seconds), the Spell Creator page glows, your words are written on it, and runes of ink write themselves line by line, with a soft quill sound and small sparks. When the spell comes, the page binds with a flash and the book turns to it. If the forge fails, the ink fades and the page says why. You can move and fight the whole time.
 
 ## Spellbook
 
@@ -162,10 +184,28 @@ Every other page is one spell. Turn the pages with the mouse wheel. When the boo
 
 Press **Tab** to open the full book:
 
-- **Spells** tab: every spell Claude wrote, newest first. Put any spell into a slot. In the browser version you can also tear out the page.
+- **Spells** tab: every spell Claude wrote, newest first. Put any spell into a slot, **Pin** it, get its **Share code**, or **Tear out page** (the game asks first).
 - **Enchantments** tab: every enchantment. Apply one to the weapon in your hand (30 mana).
 
-The book is saved on the server in `data/spellbook.json` and `data/enchantments.json`, so it stays after a restart.
+### Your spellbook
+
+The native game saves your book on your computer in `user://spellbook.json` (Godot's user folder, for example `~/.local/share/godot/app_userdata/Spell Arena/` on Linux or `%APPDATA%\Godot\app_userdata\Spell Arena\` on Windows). It keeps the page order and your pins, and it loads when the game starts. The first time, the game takes over the spells your spell server remembers (`data/spellbook.json` of the server).
+
+- Every page read from the file goes through the same rules as a forged spell, so an edited file cannot make a spell stronger than the forge would.
+- The book holds 60 pages. When a new page comes into a full book, the oldest page that is not pinned leaves it (the game tells you which).
+- Tests and screenshots (`--autotest`, `--mptest`, `--shot`, a `tools/*.gd` script ...) never read or write your book. `--book <path>` makes the game use another file.
+- **Share code**: copies a short text (it starts with `SPELL1-`) that holds the spell. A friend pastes it in their book (**Add to my book**). The code is checked: a damaged, cut or too big code is refused, and the spell is cleaned like a forged one.
+
+The browser version keeps its book on the server, in `data/spellbook.json` and `data/enchantments.json`.
+
+## Trading spells
+
+In a network game you can give a spell page to another player:
+
+- Turn to the page, look at the other wizard (within 14 m) and press **O**. Or press **Esc** and use **Give page** (a list of pages and players).
+- The other player sees the offer at the top of the screen and presses **Y** (accept) or **N** (decline). An accepted page is copied into their book. You see their answer. An offer waits 30 seconds.
+- The host checks every offer: both players are in the match and near each other, at most one offer every 4 seconds per player, at most 3 offers waiting for one player, and the size. It cleans the spell with the same rules as any spell from another computer, and the receiving game cleans it again.
+- **Torn pages** (PvP): when you defeat another wizard, you may tear a page out of their book: the last forged spell they cast. It comes as an offer you can keep (**Y**) or leave (**N**). The enemy wizards of the battle and the dungeons only cast built-in spells, so they drop no pages.
 
 ## How the AI works
 
@@ -236,6 +276,10 @@ game/scripts/spell_shapes.gd Composed projectile bodies (vfx.form)
 game/scripts/spell_sounds.gd Downloads, caches and plays the generated spell sounds
 game/scripts/spell_lights.gd Pool of real lights shared by all spells
 game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation)
+game/scripts/spell_store.gd  The saved spellbook (user://spellbook.json) and spell share codes
+game/scripts/spell_trade.gd  Spell pages between players, torn pages (PvP)
+game/scripts/book_forge.gd   The forge wait shown in the hand-held book
+game/scripts/tutorial.gd     The guided first lesson
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
 game/scripts/voice.gd        Microphone push-to-talk
 game/shaders/                Terrain, water, foliage wind, grass, banners
@@ -250,12 +294,14 @@ cd game
 godot --headless --path . -- --autotest      # fights waves, casts every preset spell, swings every weapon
 tools/shot.sh out.png --start practice       # renders one screenshot (Linux, needs xvfb-run)
 # network test: start the host, then the client; each prints MPTEST lines, then PASS or FAIL, and quits
-# (also with --host pvp or --host practice)
+# (also with --host pvp or --host practice; co-op also checks spell trading, see scripts/trade_mptest.gd)
 godot --headless --path . -- --host coop --mptest host
 godot --headless --path . -- --join 127.0.0.1 --mptest client
 # the same with lag: a proxy adds 60 ms each way, the client joins through it
 python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
 godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
+# tutorial, typed spells, the forge wait, the saved book and share codes (fake forge, prints UX TEST DONE fails=0)
+godot --headless --path . --fixed-fps 30 -s res://tools/ux_test.gd -- --start practice --quality 1 --book user://ux_test_book.json
 # GDScript copy of the spell rules must match spell-schema.js (prints "mismatches 0")
 bash tools/check_spell_rules.sh
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
