@@ -948,6 +948,8 @@ func _build_typebox() -> void:
 	var v := VBoxContainer.new()
 	type_panel.add_child(v)
 	type_title = _label("", 17)
+	type_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	type_title.custom_minimum_size = Vector2(700, 0)
 	v.add_child(type_title)
 	type_edit = LineEdit.new()
 	type_edit.placeholder_text = "a storm of burning ravens that circle me"
@@ -1229,7 +1231,10 @@ func _build_chatbox() -> void:
 	chat_panel.visible = false
 	var v := VBoxContainer.new()
 	chat_panel.add_child(v)
-	v.add_child(_label("Chat (Enter sends, Esc closes). Start with / to cast or forge a spell: /a ball of fire", 16))
+	var ct := _label("Chat (Enter sends, Esc closes). Start with / to cast or forge a spell: /a ball of fire", 16)
+	ct.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ct.custom_minimum_size = Vector2(500, 0)
+	v.add_child(ct)
 	chat_edit = LineEdit.new()
 	chat_edit.max_length = MP.CHAT_MAX
 	chat_edit.add_theme_font_size_override("font_size", 19)
@@ -1519,6 +1524,7 @@ func _build_book_tools(right: VBoxContainer) -> void:
 	right.add_child(book_code)
 	book_msg = _rich(17)
 	book_msg.add_theme_color_override("default_color", Color(0.3, 0.17, 0.06))
+	book_msg.add_theme_constant_override("outline_size", 0)
 	book_msg.custom_minimum_size = Vector2(0, 26)
 	right.add_child(book_msg)
 	book_import = HBoxContainer.new()
