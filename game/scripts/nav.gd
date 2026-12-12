@@ -49,7 +49,6 @@ class Route:
 	var side := Vector3.ZERO
 	var partial := false
 	var last_ok := -100.0      # game time the route last moved its walker along
-	var used := false          # set by follow() when it steered this frame
 	var wide_until := -1.0     # search the whole valley until then (a chunked search found no full way)
 
 	func clear() -> void:
@@ -65,6 +64,7 @@ class Route:
 var valley_map := RID()
 var dungeon_map := RID()
 var _valley_regions: Array = []
+var _valley_meshes: Array = []
 var _chunk_of := {}              # Vector2i chunk -> region RID (valley)
 var _params := NavigationPathQueryParameters3D.new()
 var _result := NavigationPathQueryResult3D.new()
@@ -328,6 +328,7 @@ func _baked(meshes: Array, valley: bool, gen_id: int, ntris: int, geo_ms: float,
 			_chunk_of[_chunk_key(c)] = rg
 	if valley:
 		_valley_regions = regions
+		_valley_meshes = meshes
 		_valley_iter = NavigationServer3D.map_get_iteration_id(map)
 	else:
 		_dungeon_regions = regions
@@ -443,6 +444,8 @@ func _physics_process(_dt: float) -> void:
 			_valley_ok = true
 			_valley_iter = -1
 			print("nav: valley map ready")
+			if OS.get_cmdline_user_args().has("--navdebug"):
+				debug_overlay()
 	if _dungeon_iter >= 0 and not _dungeon_ok and not _dungeon_regions.is_empty() and NavigationServer3D.map_get_iteration_id(dungeon_map) != _dungeon_iter:
 		if _dungeon_regions.has(NavigationServer3D.map_get_closest_point_owner(dungeon_map, _dungeon_probe)):
 			_dungeon_ok = true
@@ -495,7 +498,6 @@ func follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: flo
 
 
 func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: float, jump_v: float) -> Vector3:
-	r.used = false
 	var pos := actor.global_position
 	var map := _map_at(pos)
 	if not map.is_valid() or Dungeon.in_zone(pos) != Dungeon.in_zone(dest):
@@ -584,7 +586,6 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 		wish = wish.limit_length(spd)
 	if hs > spd * 0.3:
 		r.last_ok = now
-	r.used = true
 	return wish
 
 
@@ -632,7 +633,8 @@ func _query(r: Route, map: RID, pos: Vector3, dest: Vector3, now: float) -> void
 	var wide := now < r.wide_until
 	var p := path(map, pos, dest, wide)
 	r.pts = p
-	r.i = 1 if p.size() > 1 else 0
+	# the first point is where it stands, put on the mesh: skip it unless it is off the mesh
+	r.i = 1 if p.size() > 1 and Vector2(p[0].x - pos.x, p[0].z - pos.z).length() < 1.0 else 0
 	r.map = map
 	r.goal = dest
 	r.t_query = now
@@ -660,3 +662,54 @@ func straight(r: Route) -> bool:
 func stats_line() -> String:
 	return "queries %d (%d whole-valley retries), avg %.0f us, max %d us, deferred %d; nav main-thread cost %.3f ms/frame (paths, following, separation) over %d frames; bake %s" % [
 		queries, wide_queries, float(query_us) / maxf(1.0, queries), query_max_us, skipped, follow_us / 1000.0 / maxf(1.0, frames), frames, str(bake_ms)]
+
+
+## Screenshots (--navdebug): the valley mesh drawn over the world in translucent cyan, and a few
+## paths from hard places into the castle yard and over the bridge in red.
+func debug_overlay() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for nm: NavigationMesh in _valley_meshes:
+		var v := nm.get_vertices()
+		for i in nm.get_polygon_count():
+			var poly := nm.get_polygon(i)
+			for k in range(1, poly.size() - 1):
+				for idx in [poly[0], poly[k + 1], poly[k]]:
+					st.add_vertex(v[idx] + Vector3(0, 0.12, 0))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.1, 0.9, 1.0, 0.45)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var c := TD.CASTLE
+	var yard := Vector3(c.x + 6.0, c.ground, c.z + 10.0)
+	var trips := [[Vector3(3, 0, -86), yard], [Vector3(-35, 0, -61), yard], [Vector3(36, 0, -73), yard], [Vector3(35, 0, -53), yard],
+		[Vector3(22, 0, TD.river_z(22.0) + 13.0), Vector3(22, 0, TD.river_z(22.0) - 14.0)]]
+	var red := StandardMaterial3D.new()
+	red.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	red.albedo_color = Color(1.0, 0.15, 0.1)
+	for t in trips:
+		var a: Vector3 = t[0]
+		var b: Vector3 = t[1]
+		a.y = TD.height_at(a.x, a.z)
+		if b.y == 0.0:
+			b.y = TD.height_at(b.x, b.z)
+		var p := path(valley_map, a, b, true)
+		for i in range(1, p.size()):
+			var seg := p[i] - p[i - 1]
+			if seg.length() < 0.05:
+				continue
+			var bx := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.6, 0.15, seg.length())
+			bx.mesh = bm
+			bx.material_override = red
+			add_child(bx)
+			bx.look_at_from_position((p[i] + p[i - 1]) * 0.5 + Vector3(0, 0.35, 0), p[i] + Vector3(0, 0.35, 0), Vector3.UP if absf(seg.normalized().y) < 0.95 else Vector3.RIGHT)
+		print("nav debug: path ", a.snapped(Vector3.ONE), " -> ", b.snapped(Vector3.ONE), ": ", p.size(), " points")
+
