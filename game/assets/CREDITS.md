@@ -92,3 +92,25 @@ The CC0 files `sfx/<category>_<n>.ogg` play as extra variations next to the gene
 - Fire Staff Sound Effects (LEGIT Audio), /content/fire-staff-sound-effects
 - Fire Crackling, /content/fire-crackling
 - Swishes Sound Pack, /content/swishes-sound-pack
+
+## Music
+
+The files in `music/` are converted, trimmed and loudness-matched by `game/tools/make_music.py` and played by `game/scripts/music.gd`.
+
+From OpenGameArt.org, all CC0 (public domain); credit is not required but given gladly:
+
+- Menu: "Fantasy Orchestral Theme" by Joth, https://opengameart.org/content/fantasy-orchestral-theme
+- Explore: "Medieval: The Bard's Tale" (loop version) by RandomMind, https://opengameart.org/content/medieval-the-bards-tale
+- Explore: "Medieval: The Old Tower Inn" (loop version) by RandomMind, https://opengameart.org/content/medieval-the-old-tower-inn
+- Explore: "Fantasy: Rising Moon" by RandomMind, https://opengameart.org/content/fantasy-rising-moon
+- Explore: "The Field Of Dreams" by pauliuw, https://opengameart.org/content/the-field-of-dreams
+- Battle: "Battle Theme A" by The Cynic Project (cynicmusic.com, pixelsphere.org), https://opengameart.org/content/battle-theme-a
+- Battle: "Determined Pursuit (epic orchestra loop)" by Emma_MA, https://opengameart.org/content/determined-pursuit-epic-orchestra-loop
+- Battle: "Fantasy Choir 2" from "Fantasy Choir - 3 orchestral pieces" by cesisco, https://opengameart.org/content/fantasy-choir-3-orchestral-pieces
+- Battle: "Laments of the War" by Cethiel, https://opengameart.org/content/laments-of-the-war
+- Boss: "Epic Boss Battle" by Juhani Junkala (SubspaceAudio), https://opengameart.org/content/boss-battle-music
+- Boss: "Fantasy Choir 3" from "Fantasy Choir - 3 orchestral pieces" by cesisco, https://opengameart.org/content/fantasy-choir-3-orchestral-pieces
+
+Generated for this game with the ElevenLabs sound generation API (the prompts are in `make_music.py`):
+
+- Stings: `sting_wave_start.ogg` (war horn), `sting_wave_clear.ogg` (victory fanfare), `sting_defeat.ogg` (defeat)
