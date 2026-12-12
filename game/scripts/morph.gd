@@ -951,7 +951,10 @@ func finish(_instant: bool) -> void:
 			c.queue_free()
 	claws.clear()
 	if is_instance_valid(horns):
-		horns.get_parent().queue_free() if horns.get_parent() is BoneAttachment3D else horns.queue_free()
+		if horns.get_parent() is BoneAttachment3D:
+			horns.get_parent().queue_free()
+		else:
+			horns.queue_free()
 	horns = null
 	if is_instance_valid(actor) and _floor_angle >= 0.0 and actor is CharacterBody3D:
 		(actor as CharacterBody3D).floor_max_angle = _floor_angle

@@ -348,7 +348,7 @@ func _watch_kinds(g: Game) -> void:
 		kseen["morph_" + who] = "%s (%d meshes)" % [",".join(m.parts), meshes]
 	var ours := 0
 	for a in g.actors:
-		if a is Enemy and a.alive and a.team == g.player.team:
+		if a is Enemy and a.alive and a.net_opts.get("summoned", false):
 			ours += 1
 	kseen.creatures = maxi(int(kseen.get("creatures", 0)), ours)
 	for d in k.decoys:
