@@ -32,7 +32,7 @@ PREVIEW = {
     'c_trim': ('linen', (0.85, 0.7, 0.3), 0.7, 0.0), 'c_robe': ('wool', (0.25, 0.15, 0.45), 0.9, 0.0),
     'c_robe_trim': ('linen', (0.85, 0.65, 0.3), 0.7, 0.0), 'c_leather': ('leather', (0.4, 0.25, 0.15), 0.6, 0.0),
     'c_dark_cloth': ('wool', (0.12, 0.1, 0.09), 0.9, 0.0), 'c_skin': (None, (0.72, 0.52, 0.42), 0.55, 0.0),
-    'c_beard': (None, (0.78, 0.77, 0.75), 0.9, 0.0), 'c_eye': (None, (0.5, 0.9, 1.0), 0.3, 0.0),
+    'c_beard': (None, (0.62, 0.6, 0.57), 0.9, 0.0), 'c_eye': (None, (0.5, 0.9, 1.0), 0.3, 0.0),
     'c_brass': (None, (0.85, 0.62, 0.3), 0.3, 1.0), 'c_visor': (None, (0.02, 0.02, 0.02), 0.8, 0.0),
     'c_cape': ('wool', (0.4, 0.08, 0.08), 0.9, 0.0), 'c_plume': ('velvet', (0.7, 0.1, 0.1), 0.8, 0.0),
     'c_hat': ('wool', (0.25, 0.15, 0.45), 0.9, 0.0), 'c_wood': ('medieval_wood', (0.5, 0.35, 0.2), 0.8, 0.0),
@@ -889,23 +889,26 @@ def build_wizard(name='wizard', archmage=False, hat=True):
             zz = z - (0.03 * (0.5 + 0.5 * math.cos(a * 8)) if k == len(mz) - 1 else 0.0) + 0.05 * t * abs(math.sin(a)) ** 2
             ring.append(Vector((math.sin(a) * r, 0.01 - math.cos(a) * r, zz)))
         mr.append(ring)
-    mant.loft(mr, lambda i, j: trim_m if i == len(mz) - 2 else robe_m)
+    hem_m = 'c_fur' if archmage else trim_m
+    mant.loft(mr, lambda i, j: hem_m if i >= len(mz) - (3 if archmage else 2) else robe_m)
     weights_from_body(base, mant, 6)
     P.append(mant)
     # beard and glowing eyes
     beard = Piece('beard')
     br = []
-    for k in range(8):
-        t = k / 7
-        z = hc.z - 0.045 - 0.25 * t
-        w = 0.068 * (1 - t ** 1.6 * 0.8) + 0.012 * math.sin(t * math.pi)
-        d = 0.045 * (1 - t * 0.5)
-        y = hc.y - hr.y * 0.62 - 0.03 * t
+    nk = 10
+    blen = 0.34 if archmage else 0.27
+    for k in range(nk):
+        t = k / (nk - 1)
+        z = hc.z - 0.04 - blen * t
+        w = 0.066 * (1 - t) ** 0.75 + 0.007 + 0.01 * math.sin(t * math.pi)
+        d = 0.038 * (1 - 0.65 * t) + 0.008
+        y = hc.y - hr.y * 0.6 - 0.055 * math.sin(t * math.pi * 0.6)
         ring = []
-        for j in range(14):
-            a = TAU * j / 14
-            wav = 1.0 + 0.08 * math.sin(a * 5 + k * 1.3) * t
-            ring.append(Vector((hc.x + math.sin(a) * w * wav, y + 0.02 - math.cos(a) * d * wav - 0.02 * t * t, z)))
+        for j in range(16):
+            a = TAU * j / 16
+            wav = 1.0 + (0.1 * math.sin(a * 7 + k * 0.9) + 0.05 * math.sin(a * 11 - k * 1.7)) * (0.3 + t)
+            ring.append(Vector((hc.x + math.sin(a) * w * wav, y + 0.015 - math.cos(a) * d * wav, z)))
         br.append(ring)
     ids = beard.loft(br, lambda i, j: 'c_beard')
     beard.cap(ids[-1], (hc.x, br[-1][0].y + 0.01, br[-1][0].z - 0.03), 'c_beard')
@@ -954,14 +957,6 @@ def build_wizard(name='wizard', archmage=False, hat=True):
             g = sphere_piece('gem', (hc.x + math.sin(a) * 0.14, hc.y + 0.01 - math.cos(a) * 0.14, top + 0.025), (0.012, 0.012, 0.014), 'c_gem', 8, 5)
             rigid(g, {'Head': 1.0})
             P.append(g)
-        # fur collar
-        fc = Piece('collar')
-        rr = []
-        for k, (z, rx, ry) in enumerate(((1.58, 0.13, 0.12), (1.53, 0.2, 0.15), (1.47, 0.27, 0.19), (1.43, 0.30, 0.2))):
-            rr.append([Vector((math.sin(a) * rx * (1 + 0.04 * math.sin(a * 13)), 0.015 - math.cos(a) * ry, z)) for a in np.linspace(0, TAU, n, endpoint=False)])
-        fc.loft(rr, lambda i, j: 'c_fur')
-        weights_from_body(base, fc, 6)
-        P.append(fc)
 
     def body_mat(f, doms, zc, src):
         d = max(set(doms), key=doms.count)

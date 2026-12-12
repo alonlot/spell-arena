@@ -15,6 +15,8 @@ const SK := "Armature/Skeleton3D"
 const ANIMS := "res://assets/models/chars/char_anims.glb"
 const MODELS := "res://assets/models/chars/%s.glb"
 const LOOPS := ["idle", "idle_sword", "idle_shield", "walk", "jog", "sprint", "jump_loop", "cast_idle", "stun", "levitate", "panic", "crouch_idle"]
+## Long weapons held upright in the fist; the rest are held like a sword.
+const POLES := ["staff", "spear", "bow"]
 const FULL := ["sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch"]
 const ACTS := ["cast_enter", "cast_idle", "cast_shoot", "throw", "sword_a", "sword_b", "sword_c", "hit_chest", "hit_head", "stagger", "shield_bash", "block", "punch"]
 const BASES := ["loco", "fall", "land", "stun", "levitate", "panic", "knockdown", "get_up", "death", "death_fly",
@@ -55,6 +57,7 @@ var skeleton: Skeleton3D
 var tree: AnimationTree
 var mod: RigMod
 var shield: Node3D
+var _guard_w := 0.85
 var _built := false
 var _variant := ""
 var _grip_r: BoneAttachment3D
@@ -156,6 +159,7 @@ func _build() -> void:
 	_grip_l = _attach("lowerarm_l", _shield_transform())
 	if kind == "knight":
 		var sh := Mats.model("res://assets/models/kite_shield.glb")
+		sh.scale = Vector3.ONE * 0.75
 		_grip_l.get_child(0).add_child(sh)
 		shield = sh
 		_add_meshes(sh)
@@ -187,27 +191,31 @@ func _attach(bone: String, offset: Transform3D) -> BoneAttachment3D:
 	return ba
 
 
-## Where a weapon sits in the right hand: the grip centre in the closed fist, the blade along the
-## model's forward direction in the T-pose (palm down), edges in the arm's plane.
-func _grip_transform(right: bool) -> Transform3D:
-	var b := skeleton.find_bone("hand_r" if right else "hand_l")
-	var hand := skeleton.get_bone_global_rest(b)
+## Where a weapon sits in the right hand: the grip centre in the closed fist. In the T-pose (palm down)
+## the long axis is the model's forward direction turned by a (towards the back of the hand) and b
+## (towards the wrist), in degrees. The angles were fitted so the library clips hold a sword in a guard
+## and a staff upright.
+func _grip_transform(right: bool, a := 0.0, b := 30.0) -> Transform3D:
+	var bi := skeleton.find_bone("hand_r" if right else "hand_l")
+	var hand := skeleton.get_bone_global_rest(bi)
 	var s := -1.0 if right else 1.0
 	var origin := hand.origin + Vector3(s * 0.075, -0.025, 0.0)
-	var y := Vector3.BACK          # model forward (+Z)
-	var x := Vector3(s, 0, 0)
+	var ar := deg_to_rad(a)
+	var br := deg_to_rad(b)
+	var y := Vector3(-s * sin(br), sin(ar) * cos(br), cos(ar) * cos(br)).normalized()
+	var x := (Vector3(s, 0, 0) - y * y.dot(Vector3(s, 0, 0))).normalized()
 	var z := x.cross(y)
 	var g := Transform3D(Basis(x, y, z), origin)
 	return hand.affine_inverse() * g
 
 
-## The kite shield on the outside of the left forearm (back of the arm points up in the T-pose).
+## The kite shield on the outside of the left forearm: in the T-pose (palm down) its face looks up
+## (back of the arm) and its top points forward (thumb side), so a raised forearm holds it upright.
 func _shield_transform() -> Transform3D:
-	var b := skeleton.find_bone("lowerarm_l")
-	var fa := skeleton.get_bone_global_rest(b)
-	var origin := fa.origin + Vector3(0.15, 0.07, 0.0)
-	# shield face normal = up (+Y) in the T-pose; its long axis along the forearm, pointing to the hand
-	var g := Transform3D(Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)), origin)
+	var bi := skeleton.find_bone("lowerarm_l")
+	var fa := skeleton.get_bone_global_rest(bi)
+	var origin := fa.origin + Vector3(0.14, 0.075, -0.1)
+	var g := Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)), origin)
 	return fa.affine_inverse() * g
 
 
@@ -311,7 +319,19 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	root.add_node("ts", ts)
 	root.connect_node("upper", 0, "base")
 	root.connect_node("upper", 1, "act")
-	root.connect_node("ts", 0, "upper")
+	if idle == "idle_sword":
+		# shield bearers keep the shield arm in a guard over everything else
+		var guard := AnimationNodeBlend2.new()
+		guard.filter_enabled = true
+		for b in ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l"]:
+			guard.set_filter_path(NodePath(SK + ":" + b), true)
+		root.add_node("guard_pose", _anim_node("idle_shield"))
+		root.add_node("guard", guard)
+		root.connect_node("guard", 0, "upper")
+		root.connect_node("guard", 1, "guard_pose")
+		root.connect_node("ts", 0, "guard")
+	else:
+		root.connect_node("ts", 0, "upper")
 	root.connect_node("output", 0, "ts")
 	_roots[idle] = root
 	return root
@@ -338,6 +358,8 @@ func _setup_tree() -> void:
 	_base_pb = tree.get("parameters/base/playback")
 	_act_pb = tree.get("parameters/act/playback")
 	tree.set("parameters/upper/blend_amount", 0.0)
+	if kind == "knight":
+		tree.set("parameters/guard/blend_amount", 1.0)
 	tree.set("parameters/ts/scale", 1.0)
 	_base_pb.start("loco")
 	_act_pb.start("cast_idle")
@@ -363,7 +385,14 @@ func set_weapon(weapon_name_s: String, enchant_color := Color(0, 0, 0, 0)) -> vo
 		mod.fists.clear()
 		return
 	weapon = Weapons.model(weapon_name_s)
-	_grip_r.get_child(0).add_child(weapon)
+	var holder: Node3D = _grip_r.get_child(0)
+	if weapon_name_s in POLES:
+		holder.transform = _grip_transform(true, 30.0, 50.0)
+		if weapon_name_s == "staff":
+			weapon.position.y = 0.1       # hold the staff a little below its middle
+	else:
+		holder.transform = _grip_transform(true)
+	holder.add_child(weapon)
 	_add_meshes(weapon)
 	_set_fist("r", true)
 	_set_fist("l", kind == "knight")
@@ -590,6 +619,10 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 	_act_w = move_toward(_act_w, 1.0 if act_on else 0.0, dt * (7.0 if act_on else 4.0))
 	if not frozen:
 		tree.set("parameters/upper/blend_amount", _act_w)
+		if kind == "knight":
+			var gw := 0.0 if want in ["knockdown", "get_up", "stun", "stagger", "levitate", "panic"] else 0.85
+			_guard_w = move_toward(_guard_w, gw, dt * 3.0)
+			tree.set("parameters/guard/blend_amount", _guard_w)
 	_act_t += dt
 	# procedural layers
 	mod.hip_yaw = -_hip_yaw
@@ -696,6 +729,9 @@ func _animate_dead(dt: float, st: Dictionary) -> void:
 	dead_t += dt
 	_act_w = move_toward(_act_w, 0.0, dt * 5.0)
 	tree.set("parameters/upper/blend_amount", _act_w)
+	if kind == "knight":
+		_guard_w = move_toward(_guard_w, 0.0, dt * 5.0)
+		tree.set("parameters/guard/blend_amount", _guard_w)
 	mod.hip_yaw = 0.0
 	mod.look_w = 0.0
 	mod.flinch = 0.0

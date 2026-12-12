@@ -81,8 +81,13 @@ func _lineup() -> void:
 	var look := sp + Vector3(0, 1.0, -4.5)
 	var from := sp + Vector3(0, 1.7, 5.5)
 	if view == "near":
-		from = sp + Vector3(-1.2, 1.6, -1.2)
-		look = sp + Vector3(-2.0, 1.2, -4.5)
+		# frame rigs focus and focus + 1 from about three metres
+		var fi := int(args.get("focus", "0"))
+		var pa: Vector3 = rigs[fi][4]
+		var pb: Vector3 = rigs[mini(fi + 1, n - 1)][4]
+		var mid := (pa + pb) * 0.5
+		from = mid + Vector3(0.0, 1.55, 3.4)
+		look = mid + Vector3(0.0, 1.1, 0.0)
 	elif view == "far":
 		from = sp + Vector3(3, 4, 14)
 	look.y = TD.height_at(look.x, look.z) + 1.0

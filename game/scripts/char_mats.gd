@@ -79,7 +79,7 @@ static func _make(mat_name: String) -> Material:
 		"c_leather": return pbr("leather", 0.3, Color(0.85, 0.75, 0.7))
 		"c_fur": return pbr("wool", 0.12, Color(0.75, 0.68, 0.6), 1.0)
 		"c_skin": return plain(Color(0.72, 0.53, 0.43), 0.55)
-		"c_beard": return plain(Color(0.78, 0.77, 0.74), 0.95)
+		"c_beard": return plain(Color(0.6, 0.58, 0.55), 0.95)
 		"c_eye": return plain(Color(0.5, 0.9, 1.0), 0.3, 0.0, Color(0.5, 0.9, 1.0), 6.0)
 		"c_gem": return plain(Color(0.4, 0.8, 1.0), 0.1, 0.0, Color(0.4, 0.8, 1.0), 2.5)
 		"c_brass": return plain(Color(0.86, 0.64, 0.33), 0.3, 1.0)
@@ -89,7 +89,7 @@ static func _make(mat_name: String) -> Material:
 		"c_straw": return pbr("thatch_roof_angled", 0.4, Color(1.1, 0.95, 0.6), -1.0, -1.0, true)
 		"c_rope": return plain(Color(0.55, 0.45, 0.3), 0.9)
 		"c_thread": return plain(Color(0.08, 0.06, 0.05), 0.9)
-		"c_blade": return pbr("steel", 0.25, Color(1.05, 1.05, 1.1), 0.2, 1.0)
+		"c_blade": return pbr("steel", 0.25, Color(1.1, 1.1, 1.15), 0.22, 0.85)
 		"c_iron": return pbr("dark_steel", 0.3, Color(1, 1, 1), -1.0, 1.0)
 		"c_grip": return pbr("leather", 0.12, Color(0.55, 0.4, 0.32))
 		"c_staff_wood": return pbr("medieval_wood", 0.5, Color(0.75, 0.55, 0.4), -1.0, -1.0, true)
@@ -115,6 +115,12 @@ static func apply(node: Node, overrides := {}) -> void:
 				m = Mats.get_mat(nm)
 			if m:
 				mi.set_surface_override_material(i, m)
+
+
+## Materials for the Blender-made weapons (their slots carry the older library names).
+static func weapon_overrides() -> Dictionary:
+	return {steel = get_mat("c_blade"), dark_steel = get_mat("c_iron"), gold = get_mat("c_brass"),
+		leather = get_mat("c_grip"), wood = get_mat("c_staff_wood"), string = get_mat("c_bowstring")}
 
 
 ## A tinted copy of a library material.

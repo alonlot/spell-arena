@@ -20,7 +20,7 @@ static func model(type: String) -> Node3D:
 	var d: Dictionary = DATA.get(type, DATA.staff)
 	var scene: PackedScene = load("res://assets/models/%s.glb" % d.model)
 	var n: Node3D = scene.instantiate()
-	CharMats.apply(n)
+	CharMats.apply(n, CharMats.weapon_overrides())
 	if type == "dagger":
 		# the Poly Haven dagger has its grip at the origin and the blade along +Y already
 		n.scale = Vector3.ONE * 1.3
