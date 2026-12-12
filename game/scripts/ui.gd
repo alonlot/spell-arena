@@ -803,7 +803,7 @@ func _build_menu() -> void:
 	trow.add_child(tl)
 	menu_time = _time_picker()
 	trow.add_child(menu_time)
-	_build_mp_menu(v)
+	load("res://scripts/play_menu.gd").build(self, v)   # SHIP hook: host / join on the LAN, setup (was _build_mp_menu)
 	var b3 := _button(v, "Quit", func(): get_tree().quit())
 	b3.custom_minimum_size = Vector2(320, 54)
 	b3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN

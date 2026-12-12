@@ -211,8 +211,9 @@ func load_book() -> void:
 		SpellLook.warm(recent[i], main)
 	rebuild_pages()
 	show_page(pages.size() if not pages.is_empty() else 0, false)
+	# SHIP hook: the server says which forge it uses
 	ui.set_status("Spell forge: [code]%s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
-		st.get("forge", "claude -p --model %s" % st.get("model", "?")),   # SHIP hook: the server says which forge book.size(), enchants.size(),
+		st.get("forge", "claude -p --model %s" % st.get("model", "?")), book.size(), enchants.size(),
 		"" if voice.available() else "\n[color=#ffc080]No microphone found. Press Enter to type spells.[/color]"])
 
 

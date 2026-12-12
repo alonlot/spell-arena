@@ -5,10 +5,10 @@ extends Node
 ##   godot --headless --path . -- --join 127.0.0.1 --port 7855 --dtest client --name Ann
 ##   godot --headless --path . -- --join 127.0.0.1 --port 7855 --dtest client --name Bob
 ## Dungeons: --host dungeon on the server, --dtest dclient on one client.
-## Full stack (server.js running, the dedicated server listed in its room list):
-##   godot --headless --path . -- --dtest lobby --forge "a ball of fire that bursts into sparks"
-##   (lists the rooms through the spell server, joins the first one, forges the spell through the server,
-##   casts it in the match and plays a few seconds)
+## LAN with a player host that is the spell server (claude -p on the host):
+##   game --headless -- --host coop --port 7856 --dtest lanhost         (starts its spell server)
+##   game --headless -- --dtest lanclient [--pcm words.pcm] [--forge "words"]
+##   (the guest finds the game by LAN discovery, joins, is heard and forges through the host, plays)
 ## Server side checks: the host is not a player, client spells are checked by the host (a far too strong
 ## one comes out clamped, a second one too soon is refused), a client's aimed spell hits, the match goes
 ## back to the lobby when everybody left and a second match could start. Each side prints DTEST lines,
@@ -46,7 +46,7 @@ func _physics_process(dt: float) -> void:
 	var g := Game.I
 	if g == null or g.mp.phase != "game":
 		return
-	if role == "server":
+	if role == "server" or role == "lanhost":
 		# nobody dies during the test (the fights are not what is tested)
 		for rp in g.mp.peers.values():
 			rp.invuln = 1.0
@@ -93,7 +93,8 @@ func _run() -> void:
 		"server": await _server()
 		"client": await _client()
 		"dclient": await _dclient()
-		"lobby": await _lobby_client()
+		"lanclient": await _lan_client()
+		"lanhost": await _lan_host()
 		_: _report(["unknown role " + role])
 
 
@@ -156,10 +157,11 @@ func _server_dungeon(g: Game, mp: MP) -> void:
 	if not await _until(func(): return d.active != "" and d.gen != null, 90.0):
 		print("DTEST server: nobody opened a dungeon")
 		return
-	print("DTEST server: the party opened %s (seed %d) without a host wizard" % [d.active, d.seed_v])
+	print("DTEST server: the party opened %s (seed %d)%s" % [d.active, d.seed_v, " without a host wizard" if mp.dedicated else ""])
 	seen.dungeon = d.active
 	var w := 0.0
-	while d.active != "" and w < 120.0 and not mp.info.is_empty():
+	var guests_from := 0 if mp.dedicated else 1   # a listen host is in info itself
+	while d.active != "" and w < 120.0 and mp.info.size() > guests_from:
 		for r in d.gen.rooms:
 			if d.rooms_state[r.id] == "active":
 				for m in d.mobs.get(r.id, []):
@@ -304,48 +306,78 @@ func _dclient() -> void:
 	_report(fails)
 
 
-## Full stack: the room list of the spell server, join, forge through the server, play.
-func _lobby_client() -> void:
+## LAN, the host is the spell server: find the game by LAN discovery, join, hear a recording and forge a
+## spell through the host (relayed over the game connection), cast it, play a few seconds.
+func _lan_client() -> void:
 	var g := Game.I
 	var mp := g.mp
 	var words := String(args.get("forge", "a ball of fire that bursts into sparks"))
-	var rooms := []
-	var w := 0.0
-	while rooms.is_empty() and w < 40.0:
-		var res: Dictionary = await g.net.get_json("/api/rooms")
-		rooms = res.get("rooms", [])
-		if rooms.is_empty():
-			print("DTEST lobby: no rooms yet (%s)" % res.get("error", "empty list"))
-			await _wait(2.0)
-			w += 2.0
-	if rooms.is_empty():
-		_report(["no rooms listed"])
+	var lan = load("res://scripts/lan.gd").ensure(g)
+	lan.scan(true)
+	if not await _until(func(): return not lan.list().is_empty(), 30.0):
+		_report(["no game found by LAN discovery"])
 		return
-	var room: Dictionary = rooms[0]
-	var addr := String(room.address) if String(room.get("address", "")) != "" else g.net.host_name()
-	print("DTEST lobby: %d rooms; joining '%s' (%s, %d/%d players) at %s:%d" % [rooms.size(), room.name, room.mode, room.players, room.max, addr, room.port])
-	seen.room = room.name
-	mp.join(addr, "Lobby Tester", int(room.port))
+	var gm: Dictionary = lan.list()[0]
+	print("DTEST lanclient found by LAN discovery: %s (%s, %d/%d players) at %s:%d" % [gm.name, gm.mode, gm.players, gm.max, gm.address, gm.port])
+	seen.found = "%s at %s:%d" % [gm.name, gm.address, gm.port]
+	lan.scan(false)
+	mp.join(gm.address, String(args.get("name", "Guest")), int(gm.port))
 	if not await _join_and_ready(mp):
 		return
-	# forge through the server (the server's forge backend decides: Claude API, claude -p or offline)
+	await _until(func(): return mp.host_forge, 5.0)
+	seen.host_serves = mp.host_forge
+	if args.has("pcm"):
+		var pcm := FileAccess.get_file_as_bytes(String(args.pcm))
+		var t1 := Time.get_ticks_msec()
+		var heard: Dictionary = await g.net.post_bytes("/api/transcribe", pcm)
+		seen.heard = heard.get("text", "error: %s" % heard.get("error", "?"))
+		seen.heard_ms = Time.get_ticks_msec() - t1
+		print("DTEST lanclient the host heard: \"%s\" (%d ms)" % [seen.heard, seen.heard_ms])
 	var t0 := Time.get_ticks_msec()
 	var res: Dictionary = await g.net.post_json("/api/spell", {incantation = words})
 	seen.forge_source = res.get("source", "error: %s" % res.get("error", "?"))
 	seen.forge_ms = Time.get_ticks_msec() - t0
 	if res.get("spell") is Dictionary:
 		seen.spell = "%s (%s)" % [res.spell.name, res.spell.get("meaning", "")]
-	print("DTEST lobby forged \"%s\" -> %s via %s in %d ms" % [words, seen.get("spell", "-"), seen.forge_source, seen.forge_ms])
-	# the same words through the game's own path: from the server (cache now), into the book, cast
+	print("DTEST lanclient forged \"%s\" through the host -> %s via %s in %d ms" % [words, seen.get("spell", "-"), seen.forge_source, seen.forge_ms])
+	# the same words through the game's own path (the host's cache now): into the book, cast
 	await g.on_spoken(words)
-	var key := Game.normalize_incantation(words)
-	seen.in_book = g.book.has(key)
+	seen.in_book = g.book.has(Game.normalize_incantation(words))
 	await _wait(5.0)
 	seen.alive_after = g.player.alive
-	seen.enemies = mp.enemies.size()
 	var fails := []
+	if not seen.host_serves: fails.append("the host does not serve")
 	if not seen.in_book: fails.append("the spell is not in the book")
 	if not String(seen.forge_source) in ["claude", "cache"]: fails.append("forge source %s" % seen.forge_source)
+	if args.has("pcm") and String(seen.heard).begins_with("error"): fails.append("speech through the host")
 	if mp.phase != "game": fails.append("not in the match")
 	mp.leave()
+	_report(fails)
+
+
+## A player who hosts (not dedicated): starts the match when the guests are ready, waits until they leave.
+func _lan_host() -> void:
+	var g := Game.I
+	var mp := g.mp
+	var expect := int(args.get("expect", "1"))
+	if not await _until(func(): return mp.info.size() >= expect + 1 and mp.all_ready(), 120.0):
+		_report(["no guest got ready"])
+		return
+	mp.start_match(false)
+	print("DTEST lanhost match started: %s, %d players" % [mp.mode, mp.info.size()])
+	var ls = load("res://scripts/local_server.gd").ensure(g)
+	seen.server = ls.state
+	if mp.mode == "dungeon":
+		# the host plays too, so it is part of the party: wait at the crypt door with the guest
+		var door: Vector3 = g.dungeon.entrances()["crypt"].pos
+		await _wait(1.0)
+		_tp(door)
+		await _server_dungeon(g, mp)
+	await _until(func(): return mp.info.size() <= 1, 200.0)
+	seen.server = "%s (%s)" % [ls.state, ls.message]
+	seen.relayed = int(mp.diag.get("relayed", 0))
+	var fails := []
+	if not ls.running(): fails.append("the spell server did not run: " + ls.message)
+	if mp.mode != "dungeon" and seen.relayed < 1: fails.append("no spell forged for a guest")
+	if mp.mode == "dungeon" and int(seen.get("cleared", 0)) < 1: fails.append("no dungeon room cleared")
 	_report(fails)

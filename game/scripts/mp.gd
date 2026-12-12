@@ -279,7 +279,7 @@ func host(m: String, pname: String, port := PORT) -> String:
 	_close_old_peer() # frees the port
 	var peer := ENetMultiplayerPeer.new()
 	# one place more than the limit, so a late knock gets a polite "the game is full"
-	var err := peer.create_server(port, MAX_PLAYERS)
+	var err := peer.create_server(port, maxi(max_players, 2))   # SHIP: the host's choice
 	if err != OK:
 		return "Cannot open port %d (error %d)." % [port, err]
 	(multiplayer as SceneMultiplayer).server_relay = false
@@ -299,7 +299,8 @@ func host(m: String, pname: String, port := PORT) -> String:
 	if dedicated:
 		chat_sys("A dedicated [b]%s[/b] server. The match starts when every player is ready." % _mode_name(mode))
 	else:
-		chat_sys("You host a [b]%s[/b] game on port %d. Friends join with your address." % [_mode_name(mode), port])
+		chat_sys("You host a [b]%s[/b] game on port %d. Friends on your network see it in [b]Join[/b]." % [_mode_name(mode), port])
+	_host_started(port)   # SHIP: the spell server and LAN discovery
 	return ""
 
 
@@ -355,6 +356,8 @@ func leave() -> void:
 	_strike_ready.clear()
 	_weapons.clear()
 	_weapon_sig = ""
+	_pw_ok.clear()
+	host_forge = false
 	_clock_ok = false
 	rtt = 0.0
 	active = false
@@ -439,6 +442,8 @@ func _on_connected() -> void:
 	var ep := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1)
 	if ep:
 		ep.set_timeout(0, 4000, 8000)
+	if join_password != "":
+		auth.rpc_id(1, join_password)   # SHIP: before hello (same reliable channel, so it arrives first)
 	hello.rpc_id(1, my_name, version)
 
 
@@ -576,9 +581,13 @@ func hello(pname: String, their_version: String) -> void:
 	if their_version != version:
 		_drop_peer(id, "Version mismatch: the host plays %s, you play %s." % [version, their_version])
 		return
-	if info.size() >= MAX_PLAYERS:
-		_drop_peer(id, "The game is full (%d players)." % MAX_PLAYERS)
+	if password != "" and not _pw_ok.has(id):   # SHIP: a game with a password
+		_drop_peer(id, "Wrong password: this game needs the host's password.")
 		return
+	if info.size() >= max_players:
+		_drop_peer(id, "The game is full (%d players)." % max_players)
+		return
+	forge_offer.rpc_id(id, share_forge)   # SHIP: may this player forge through my forge?
 	var nm := _unique_name(_clean_name(pname))
 	info[id] = _new_info(nm)
 	_send_sky(id, true)
@@ -2077,3 +2086,180 @@ func sky(hour: float, cycle: bool, minutes_per_day: float, choice: String, insta
 	if choice in Game.TIME_CHOICES:
 		g().time_choice = choice
 	g().ui.lobby_refresh()
+
+
+
+# ================================================================ SHIP: the host serves its guests
+## The host's choices (host panel, play_menu.gd): how many players and an optional password (a guest sends
+## it with "auth" just before "hello").
+## The host is the spell server of its match: guests send their new spells' words (relay_req) and their
+## recorded speech (relay_speech_req) over the game connection; the host's game asks its own spell server
+## (local_server.gd starts it) with the guest's player id, and sends back the answer. Per guest: rate limits
+## and size limits here, and the server's own per-player limits. A spell that comes back is cleaned on the
+## guest with the same rules as every spell (spell_rules.gd). Speech uses channel 2, so a long recording
+## does not hold up the game messages.
+const RELAY_FORGE := [4.0, 3.0]      # per guest: new spells per minute, burst
+const RELAY_SPEECH := [40.0, 10.0]   # per guest: recordings per minute, burst
+const RELAY_TIMEOUT := 150.0
+const MAX_RELAY_PCM := 16000 * 2 * 15   # 15 s of speech
+const MAX_HINTS := 4000
+var max_players := MAX_PLAYERS
+var password := ""
+var join_password := ""     # guest: the password to send
+var share_forge := true     # host: my guests forge and speak through my server
+var host_forge := false     # guest: the host serves me
+var _pw_ok := {}
+var _relay_bucket := {}     # host: "peer:kind" -> [tokens, time]
+var _relay_next := 1
+var _relay_wait := {}       # guest: request id -> {kind, result}
+
+
+## Hosting began: start this computer's spell server (the guests forge and speak through it) and answer
+## LAN discovery. Tests that do not need a server (--mptest, --autotest, --no_server) skip it.
+func _host_started(port: int) -> void:
+	var a := OS.get_cmdline_user_args()
+	if not ("--mptest" in a or "--autotest" in a or "--no_server" in a):
+		load("res://scripts/local_server.gd").ensure(g()).start()
+	load("res://scripts/lan.gd").ensure(g()).advertise(port)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func auth(pw: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if is_host and password != "" and pw.left(64) == password:
+		_pw_ok[id] = true
+
+
+@rpc("authority", "call_remote", "reliable")
+func forge_offer(on: bool) -> void:
+	host_forge = on
+
+
+## Guest: does the host serve my spells and speech?
+func can_relay() -> bool:
+	return active and not is_host and host_forge and _connected()
+
+
+## A guest's id for the host's server (its own books and limits): its saved player id, else one per peer.
+static func _guest_pid(pid: String, peer: int) -> String:
+	var ok := pid.length() >= 16 and pid.length() <= 32
+	for ch in pid:
+		ok = ok and "0123456789abcdef".contains(ch)
+	return pid if ok else "%016x" % peer
+
+
+func _relay_allow(id: int, kind: String, lim: Array) -> bool:
+	var t := now()
+	var key := "%d:%s" % [id, kind]
+	var b: Array = _relay_bucket.get(key, [float(lim[1]), t])
+	b[0] = minf(float(lim[1]), float(b[0]) + (t - float(b[1])) * float(lim[0]) / 60.0)
+	b[1] = t
+	var ok := float(b[0]) >= 1.0
+	if ok:
+		b[0] = float(b[0]) - 1.0
+	_relay_bucket[key] = b
+	return ok
+
+
+func _relay_start(kind: String) -> int:
+	var rid := _relay_next
+	_relay_next += 1
+	_relay_wait[rid] = {kind = kind}
+	return rid
+
+
+func _relay_result(rid: int) -> Dictionary:
+	var t0 := now()
+	while not _relay_wait[rid].has("result") and now() - t0 < RELAY_TIMEOUT and can_relay():
+		await get_tree().process_frame
+	var r: Dictionary = _relay_wait[rid].get("result", {error = "The host did not answer."})
+	_relay_wait.erase(rid)
+	return r
+
+
+## Guest: forge through the host. Returns {spell, source, ms} like the server, or {error}.
+func relay_forge(words: String, kind := "spell") -> Dictionary:
+	var rid := _relay_start(kind)
+	var t0 := now()
+	relay_req.rpc_id(1, rid, words.left(240), kind, g().net.player_id)
+	var r: Dictionary = await _relay_result(rid)
+	if r.has("spell"):
+		r.ms = int((now() - t0) * 1000.0)
+	return r
+
+
+## Guest: speech-to-text through the host. path = "/api/transcribe?hints=...". Returns {text} or {error}.
+func relay_speech(path: String, pcm: PackedByteArray) -> Dictionary:
+	if pcm.size() > MAX_RELAY_PCM:
+		pcm = pcm.slice(0, MAX_RELAY_PCM)
+	var q := path.get_slice("?", 1) if "?" in path else ""
+	var rid := _relay_start("speech")
+	relay_speech_req.rpc_id(1, rid, q.left(MAX_HINTS), pcm, g().net.player_id)
+	return await _relay_result(rid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func relay_req(rid: int, words: String, kind: String, pid: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host or not info.has(id):
+		return
+	if not share_forge:
+		relay_done.rpc_id(id, rid, "", "The host does not share its forge.")
+		return
+	if words.strip_edges() == "" or words.length() > 240 or not kind in ["spell", "enchant"]:
+		relay_done.rpc_id(id, rid, "", "Bad forge request.")
+		return
+	if not _relay_allow(id, "forge", RELAY_FORGE):
+		relay_done.rpc_id(id, rid, "", "Too many new spells: wait a moment.")
+		return
+	print("net: forging \"%s\" for %s on this host" % [words, info[id].name])
+	var res: Dictionary = await g().net.post_json("/api/enchant" if kind == "enchant" else "/api/spell", {incantation = words},
+		180.0, _guest_pid(pid, id))
+	if not info.has(id):
+		return
+	if res.get("spell") is Dictionary:
+		var js := JSON.stringify({spell = res.spell, source = res.get("source", "claude"), error = res.get("error", "")})
+		if js.length() <= MAX_SPELL_JSON * 2:
+			diag.relayed = int(diag.get("relayed", 0)) + 1
+			relay_done.rpc_id(id, rid, js, "")
+			return
+	relay_done.rpc_id(id, rid, "", "The host's spell server is not working (%s)." % String(res.get("error", "?")).left(100))
+
+
+@rpc("authority", "call_remote", "reliable")
+func relay_done(rid: int, js: String, err: String) -> void:
+	if not _relay_wait.has(rid):
+		return
+	var kind: String = _relay_wait[rid].kind
+	var d = JSON.parse_string(js) if js != "" and js.length() <= MAX_SPELL_JSON * 2 else null
+	if d is Dictionary and d.get("spell") is Dictionary:
+		var sp: Dictionary = Rules.normalize_enchant(d.spell) if kind == "enchant" else Rules.normalize_spell(d.spell)
+		var out := {spell = sp, source = String(d.get("source", "claude"))}
+		if String(d.get("error", "")) != "":
+			out.error = String(d.error).left(200)
+		_relay_wait[rid].result = out
+	else:
+		_relay_wait[rid].result = {error = err if err != "" else "The host sent no spell."}
+
+
+@rpc("any_peer", "call_remote", "reliable", 2)
+func relay_speech_req(rid: int, query: String, pcm: PackedByteArray, pid: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host or not info.has(id):
+		return
+	if not share_forge or pcm.size() > MAX_RELAY_PCM or query.length() > MAX_HINTS:
+		relay_heard.rpc_id(id, rid, "", "The host does not take this recording.")
+		return
+	if not _relay_allow(id, "speech", RELAY_SPEECH):
+		relay_heard.rpc_id(id, rid, "", "Too many recordings: wait a moment.")
+		return
+	var path := "/api/transcribe" + ("?" + query if query != "" else "")
+	var res: Dictionary = await g().net.post_bytes(path, pcm, 90.0, _guest_pid(pid, id))
+	if info.has(id):
+		relay_heard.rpc_id(id, rid, String(res.get("text", "")).left(500), String(res.get("error", "")).left(200))
+
+
+@rpc("authority", "call_remote", "reliable", 2)
+func relay_heard(rid: int, text: String, err: String) -> void:
+	if _relay_wait.has(rid):
+		_relay_wait[rid].result = {error = err} if err != "" else {text = text}
