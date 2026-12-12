@@ -10,8 +10,9 @@ extends RefCounted
 ##   tentacles      attack: grab the aimed foe and pull it in
 ##   extra_arms     every spell is cast a second time at half strength
 ## The parts are real models (MorphParts) on the character's bones; everybody sees them. The local
-## player has no body, so it gets a shadow-only body with the parts (they show in its shadow) and
-## first-person parts at the edges of the view (wing tips, the striking tail, claws on the fists).
+## player's parts sit on its third-person body (Player.body: every camera but its own draws them, and
+## their shadow shows in first person), plus first-person parts in the own view (wing edges, the
+## striking tail, claws on the fists).
 ## Network: the spell plays on every computer, so every computer grows the same parts. Flight and
 ## climbing are the owner's movement. Charge and grab go to the host (MP.send_ability), which applies
 ## them; the tail and the claws hit on the host (Actor ignores damage elsewhere).
@@ -36,8 +37,8 @@ var dur := 20.0
 var flying := false
 var climbing := false
 var local := false
-var rig: Node3D               # the body the parts sit on (the actor's rig, or the shadow body of the local player)
-var shadow_body: Rig
+var rig: Node3D               # the body the parts sit on (the actor's rig, Player.body for the local player)
+var shadow_body: Rig          # old: always null now (the local player has a real body)
 var root: Node3D              # third-person parts
 var fp: Node3D                # first-person parts (local player)
 var c1 := Color.WHITE
@@ -136,13 +137,8 @@ func has(part: String) -> bool:
 # ---------------------------------------------------------------- building
 func _build() -> void:
 	if local:
-		# the local player has no body: a shadow-only one carries the parts (seen in the shadow)
-		var robes: Array = RemotePlayer.ROBES
-		var row: Array = robes[absi(Game.I.mp.my_id()) % robes.size()]
-		shadow_body = Rig.make("wizard", Color(row[0]), Color(row[1]), "staff")
-		actor.add_child(shadow_body)
-		rig = shadow_body
 		var pl: Player = actor
+		rig = pl.body if pl.body else pl
 		fp = Node3D.new()
 		pl.fp_root().add_child(fp)
 	else:
@@ -164,12 +160,10 @@ func _build() -> void:
 			"tentacles": _build_tentacles()
 			"extra_arms": _build_arms()
 	if local:
-		for mi in shadow_body.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		for gi in root.find_children("*", "GeometryInstance3D", true, false):
-			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		for gi in fp.find_children("*", "GeometryInstance3D", true, false):
 			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# the parts on the body: drawn by every camera but the player's own; the first-person ones only there
+		(actor as Player).refresh_layers()
 	root.scale = Vector3.ONE * 0.05
 
 
@@ -422,10 +416,6 @@ func tick(dt: float) -> bool:
 	var B := body_basis()
 	var sc := grow * actor.size_scale
 	root.global_transform = Transform3D(B.scaled(Vector3.ONE * maxf(sc, 0.01)), actor.global_position)
-	if shadow_body:
-		var pl: Player = actor
-		shadow_body.rotation.y = 0.0
-		shadow_body.animate(dt, Vector2(actor.velocity.x, actor.velocity.z).length(), actor.alive, pl.is_on_floor())
 	if horns:
 		horns.scale = Vector3.ONE * maxf(grow, 0.01)
 	for c in claws:
@@ -859,10 +849,11 @@ func run_ability(kind: String, aim: Dictionary) -> void:
 					kinds.stats.grabs = int(kinds.stats.get("grabs", 0)) + 1})
 
 
-## The visible tentacle of the local player's grab (its own body is only a shadow).
+## The tentacle of the local player's grab as seen in its own view (the body's tentacle reaches too).
 func _fp_grab(point: Vector3) -> void:
 	var tn := MorphParts.Tentacle.new(c1, c2.lerp(c3, 0.3), 0.06, mat_skin)
 	tn.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tn.node.layers = Player.FP_LAYER
 	kinds.add_child(tn.node)
 	var pl: Player = actor
 	var life := {t = 0.0}
@@ -949,8 +940,6 @@ func finish(_instant: bool) -> void:
 		root.queue_free()
 	if is_instance_valid(fp):
 		fp.queue_free()
-	if is_instance_valid(shadow_body):
-		shadow_body.queue_free()
 	for c in claws:
 		if is_instance_valid(c):
 			c.queue_free()

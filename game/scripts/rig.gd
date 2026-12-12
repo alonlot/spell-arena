@@ -121,6 +121,8 @@ var profile := {}
 var force_base := ""
 var loco_scale := 1.0
 var _grip_lh: BoneAttachment3D
+## Model variant to load instead of the kind's own ("wizard_hood" ...; "" = by kind). Set before adding.
+var variant := ""
 
 
 static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
@@ -148,6 +150,8 @@ func _build() -> void:
 	_variant = kind
 	if kind == "wizard" and get_parent() is RemotePlayer:
 		_variant = "wizard_hood"
+	if variant != "":
+		_variant = variant
 	if kind == "dummy":
 		_build_dummy()
 		return
@@ -192,7 +196,7 @@ func _build() -> void:
 		_grip_l.get_child(0).add_child(sh)
 		shield = sh
 		_add_meshes(sh)
-	set_weapon(weapon_name)
+	set_weapon(weapon_name, _enchant)
 	if kind != "knight" and (profile.is_empty() or profile.get("legacy", false)):
 		cast_glow = OmniLight3D.new()
 		cast_glow.light_color = trim
