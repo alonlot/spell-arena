@@ -68,6 +68,10 @@ Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web S
 | `SPELL_PARALLEL` | `3` | Max `claude -p` processes at once |
 | `WHISPER_MODEL` | `Xenova/whisper-base.en` | Speech-to-text model for the native game. `Xenova/whisper-small.en` is more accurate and slower. |
 | `NO_STT` | | Set to `1` to not load speech-to-text at start |
+| `ELEVENLABS_API_KEY` | | Optional. With a key, every forged spell gets its own generated cast, flight and impact sounds (ElevenLabs sound effects, about 3 short generations per new spell). Without it the built-in element sounds play. |
+| `SPELL_SOUNDS` | | Set to `0` to turn generated spell sounds off even with a key |
+
+Behind an HTTPS proxy, Node's `fetch` needs `NODE_USE_ENV_PROXY=1` to reach the sound service.
 
 If `claude` fails, the server uses a simple keyword spell or enchantment instead and the game shows a warning.
 
@@ -78,7 +82,7 @@ The native game has LAN and internet multiplayer for 2 or more players (ENet, UD
 1. Every player runs their own spell server (`npm start`) and their own Claude Code login. Each player forges their own spells. The game sends the finished spell to the other players, so they see and hear it the same way.
 2. One player opens the menu, types a name and clicks **Host co-op**, **Host PvP** or **Host practice**.
 3. The other players type the host's IP address and click **Join**.
-4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode, kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**.
+4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
 5. A player who joins during a match comes straight into it.
 
 | Mode | What it is |
@@ -91,7 +95,7 @@ Chat: in the lobby press **Enter** to type. In a match press **T**, type, then *
 
 Up to 8 players. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
 
-From the command line (after `--`): `--host coop|pvp|practice` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, and `--start practice` to skip the menu.
+From the command line (after `--`): `--host coop|pvp|practice` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
 
 For play over the internet, the host must forward UDP port 7777 on the router, or all players use a VPN such as Tailscale or ZeroTier.
 
@@ -101,6 +105,7 @@ How it works: the host owns the enemies, all damage, status effects, shields and
 - **Smooth movement.** Other wizards and enemies are drawn about 100 ms in the past, between two received positions. If packets come late, the game guesses ahead for a moment and then glides back, instead of jumping.
 - **Lag compensation.** Your own spells show at once. When the host gets your spell, it plays it as you saw the world: projectiles fly ahead by half your ping (at most 150 ms), and instant hits (explosions at the aim point, chains, the first tick of a beam, weapon blows) are checked against where the targets were on your screen (at most 350 ms back).
 - **Your weapon.** The others see the weapon in your hand and the glow of its enchantment.
+- **Custom looks and sounds.** A spell's particle layers, surface formulas and shape travel inside its JSON (checked and size-limited like everything else). Its generated sound files are sent once per spell (at most 150 KB, checked as mp3, rate limited).
 
 ## Spell looks and sounds
 
@@ -109,6 +114,17 @@ Each of the 13 elements (fire, ice, lightning, arcane, nature, shadow, holy, wat
 - `style` on any effect: that part looks and sounds like another element (a fire meteor that bursts into rocks).
 - `vfx.intensity` (0.5 to 2), `vfx.trail` (`ribbon`, `sparks`, `smoke`, `none`), `vfx.sky` (`darken`, `storm`, `blood`, `golden`: the light of the world changes for a moment), `vfx.sfx` (a signature sound: `roar`, `crackle`, `chime`, `boom`, `whisper`, `choir`, `thunder`, `shatter`, `splash`, `howl`).
 - 13 projectile shapes: orb, shard, spear, ring, cube, star, disc, crescent, bird, meteor, blade, bolt, skull. The browser version shows the 5 new shapes as an orb.
+
+### Custom looks (designed by Claude for every spell)
+
+Claude is also the VFX artist and sound designer: every spell gets its own look on top of its element. All of it is optional, checked by `public/js/vfx-ext.js` and `public/js/vfx-surface.js` on the server and again in the game (`game/scripts/spell_rules.gd` for the host, `vfx_layers.gd`, `spell_shader.gd`, `spell_shapes.gd` while drawing).
+
+- `vfx.accent`: a third color (c3) next to the two spell colors (c1, c2). Also `vfx.core`, `vfx.impact`, `vfx.density`, `vfx.trailLength`, `vfx.glow`, `vfx.charge` (wind-up before the release).
+- `vfx.layers`: up to 8 particle emitters, each for one phase: `cast` (at the hand), `flight` (follows each projectile, or along a beam), `impact` (at hits and blasts), `linger` (over zones, walls, rain, shields and light spells). Each has a sprite kind (spark, ember, flame, smoke, petal, feather, rune, snowflake ... 20 kinds), a motion (burst, spiral, orbit, rise, trail, swarm, vortex ... 12 motions), count or rate, life, speed, size over life, 1 to 3 colors over life, gravity, drag, turbulence, spin, glow, blend, and an optional light (it shares the pool of spell lights). When a spell has layers, the built-in element particles are thinned so the look stays clean.
+- `vfx.surface`: small math formulas (`color`, `alpha`, `glow`, `distort`) that paint projectile cores, beams, zone discs, energy walls, shields, turrets and light orbs, for example `mix(c2, c1, fbm(p * 4.0 + t))`. Only numbers, a fixed list of variables (uv, p, t, r, a, fres, seed, c1, c2, c3) and functions (sin, mix, noise, fbm, voronoi, swirl, rings, pulse, hue ...) are allowed; the game translates them into shader code itself and falls back to the element look when a formula is invalid.
+- `vfx.form`: up to 8 parts (sphere, spike, ring, blade, horn, wing, cube, torus, crystal, tail, skull, eye, crown, rune) with position, rotation, scale, color, material (core, solid, glass, metal, stone), spin and pulse. A form replaces the projectile `shape`.
+- Any effect can have its own `vfx` with layers, surface and form (it wins over the spell's for that effect).
+- `sound`: `{cast, flight, impact}` prompts for generated sounds. With `ELEVENLABS_API_KEY` the server makes them right after the forge (`data/sounds/`, served at `/api/sounds/`); the game downloads them in the background and plays them instead of the element sounds.
 
 The native game also has rune circles under casts, branching lightning bolts, shockwave distortion, screen flash and a short hit-stop on big impacts, shadow-casting spell lights, and lit volumetric mist over the river, lake and forests (quality 2 only). Big explosions are heard later when they are far away (speed of sound).
 
@@ -173,9 +189,13 @@ To change how Claude designs spells or enchantments, edit `server/prompt.js`. To
 ```
 server.js                    HTTP server, claude -p runner, spellbook and enchantment cache
 server/prompt.js             Spell Forge and Runesmith system prompts (schema + examples)
+server/prompt_vfx.js         The look and sound part of the Spell Forge prompt (custom looks, its full example)
+server/spell_sounds.js       Generated spell sounds (ElevenLabs) and the /api/sounds/ routes
 server/fallback.js           Keyword spells when claude is not available
 server/transcribe.js         Local speech-to-text (Whisper) for the native game
 public/js/spell-schema.js    Shared validator and balancer
+public/js/vfx-ext.js         Validator of the custom looks (particle layers, shapes, sound prompts)
+public/js/vfx-surface.js     Parser and checker of surface formulas
 scripts/export-presets.js    Writes the enemy spell presets to game/data/presets.json
 
 game/project.godot           Native game (Godot 4.6, Forward+ renderer)
@@ -192,6 +212,12 @@ game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
 game/scripts/ui.gd           HUD, menus, lobby, spellbook screen, minimap and map
 game/scripts/audio.gd        Sound mixer: CC0 samples in game/assets/sfx/ plus sounds made in code
 game/scripts/spell_fx.gd     Spell visuals per element (projectiles, trails, explosions, runes, decals, sky)
+game/scripts/spell_look.gd   Custom looks: palette, seed, merged look of an effect, warm-up of a new spell
+game/scripts/vfx_layers.gd   Custom particle layers (GPU particles, one shader computes the motion)
+game/scripts/spell_shader.gd Surface formulas: parser, checker, shader generation
+game/scripts/spell_shapes.gd Composed projectile bodies (vfx.form)
+game/scripts/spell_sounds.gd Downloads, caches and plays the generated spell sounds
+game/scripts/spell_lights.gd Pool of real lights shared by all spells
 game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation)
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
 game/scripts/voice.gd        Microphone push-to-talk
@@ -213,7 +239,11 @@ godot --headless --path . -- --join 127.0.0.1 --mptest client
 # the same with lag: a proxy adds 60 ms each way, the client joins through it
 python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
 godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
+# GDScript copy of the spell rules must match spell-schema.js (prints "mismatches 0")
+bash tools/check_spell_rules.sh
 ```
+
+Server side: `npm test` (spell schema, custom looks, prompt size).
 
 ## Known limits
 
