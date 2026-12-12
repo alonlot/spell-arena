@@ -9,6 +9,12 @@
     "#ff6a1a",
     "#ffd23a"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 15,
    "cooldown": 0.6,
    "power": 18,
@@ -65,6 +71,12 @@
     "#7fdcff",
     "#ffffff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 18,
    "cooldown": 0.7,
    "power": 26,
@@ -108,6 +120,12 @@
     "#b45cff",
     "#ff9cf5"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 14,
    "cooldown": 0.5,
    "power": 15,
@@ -147,6 +165,12 @@
     "#9ab8ff",
     "#ffffff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 16,
    "cooldown": 0.6,
    "power": 21,
@@ -178,6 +202,12 @@
     "#a8743a",
     "#e0c080"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 14,
    "cooldown": 0.5,
    "power": 16,
@@ -217,6 +247,12 @@
     "#ff6a1a",
     "#ffd23a"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 26,
    "cooldown": 1,
    "power": 46,
@@ -266,6 +302,12 @@
     "#a8743a",
     "#e0c080"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 12,
    "cooldown": 0.4,
    "power": 10,
@@ -297,6 +339,12 @@
     "#ffe9a0",
     "#ffffff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 16,
    "cooldown": 0.6,
    "power": 22,
@@ -331,6 +379,12 @@
     "#b45cff",
     "#ff9cf5"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 11,
    "cooldown": 0.4,
    "power": 9,
@@ -355,6 +409,12 @@
     "#3a0066",
     "#ff2bd6"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 16,
    "cooldown": 0.6,
    "power": 21,
@@ -426,6 +486,12 @@
     "#5fe04a",
     "#d8ff7a"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 14,
    "cooldown": 0.5,
    "power": 17,
@@ -485,6 +551,12 @@
     "#ffe9a0",
     "#ffffff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 13,
    "cooldown": 0.5,
    "power": 13,
@@ -513,6 +585,12 @@
     "#2f8cff",
     "#9fe6ff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 12,
    "cooldown": 0.4,
    "power": 10,
@@ -556,6 +634,12 @@
     "#9ab8ff",
     "#ffffff"
    ],
+   "vfx": {
+    "intensity": 1,
+    "trail": "auto",
+    "sky": "none",
+    "sfx": "auto"
+   },
    "manaCost": 13,
    "cooldown": 0.5,
    "power": 13,

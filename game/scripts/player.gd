@@ -68,6 +68,8 @@ func _build_fp() -> void:
 		var arm: Node3D = knight.find_child("lower_arm_" + side, true, false)
 		var hand: Node3D = arm.find_child("hand_" + side, true, false)
 		var grip: Node3D = hand.find_child("grip_" + side, true, false)
+		# bend the wrist so the forearm comes from below the view and the weapon points up
+		hand.transform = Transform3D(Basis(Vector3.RIGHT, -0.95), hand.transform.origin)
 		var rel := hand.transform * grip.transform
 		arm.get_parent().remove_child(arm)
 		arm.owner = null
@@ -372,8 +374,8 @@ func _view(dt: float) -> void:
 	book_flash = maxf(0.0, book_flash - dt)
 	# right hand: rest -> wind-up -> strike -> rest
 	var d: Dictionary = Weapons.DATA[weapon.type]
-	var rest_p := Vector3(0.32, -0.36, -0.5)
-	var rest_r := Vector3(-0.85, 0.15, -0.3)
+	var rest_p := Vector3(0.3, -0.3, -0.5)
+	var rest_r := Vector3(-0.35, 0.3, -0.25)
 	var p := rest_p + Vector3(sin(bob) * 0.012, absf(cos(bob)) * 0.015, 0) * bob_amt
 	var r := rest_r
 	if d.kind == "bow":

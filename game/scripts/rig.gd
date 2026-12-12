@@ -11,6 +11,7 @@ var swing := 0.0          # 1 -> 0 during a swing
 var windup := 0.0         # > 0 while raising a weapon or charging a spell
 var cast_glow: OmniLight3D
 var dead_t := -1.0
+var pelvis_y := 0.0
 
 
 static func make(kind_name: String, tint: Color, trim: Color, weapon_name: String) -> Rig:
@@ -36,6 +37,8 @@ static func make(kind_name: String, tint: Color, trim: Color, weapon_name: Strin
 		var p := body.find_child(n, true, false)
 		if p:
 			r.parts[n] = p
+	if r.parts.has("pelvis"):
+		r.pelvis_y = r.parts.pelvis.position.y
 	if weapon_name != "" and r.parts.has("grip_r"):
 		r.weapon = Mats.model("res://assets/models/%s.glb" % weapon_name)
 		r.parts.grip_r.add_child(r.weapon)
@@ -87,7 +90,7 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 		_rot("shin_l", -0.8)
 		_rot("shin_r", -0.4)
 	if parts.has("pelvis"):
-		parts.pelvis.position.y = absf(walk) * 0.04
+		parts.pelvis.position.y = pelvis_y + absf(walk) * 0.04
 	_rot("torso", 0.05 * move, sin(anim * stride * 0.5) * 0.04 * move)
 	_rot("head", 0.0, 0.0, sin(anim * 0.7) * 0.15 * (1.0 - move))
 	swing = maxf(0.0, swing - dt / 0.35)

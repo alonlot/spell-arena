@@ -6,7 +6,7 @@ export const EFFECT_TYPES = [
   'wall', 'summon', 'heal', 'shield', 'blink', 'buff',
 ];
 export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
-export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent'];
+export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent', 'bird', 'meteor', 'blade', 'bolt', 'skull'];
 export const PATHS = ['straight', 'wave', 'spiral', 'zigzag', 'boomerang'];
 export const BUFF_STATS = ['speed', 'jump', 'damage', 'regen', 'manaRegen', 'lifesteal'];
 export const SUMMON_KINDS = ['turret', 'orbiter'];
@@ -22,6 +22,21 @@ export const ELEMENT_COLORS = {
   wind: ['#c8fff0', '#ffffff'], void: ['#3a0066', '#ff2bd6'], blood: ['#c0102a', '#ff6070'],
   chaos: ['#ff2bd6', '#2bffea'],
 };
+
+// Cinematic look and sound. Claude can pick these; the native game draws them, the browser ignores them.
+export const TRAILS = ['auto', 'ribbon', 'sparks', 'smoke', 'none'];
+export const SKIES = ['none', 'darken', 'storm', 'blood', 'golden'];
+export const SFX = ['auto', 'roar', 'crackle', 'chime', 'boom', 'whisper', 'choir', 'thunder', 'shatter', 'splash', 'howl'];
+
+function normVfx(v) {
+  const r = v && typeof v === 'object' ? v : {};
+  return {
+    intensity: num(r.intensity, 0.5, 2, 1),
+    trail: pick(r.trail, TRAILS, 'auto'),
+    sky: pick(r.sky, SKIES, 'none'),
+    sfx: pick(r.sfx, SFX, 'auto'),
+  };
+}
 
 export const MAX_DEPTH = 3;
 
@@ -60,6 +75,9 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
     repeat: int(e.repeat, 1, 8, 1),
     interval: num(e.interval, 0.05, 2, 0.25),
   };
+  // optional: this effect looks like another element (a fire bolt that bursts into ice)
+  const style = pick(typeof e.style === 'string' ? e.style.toLowerCase() : e.style, ELEMENTS, null);
+  if (style) base.style = style;
   const st = normStatus(e.status);
   switch (type) {
     case 'projectile':
@@ -256,6 +274,7 @@ export function normalizeSpell(raw, incantation = '') {
     incantation: str(r.incantation, 200, incantation || ''),
     element,
     colors,
+    vfx: normVfx(r.vfx),
     manaCost,
     cooldown,
     power: Math.round(power),
@@ -315,6 +334,7 @@ export function normalizeEnchant(raw, incantation = '') {
     incantation: str(r.incantation, 200, incantation || ''),
     element,
     colors,
+    vfx: normVfx(r.vfx),
     bonusDamage: Math.round(num(r.bonusDamage, 0, 15, 4)),
     onHit,
     onSwing,

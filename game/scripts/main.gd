@@ -34,8 +34,8 @@ func _ready() -> void:
 	add_child(game)
 	game.setup(self, st, fo)
 	print("game ready in %d ms" % (Time.get_ticks_msec() - t0))
-	if args.has("autotest"):
-		var at: Node = load("res://scripts/autotest.gd").new()
+	if args.has("autotest") or args.has("dbg"):
+		var at: Node = load("res://scripts/%s.gd" % ("autotest_dbg" if args.has("dbg") else "autotest")).new()
 		add_child(at)
 	if args.has("start"):
 		game.start(args["start"])
