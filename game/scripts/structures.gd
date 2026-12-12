@@ -10,6 +10,9 @@ const FIELDS := [
 	{x = 28.0, z = 4.0, w = 12.0, d = 8.0},
 	{x = 66.0, z = -6.0, w = 10.0, d = 9.0},
 ]
+## Dungeon entrances (dungeon.gd): the crypt chapel under the castle, the cave mouth in the
+## eastern cliffs, the sunken gate at the lake. [x, z, radius kept clear of trees]
+const DUNGEON_SITES := [[-43.0, -56.0, 10.0], [96.0, -98.0, 8.5], [-66.0, 79.0, 11.0]]
 const M := "res://assets/models/%s.glb"
 ## Old material names -> building materials (Mats.building).
 const BMAT := {
@@ -28,6 +31,7 @@ var hero_flames: Array = []      # flames whose light may cast shadows at night
 var map_shapes: Array = []       # {kind, x, z, hx, hz, yaw, r, color}
 var animated: Array = []         # Callable(t)
 var spawn_points := {}
+var dungeon_entrances := {}      # id -> {pos (stand here, E), out (back in the vale), yaw, name}
 var geo: Geo
 var _props := {}                 # model file -> Array[Transform3D] (current site)
 var _site: Node3D
@@ -55,6 +59,9 @@ static func blocked(x: float, z: float, margin := 0.0) -> bool:
 	for f in FIELDS:
 		if TD.rect_dist(x, z, f.x, f.z, f.w / 2.0 + 2.0, f.d / 2.0 + 2.0) < 0.5:
 			return true
+	for ds in DUNGEON_SITES:
+		if Vector2(x - ds[0], z - ds[1]).length() < float(ds[2]) + margin:
+			return true
 	return false
 
 
@@ -69,6 +76,7 @@ func build() -> void:
 	_begin("Dock", 160.0); _dock(); _end()
 	_begin("Camp", 160.0); _camp(); _end()
 	_begin("Farm", 200.0); _farm(); _end()
+	_dungeon_entrances()
 	for f in flames:
 		add_child(Fx.torch(f, 2.2, hero_flames.has(f)))
 	var c := TD.CASTLE
@@ -1433,3 +1441,465 @@ func _farm() -> void:
 			var hg := TD.height_at(hx, hz)
 			cyl(0.9, 1.1, 1.4, hx, hg, hz, "hay", {collide = true, seg = 14})
 			cone(1.1, 1.0, hx, hg + 1.4, hz, "hay", {seg = 14})
+
+
+# ---------------------------------------------------------------- dungeon entrances
+## Three ways down (dungeon.gd): a chapel on a terrace in the slope below the castle with a
+## stair well to a dark door, a cave mouth in the eastern cliffs by the Thornwood, and a
+## colonnade by Mirror Lake whose stairs lead to a gate half sunk in the water.
+func _dungeon_entrances() -> void:
+	_begin("CryptChapel", 260.0); _crypt_chapel(); _end()
+	_begin("CaveMouth", 220.0); _cave_mouth(); _end()
+	_begin("SunkenGate", 240.0); _sunken_gate(); _end()
+
+
+func _h_range(x0: float, x1: float, z0: float, z1: float) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	var n := 8
+	for i in n + 1:
+		for k in n + 1:
+			var h := TD.height_at(lerpf(x0, x1, float(i) / n), lerpf(z0, z1, float(k) / n))
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+	return Vector2(lo, hi)
+
+
+## A black opening: a rectangle with an optional round head (unshaded, so torch light never
+## shows its surface). xf: bottom center, the opening faces local +z.
+func _void_door(xf: Transform3D, w: float, h: float, round_head := true, alpha := 1.0) -> void:
+	var pts := PackedVector2Array()
+	var hw := w / 2.0
+	pts.append(Vector2(-hw, 0.0))
+	pts.append(Vector2(hw, 0.0))
+	if round_head:
+		var spring := h - hw
+		for i in range(0, 17):
+			var a := PI * float(i) / 16.0
+			pts.append(Vector2(cos(a) * hw, spring + sin(a) * hw))
+	else:
+		pts.append(Vector2(hw, h))
+		pts.append(Vector2(-hw, h))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var idx := Geometry2D.triangulate_polygon(pts)
+	for i in range(0, idx.size(), 3):
+		for k in [0, 2, 1]:
+			var p: Vector2 = pts[idx[i + k]]
+			st.set_normal(Vector3(0, 0, 1))
+			st.add_vertex(Vector3(p.x, p.y, 0.0))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.0, 0.0, 0.0, alpha)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if alpha < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = xf
+	_site.add_child(mi)
+
+
+func _site_light(pos: Vector3, c: Color, e: float, r: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = c
+	l.light_energy = e
+	l.omni_range = r
+	l.omni_attenuation = 1.3
+	l.position = pos
+	_site.add_child(l)
+	return l
+
+
+func _web(xf: Transform3D, size: float) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	mi.mesh = q
+	mi.material_override = DungeonKit.mat("caves", "web")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.transform = xf
+	_site.add_child(mi)
+
+
+## Ramp collider from a low point to a high point (both on the ramp's center line), width w.
+func _ramp(lo: Vector3, hi: Vector3, w: float) -> void:
+	var d := hi - lo
+	var flat := Vector3(d.x, 0, d.z)
+	var along := flat.normalized()
+	var side := Vector3.UP.cross(along).normalized()
+	var fwd := d.normalized()
+	var up := fwd.cross(side).normalized()
+	if up.y < 0.0:
+		up = -up
+		side = -side
+	var bs := Basis(side, up, fwd)
+	_collide_box(Transform3D(bs, (lo + hi) * 0.5 - up * 0.2), Vector3(w, 0.4, d.length()))
+
+
+## Arch of voussoirs in a frame (local x across the opening, local z out of the face).
+func _arch_stones(fr: Transform3D, spring: float, r_in: float, depth: float, n: int, mat: String, zoff := 0.0) -> void:
+	var ring := 0.55
+	for k in n:
+		var f := PI * (k + 0.5) / n
+		var rc := r_in + ring * 0.5
+		var c := Vector3(cos(f) * rc, spring + sin(f) * rc, zoff)
+		var big := k == n / 2
+		var size := Vector3(PI * rc / n - 0.03, ring * (1.25 if big else 1.0), depth * (1.15 if big else 1.0))
+		var rb := Basis(Vector3.BACK, f - PI / 2.0)
+		var xf := fr * Transform3D(rb, c)
+		geo.ground = fr.origin.y
+		geo.box(_m(mat), xf, size, 0.03)
+
+
+## Fill between a round arch head and the square top of an opening (both faces).
+func _spandrels(fr: Transform3D, spring: float, r: float, top: float, mat: String, z: float) -> void:
+	for sd: float in [-1.0, 1.0]:
+		var corner := Vector3(sd * r, top, z)
+		for i in 8:
+			var a0 := (PI / 2.0) * (1.0 - float(i) / 8.0)
+			var a1 := (PI / 2.0) * (1.0 - float(i + 1) / 8.0)
+			var p0 := Vector3(sd * cos(a0) * r, spring + sin(a0) * r, z)
+			var p1 := Vector3(sd * cos(a1) * r, spring + sin(a1) * r, z)
+			for face: float in [1.0, -1.0]:
+				var n := fr.basis * Vector3(0, 0, face)
+				geo.new_piece()
+				geo.ground = fr.origin.y
+				geo.poly(_m(mat), [fr * corner, fr * p0, fr * p1], n, Geo.tangent_for(n))
+
+
+# ---- the crypt chapel
+func _crypt_chapel() -> void:
+	var x0 := -49.0
+	var x1 := -37.0
+	var z0 := -60.5
+	var z1 := -51.5
+	var zc := -56.0
+	var hr := _h_range(x0, x1, z0, z1)
+	var F := hr.y + 0.3
+	var base := hr.x - 0.8
+	var wz0 := zc - 1.3          # the stair well
+	var wz1 := zc + 1.3
+	var wx0 := -48.4             # west face of the well: the dark door
+	var wx1 := -40.0             # top of the stairs
+	var lx := -46.6              # foot of the stairs
+	var under := _h_range(wx0, lx, wz0, wz1).y
+	var B := maxf(F - 2.8, under + 0.2)
+	var dk := "b_ashlar_dark"
+	var Hw := 4.8
+	var th := 0.6
+	# the terrace, cut into the slope, with the well open in it
+	box(x1 - x0, F - base, wz0 - z0, (x0 + x1) / 2.0, base, (z0 + wz0) / 2.0, dk, {collide = true, g = base})
+	box(x1 - x0, F - base, z1 - wz1, (x0 + x1) / 2.0, base, (wz1 + z1) / 2.0, dk, {collide = true, g = base})
+	box(x1 - wx1, F - base, wz1 - wz0, (wx1 + x1) / 2.0, base, zc, dk, {collide = true, g = base})
+	box(wx0 - x0, F - base, wz1 - wz0, (x0 + wx0) / 2.0, base, zc, dk, {collide = true, g = base})
+	box(lx - wx0, B - base, wz1 - wz0, (wx0 + lx) / 2.0, base, zc, "b_cobble", {collide = true, g = base})
+	map_shapes.append({kind = "box", x = (x0 + x1) / 2.0, z = zc, hx = (x1 - x0) / 2.0, hz = (z1 - z0) / 2.0, yaw = 0.0, color = Color("4a4048")})
+	# a cornice round the terrace and paving on top
+	for zz: float in [z0 - 0.08, z1 + 0.08]:
+		box(x1 - x0 + 0.36, 0.24, 0.36, (x0 + x1) / 2.0, F - 0.3, zz, "b_ashlar", {g = F})
+	box(0.36, 0.24, z1 - z0 + 0.36, x0 - 0.08, F - 0.3, zc, "b_ashlar", {g = F})
+	for i in 10:
+		for k in 2:
+			var px := lerpf(x0 + 0.9, x1 - 0.6, (i + 0.5) / 10.0)
+			for zz2: float in [lerpf(z0 + th, wz0 - 0.3, (k + 0.5) / 2.0), lerpf(wz1 + 0.3, z1 - th, (k + 0.5) / 2.0)]:
+				box((x1 - x0 - 1.5) / 10.0 - 0.05, 0.08, 1.08, px, F - 0.06, zz2, "b_ashlar", {g = F, ry = R(-0.02, 0.02)})
+	# stairs down the well; one invisible ramp under the step noses
+	var drop := F - B
+	var n := 12
+	for i in n:
+		var xa := lerpf(lx, wx1, float(i) / n)
+		var xb := lerpf(lx, wx1, float(i + 1) / n)
+		var top := B + drop * (i + 0.5) / n
+		box(xb - xa + 0.05, top - base, wz1 - wz0, (xa + xb) / 2.0, base, zc, "b_ashlar", {g = base, bev = 0.035})
+	_ramp(Vector3(lx, B, zc), Vector3(wx1, F, zc), wz1 - wz0)
+	# balustrades round the well
+	for zs: float in [wz0 - 0.17, wz1 + 0.17]:
+		box(wx1 - wx0 - 0.4, 0.8, 0.3, (wx0 + wx1) / 2.0 - 0.2, F, zs, "b_ashlar", {collide = true, g = F})
+		box(wx1 - wx0 - 0.3, 0.1, 0.42, (wx0 + wx1) / 2.0 - 0.15, F + 0.8, zs, "b_ashlar", {g = F})
+		box(0.46, 1.15, 0.46, wx1 - 0.25, F, zs, "b_ashlar", {collide = true, g = F})
+		cyl(0.0, 0.2, 0.35, wx1 - 0.25, F + 1.15, zs, "b_ashlar", {seg = 8})
+	# walls
+	box(x1 - x0, Hw, th, (x0 + x1) / 2.0, F, z0 + th / 2.0, "b_wall_dark", {collide = true, g = F})
+	box(x1 - x0, Hw, th, (x0 + x1) / 2.0, F, z1 - th / 2.0, "b_wall_dark", {collide = true, g = F})
+	box(th, Hw, z1 - z0 - 2.0 * th, x0 + th / 2.0, F, zc, "b_wall_dark", {collide = true, g = F})
+	var dh := 3.6
+	box(th, Hw, wz0 - z0 - th, x1 - th / 2.0, F, (z0 + th + wz0) / 2.0, "b_wall_dark", {collide = true, g = F})
+	box(th, Hw, z1 - th - wz1, x1 - th / 2.0, F, (wz1 + z1 - th) / 2.0, "b_wall_dark", {collide = true, g = F})
+	box(th, Hw - dh, wz1 - wz0, x1 - th / 2.0, F + dh, zc, "b_wall_dark", {collide = true, g = F})
+	# the front: round arch over the door, jambs, a carved panel with a glowing glyph
+	var fe := frame(x1, F, zc, PI / 2.0)
+	var r := (wz1 - wz0) / 2.0
+	_spandrels(fe, dh - r, r, dh + 0.01, "b_wall_dark", -0.3)
+	_arch_stones(fe, dh - r, r, 0.42, 9, "b_ashlar", 0.12)
+	for sd: float in [-1.0, 1.0]:
+		for k in 4:
+			var hk := (dh - r) / 4.0
+			fbox(fe, Vector3(sd * (r + 0.26), hk * k, 0.12), Vector3(0.56 if k % 2 == 0 else 0.46, hk - 0.02, 0.42), "b_ashlar")
+		# buttress pilasters at the corners of the front
+		fbox(fe, Vector3(sd * 4.15, -(F - base), 0.25), Vector3(0.9, F - base + Hw - 0.4, 0.7), dk)
+		fbox(fe, Vector3(sd * 4.15, Hw - 0.4, 0.1), Vector3(0.9, 0.7, 0.5), dk, {rot = Vector3(-0.5, 0, 0)})
+	fbox(fe, Vector3(0, dh + 0.5, 0.05), Vector3(1.3, 0.8, 0.14), "b_ashlar")
+	fbox(fe, Vector3(0, dh + 0.62, 0.13), Vector3(0.5, 0.5, 0.04), "rune", {bev = 0.0})
+	# door steps up from the slope
+	var ht := TD.height_at(x1 + 1.8, zc)
+	if F - ht > 0.08:
+		for k in 3:
+			var top2 := lerpf(ht, F, (k + 1) / 3.0)
+			box(0.55, top2 - ht + 0.6, wz1 - wz0 + 1.0, x1 + 1.65 - k * 0.55, ht - 0.6, zc, "b_ashlar", {g = ht})
+		_ramp(Vector3(x1 + 1.95, ht, zc), Vector3(x1, F, zc), wz1 - wz0 + 1.0)
+	# buttresses down the terrace on the long sides, slit windows between them
+	for bx: float in [-46.2, -42.6, -39.4]:
+		for zz3: float in [z0 - 0.4, z1 + 0.4]:
+			box(0.75, F + Hw - 0.9 - base, 0.8, bx, base, zz3, dk, {collide = true, g = base})
+			box(0.75, 0.8, 0.62, bx, F + Hw - 1.0, zz3 + (0.08 if zz3 < zc else -0.08), dk, {g = F, rx = 0.55 if zz3 > zc else -0.55})
+	for wx: float in [-44.4, -41.0]:
+		slit(frame(wx, F, z0, PI), 0.0, 2.6, 0.0, 1.3)
+		slit(frame(wx, F, z1, 0.0), 0.0, 2.6, 0.0, 1.3)
+	# roof, a finial over the door
+	gable_roof(frame((x0 + x1) / 2.0, F, zc, 0.0), x1 - x0, z1 - z0, Hw, 3.1, 0.45, 0.3, 0.22, "b_slate", "b_wall_dark")
+	cyl(0.22, 0.3, 0.9, x1 - 0.25, F + Hw + 2.85, zc, "b_ashlar", {seg = 10})
+	cone(0.34, 1.0, x1 - 0.25, F + Hw + 3.75, zc, "b_ashlar", {seg = 10})
+	# inside: tombs either side of the well, candles, cobwebs
+	for zz4: float in [(z0 + th + wz0 - 0.32) / 2.0, (wz1 + 0.32 + z1 - th) / 2.0]:
+		for tx: float in [-46.0, -42.4]:
+			box(2.1, 0.75, 1.0, tx, F, zz4, "b_ashlar", {collide = true, g = F})
+			box(2.3, 0.18, 1.15, tx, F + 0.75, zz4, dk, {g = F})
+			box(1.5, 0.22, 0.5, tx, F + 0.93, zz4, "b_ashlar", {g = F})
+			cyl(0.035, 0.04, 0.22, tx + 1.0, F + 0.93, zz4 + 0.4, "b_plaster", {seg = 6})
+			cone(0.025, 0.07, tx + 1.0, F + 1.16, zz4 + 0.4, "fire", {seg = 5})
+	_site_light(Vector3(-44.2, F + 1.6, z0 + 1.6), Color(1.0, 0.62, 0.3), 0.8, 5.0)
+	_site_light(Vector3(-44.2, F + 1.6, z1 - 1.6), Color(1.0, 0.62, 0.3), 0.8, 5.0)
+	for cz: float in [z0 + th, z1 - th]:
+		for cx: float in [x0 + th, x1 - th]:
+			var into := Vector3((x0 + x1) / 2.0 - cx, 0, zc - cz).normalized()
+			_web(Transform3D(Basis.looking_at(into, Vector3.UP), Vector3(cx, F + Hw - 0.5, cz) + into * 0.45), 1.3)
+	# the dark door at the foot of the stairs
+	var dw := 1.9
+	var dhh := minf(2.6, drop - 0.25)
+	var fd := frame(wx0, B, zc, PI / 2.0)
+	_void_door(fd * Transform3D(Basis(), Vector3(0, 0, 0.02)), dw, dhh, true)
+	for sd2: float in [-1.0, 1.0]:
+		fbox(fd, Vector3(sd2 * (dw / 2.0 + 0.2), 0, 0.12), Vector3(0.4, dhh - dw / 2.0, 0.26), "b_ashlar")
+		# the iron gate stands open against the wall of the well
+		for k in 5:
+			cyl(0.022, 0.022, dhh - 0.3, lx - 0.2 - k * 0.17, B + 0.05, zc + sd2 * 1.2, "b_iron", {seg = 5})
+		box(0.85, 0.06, 0.05, lx - 0.55, B + 0.35, zc + sd2 * 1.2, "b_iron", {g = B})
+		box(0.85, 0.06, 0.05, lx - 0.55, B + dhh - 0.5, zc + sd2 * 1.2, "b_iron", {g = B})
+	_arch_stones(fd, dhh - dw / 2.0, dw / 2.0, 0.3, 7, "b_ashlar", 0.12)
+	_site_light(Vector3(wx0 + 1.0, B + 1.4, zc), Color(0.35, 1.0, 0.55), 1.1, 5.0)
+	# torches either side of the front door
+	for sd3: float in [-1.0, 1.0]:
+		var tp := Vector3(x1 + 0.4, F + 2.5, zc + sd3 * 2.1)
+		box(0.08, 0.5, 0.08, tp.x - 0.15, tp.y - 0.55, tp.z, "b_iron", {g = F, rz = -0.5})
+		flames.append(tp)
+	flames.append(Vector3(-44.5, F + 2.6, z0 + th + 0.3))
+	box(0.08, 0.5, 0.08, -44.5, F + 2.05, z0 + th + 0.12, "b_iron", {g = F, rx = 0.5})
+	dungeon_entrances["crypt"] = {pos = Vector3(lx - 0.7, B, zc), out = Vector3(x1 + 3.0, TD.height_at(x1 + 3.0, zc), zc), yaw = -PI / 2.0,
+		name = "The Crypt", door = Vector3(x1, F + 1.5, zc)}
+
+
+# ---- the spider caves
+func _cave_mouth() -> void:
+	var cx := 96.2
+	var cz := -98.0
+	var yaw := -PI / 2.0                       # local z points west, out of the hill
+	var fb := Basis(Vector3.UP, yaw)
+	var W := func(lx: float, y: float, lz: float) -> Vector3: return Vector3(cx, 0, cz) + fb * Vector3(lx, 0, lz) + Vector3(0, y, 0)
+	var gy := func(lx: float, lz: float) -> float:
+		var p: Vector3 = W.call(lx, 0.0, lz)
+		return TD.height_at(p.x, p.z)
+	# the throat: a thick, rough half tube of rock running into the hill
+	var rings: Array = []
+	var outer: Array = []
+	var zs: Array = [2.6, 1.6, 0.6, -0.4, -1.4, -2.4, -3.4]
+	var m := 14
+	for lz: float in zs:
+		var fy: float = minf(gy.call(0.0, lz), gy.call(-2.0, lz)) - 0.4
+		var ring: Array = []
+		var oring: Array = []
+		for j in m + 1:
+			var a := PI * float(j) / m
+			var nz := TD.fbm(a * 2.3 + 11.0, lz * 0.6 + 3.0, 3) - 0.5
+			var lip := 1.0 + (0.18 if lz > 2.0 else 0.0)
+			var rw := (3.3 + nz * 1.4) * lip
+			var rh := (5.0 + nz * 1.6) * lip
+			var lp := Vector2(cos(a) * rw, sin(a) * rh)
+			ring.append(W.call(lp.x, fy + lp.y, lz))
+			var no := TD.fbm(a * 3.1 + 40.0, lz * 0.8, 3) - 0.5
+			oring.append(W.call(lp.x * (1.0 + 0.45 + no * 0.3), fy + lp.y * (1.0 + 0.3 + no * 0.3) + 0.3, lz + (0.5 if lz > 2.0 else 0.0)))
+		rings.append(ring)
+		outer.append(oring)
+	var axis_y: float = gy.call(0.0, 0.0) + 1.8
+	for k in zs.size() - 1:
+		for j in m:
+			var a: Vector3 = rings[k][j]
+			var b: Vector3 = rings[k][j + 1]
+			var c: Vector3 = rings[k + 1][j + 1]
+			var d: Vector3 = rings[k + 1][j]
+			var mid := (a + b + c + d) / 4.0
+			var ctr: Vector3 = W.call(0.0, axis_y, zs[k] * 0.5 + zs[k + 1] * 0.5)
+			var nrm := (b - a).cross(d - a).normalized()
+			if nrm.dot(ctr - mid) < 0.0:
+				nrm = -nrm
+			geo.new_piece()
+			geo.ground = axis_y - 1.8
+			geo.poly("b_rock", [a, b, c, d], nrm, Geo.tangent_for(nrm), 0.55)
+			var oa: Vector3 = outer[k][j]
+			var ob: Vector3 = outer[k][j + 1]
+			var oc: Vector3 = outer[k + 1][j + 1]
+			var od: Vector3 = outer[k + 1][j]
+			var omid := (oa + ob + oc + od) / 4.0
+			var onrm := (ob - oa).cross(od - oa).normalized()
+			if onrm.dot(omid - ctr) < 0.0:
+				onrm = -onrm
+			geo.new_piece()
+			geo.poly("b_rock", [oa, ob, oc, od], onrm, Geo.tangent_for(onrm))
+	# the lip joins inner and outer surface
+	var out_n := fb * Vector3(0, 0, 1)
+	for j in m:
+		geo.new_piece()
+		geo.poly("b_rock", [rings[0][j], outer[0][j], outer[0][j + 1], rings[0][j + 1]], out_n, Geo.tangent_for(out_n))
+	for sd: float in [-1.0, 1.0]:
+		var wp: Vector3 = W.call(sd * 3.6, gy.call(sd * 3.0, -0.4) + 2.5, -0.4)
+		_collide_box(Transform3D(fb, wp), Vector3(1.2, 5.0, 6.6))
+	map_shapes.append({kind = "box", x = cx - 0.5, z = cz, hx = 3.5, hz = 4.5, yaw = 0.0, color = Color("5a5058")})
+	# darkness deeper in: layers of black, a cold purple glow and a curtain of web
+	var back_y: float = gy.call(0.0, -3.0) - 0.4
+	_void_door(Transform3D(fb, W.call(0.0, back_y, -3.1)), 8.0, 7.0, false)
+	_void_door(Transform3D(fb, W.call(0.0, back_y, -2.2)), 8.0, 7.0, false, 0.55)
+	_void_door(Transform3D(fb, W.call(0.0, back_y, -1.3)), 8.0, 7.0, false, 0.3)
+	_site_light(W.call(0.0, gy.call(0.0, -1.0) + 1.4, -1.0), Color(0.65, 0.42, 1.0), 0.9, 6.0)
+	_web(Transform3D(fb, W.call(0.4, gy.call(0.0, -1.8) + 2.3, -1.8)), 3.6)
+	for sd2: float in [-1.0, 1.0]:
+		var wc: Vector3 = W.call(sd2 * 2.4, gy.call(sd2 * 2.4, 2.0) + 3.7, 2.0)
+		_web(Transform3D(fb * Basis(Vector3.UP, sd2 * 0.7) * Basis(Vector3.BACK, sd2 * 0.785), wc), 2.6)
+	# boulders heaped on and around the mouth
+	var heap := [[-5.2, 0.0, 2.2, 1.9], [5.0, 0.0, 1.6, 2.2], [-4.4, 3.8, 0.0, 1.8], [4.6, 3.4, -0.6, 2.0],
+		[0.0, 6.1, 0.4, 2.4], [-2.6, 6.3, -1.8, 1.8], [2.8, 6.0, -2.2, 1.9], [-6.4, 0.0, -1.0, 1.6], [6.6, 0.0, -0.8, 1.5]]
+	for i in heap.size():
+		var hp: Array = heap[i]
+		var bp: Vector3 = W.call(hp[0], 0.0, hp[2])
+		var by: float = (TD.height_at(bp.x, bp.z) + hp[1] - 0.4) if hp[1] > 0.0 else TD.height_at(bp.x, bp.z) - 0.35
+		if hp[1] > 0.0:
+			by = gy.call(0.0, 0.0) + hp[1] - 0.6
+		prop("boulder_01" if i % 3 != 1 else "namaqualand_boulder_02", Vector3(bp.x, by, bp.z), R(0.0, TAU), hp[3])
+		if hp[1] == 0.0:
+			_collide_cyl(Vector3(bp.x, by, bp.z), 1.1 * hp[3], 2.0 * hp[3])
+	# an abandoned camp by the mouth: crates, a barrel, torches on stakes, bones
+	var cp: Vector3 = W.call(-4.6, 0.0, 5.0)
+	prop("wooden_crate_01", Vector3(cp.x, TD.height_at(cp.x, cp.z), cp.z), 0.4, 1.0, 0.6, 1.0)
+	var cp2: Vector3 = W.call(-5.4, 0.0, 6.2)
+	prop("barrel_01", Vector3(cp2.x, TD.height_at(cp2.x, cp2.z), cp2.z), 1.3, 1.0, 0.45, 1.2)
+	_web(Transform3D(Basis(Vector3.UP, 0.4) * Basis(Vector3.RIGHT, -0.9), Vector3(cp.x, TD.height_at(cp.x, cp.z) + 1.05, cp.z)), 1.4)
+	for sd3: float in [-1.0, 1.0]:
+		var sp: Vector3 = W.call(sd3 * 3.4, 0.0, 4.0)
+		var sg := TD.height_at(sp.x, sp.z)
+		cyl(0.045, 0.06, 1.9, sp.x, sg - 0.2, sp.z, "b_timber", {seg = 6, rz = sd3 * 0.08})
+		box(0.18, 0.28, 0.18, sp.x, sg + 1.55, sp.z, "b_iron", {g = sg})
+		flames.append(Vector3(sp.x, sg + 1.95, sp.z))
+	for i in 7:
+		var bp2: Vector3 = W.call(R(-2.2, 2.2), 0.0, R(-0.8, 3.2))
+		var bg := TD.height_at(bp2.x, bp2.z)
+		box(R(0.35, 0.5), 0.06, 0.07, bp2.x, bg + 0.01, bp2.z, "b_plaster", {ry = R(0.0, TAU), g = bg})
+	var e_lz := -0.6
+	var ep: Vector3 = W.call(0.0, 0.0, e_lz)
+	var op: Vector3 = W.call(0.0, 0.0, 6.5)
+	dungeon_entrances["caves"] = {pos = Vector3(ep.x, gy.call(0.0, e_lz), ep.z), out = Vector3(op.x, TD.height_at(op.x, op.z), op.z), yaw = PI / 2.0,
+		name = "The Spider Caves", door = W.call(0.0, gy.call(0.0, 1.0) + 2.0, 1.0)}
+
+
+# ---- the sunken ruins
+func _sunken_gate() -> void:
+	var xc := -66.0
+	var zp0 := 78.5                 # north edge of the plaza
+	var zp1 := 86.0
+	var hx := 7.0
+	var hr := _h_range(xc - hx, xc + hx, zp0, zp1)
+	var T := hr.y + 0.35
+	var base := hr.x - 0.8
+	var dk := "b_ashlar_dark"
+	box(hx * 2.0, T - base, zp1 - zp0, xc, base, (zp0 + zp1) / 2.0, dk, {collide = true, g = base})
+	map_shapes.append({kind = "box", x = xc, z = (zp0 + zp1) / 2.0 - 2.0, hx = hx, hz = (zp1 - zp0) / 2.0 + 2.0, yaw = 0.0, color = Color("5a6460")})
+	# broken flagstones
+	for i in 7:
+		for k in 4:
+			if rng.randf() < 0.12:
+				continue
+			var fx := xc - hx + (i + 0.5) * (hx * 2.0 / 7.0)
+			var fz := zp0 + (k + 0.5) * ((zp1 - zp0) / 4.0)
+			box(hx * 2.0 / 7.0 - 0.07, 0.12, (zp1 - zp0) / 4.0 - 0.07, fx, T - 0.07, fz, "b_ashlar", {g = T, ry = R(-0.03, 0.03), rx = R(-0.015, 0.015), rz = R(-0.015, 0.015)})
+	# the stairs go down north to the water
+	var sw := 3.2
+	var zb := 74.2
+	var land := _h_range(xc - 2.8, xc + 2.8, 72.4, zb)
+	var Bt := maxf(land.y + 0.15, TD.WATER_Y + 0.55)
+	var sbase := minf(land.x, _h_range(xc - sw / 2.0, xc + sw / 2.0, zb, zp0).x) - 1.0
+	box(5.6, Bt - sbase, zb - 72.4, xc, sbase, (72.4 + zb) / 2.0, "b_ashlar", {collide = true, g = sbase})
+	var n := maxi(6, ceili((T - Bt) / 0.24))
+	for i in n:
+		var za := lerpf(zb, zp0, float(i) / n)
+		var zb2 := lerpf(zb, zp0, float(i + 1) / n)
+		var top := Bt + (T - Bt) * (i + 0.5) / n
+		box(sw, top - sbase, zb2 - za + 0.05, xc, sbase, (za + zb2) / 2.0, "b_ashlar", {g = sbase, bev = 0.035})
+	_ramp(Vector3(xc, Bt, zb), Vector3(xc, T, zp0), sw)
+	for sd: float in [-1.0, 1.0]:
+		for k in 4:
+			var za2 := lerpf(zb - 0.3, zp0, float(k) / 4.0)
+			var zb3 := lerpf(zb - 0.3, zp0, float(k + 1) / 4.0)
+			var tp := lerpf(Bt, T, float(k + 1) / 4.0) + 0.6
+			box(0.6, tp - sbase, zb3 - za2 + 0.02, xc + sd * (sw / 2.0 + 0.3), sbase, (za2 + zb3) / 2.0, dk, {collide = true, g = sbase})
+	# colonnade: some columns stand, most are broken, one lies across the plaza
+	var cols := [[-71.4, 79.4, 5.4], [-68.6, 79.4, 1.6], [-63.4, 79.4, 3.1], [-60.6, 79.4, 5.4],
+		[-71.4, 85.2, 5.4], [-68.6, 85.2, 5.4], [-66.0, 85.2, 2.2], [-63.4, 85.2, 0.9], [-60.6, 85.2, 5.4]]
+	for c in cols:
+		var cxp: float = c[0]
+		var czp: float = c[1]
+		var ch: float = c[2]
+		box(1.0, 0.4, 1.0, cxp, T, czp, "b_ashlar", {collide = true, g = T})
+		cyl(0.34, 0.39, ch, cxp, T + 0.4, czp, "b_ashlar", {seg = 14, collide = true})
+		if ch > 5.0:
+			box(0.95, 0.32, 0.95, cxp, T + 0.4 + ch, czp, "b_ashlar", {g = T})
+		else:
+			box(0.55, 0.3, 0.45, cxp + 0.08, T + 0.25 + ch, czp, "b_ashlar", {g = T, rz = 0.35, ry = R(0.0, TAU)})
+	for pair in [[-71.4, -68.6, 85.2], [-71.4, -71.4, 79.4]]:
+		if pair[0] != pair[1]:
+			box(absf(pair[1] - pair[0]) + 1.0, 0.6, 0.85, (pair[0] + pair[1]) / 2.0, T + 0.4 + 5.4 + 0.32, pair[2], "b_ashlar", {g = T})
+	for i in 3:
+		cyl(0.36, 0.36, 1.25, -65.4 + i * 1.32, T - 0.04, 82.6 + i * 0.12, "b_ashlar", {seg = 14, rz = PI / 2.0, ry = 0.08})
+	_collide_box(Transform3D(Basis(Vector3.UP, -0.09), Vector3(-64.1, T + 0.36, 82.7)), Vector3(3.9, 0.72, 0.72))
+	# braziers at the head of the stairs
+	for sd2: float in [-1.0, 1.0]:
+		var bx := xc + sd2 * 2.6
+		box(0.6, 1.0, 0.6, bx, T, zp0 + 0.6, "b_ashlar", {collide = true, g = T})
+		cyl(0.42, 0.22, 0.32, bx, T + 1.0, zp0 + 0.6, "b_iron", {seg = 12})
+		flames.append(Vector3(bx, T + 1.42, zp0 + 0.6))
+	# the gate: two piers and a round arch standing in the shallows, black beyond
+	var zg := 72.1
+	var gb := minf(TD.height_at(xc, zg), TD.WATER_Y) - 1.5
+	var spring := Bt + 2.7
+	var hw := 1.6
+	for sd4: float in [-1.0, 1.0]:
+		box(1.2, spring - gb, 1.3, xc + sd4 * (hw + 0.6), gb, zg, "b_ashlar", {collide = true, g = gb})
+		box(1.4, 0.25, 1.45, xc + sd4 * (hw + 0.6), spring - 0.05, zg, "b_ashlar", {g = gb})
+		# broken wall running off either side into the lake
+		var wx := xc + sd4 * (hw + 2.6)
+		box(2.8, spring + 1.4 - gb, 0.9, wx, gb, zg, dk, {collide = true, g = gb})
+		box(1.6, 0.9, 0.9, wx + sd4 * 0.4, spring + 1.4, zg, dk, {g = gb, rz = sd4 * 0.08})
+		# the flooded hall goes on under the water
+		for k in 4:
+			var hz := zg - 1.6 - k * 2.4
+			var top2 := spring + 1.0 - k * 1.1
+			var wgb := TD.height_at(xc + sd4 * (hw + 1.0), hz) - 1.0
+			if top2 > TD.WATER_Y + 0.2:
+				box(0.9, top2 - wgb, 2.2, xc + sd4 * (hw + 1.0), wgb, hz, dk, {g = wgb, ry = R(-0.04, 0.04)})
+	var fg := frame(xc, 0.0, zg, 0.0)
+	_arch_stones(fg, spring, hw, 1.2, 11, "b_ashlar", 0.0)
+	box(hw * 2.0 + 2.4, 0.9, 1.0, xc, spring + hw + 0.45, zg, dk, {g = gb})
+	box(0.5, 0.5, 0.05, xc, spring + hw + 0.25, zg + 0.68, "rune", {g = gb, bev = 0.0})
+	_void_door(Transform3D(Basis(), Vector3(xc, TD.WATER_Y - 0.4, zg + 0.1)), hw * 2.0, spring + hw - (TD.WATER_Y - 0.4), true)
+	_site_light(Vector3(xc, Bt + 1.6, zg + 1.2), Color(0.3, 0.9, 1.0), 1.2, 6.5)
+	dungeon_entrances["ruins"] = {pos = Vector3(xc, Bt, 73.3), out = Vector3(xc, T, 83.6), yaw = PI, name = "The Sunken Ruins",
+		door = Vector3(xc, spring, zg)}

@@ -21,6 +21,7 @@ var music: Music
 var net: Net
 var voice: Voice
 var mp: MP
+var dungeon: Dungeon
 var presets := {}
 var kits: Array = []
 var defensive_names: Array = []
@@ -81,6 +82,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	mp = MP.new()
 	mp.name = "MP"
 	add_child(mp)
+	dungeon = Dungeon.new()
+	add_child(dungeon)
+	dungeon.setup(self)
 	player = Player.new()
 	player.name = "Player"
 	main.add_child(player)
@@ -115,7 +119,7 @@ func _setup_input() -> void:
 		fwd = [KEY_W, KEY_UP], back = [KEY_S, KEY_DOWN], left = [KEY_A, KEY_LEFT], right = [KEY_D, KEY_RIGHT],
 		jump = [KEY_SPACE], sprint = [KEY_SHIFT], ptt = [KEY_V], take = [KEY_E], cast = [KEY_Q],
 		book = [KEY_TAB, KEY_B], map = [KEY_M], type = [KEY_ENTER, KEY_KP_ENTER], pause = [KEY_ESCAPE],
-		chat = [KEY_T], scores = [KEY_QUOTELEFT],
+		chat = [KEY_T], scores = [KEY_QUOTELEFT], flask_hp = [KEY_F], flask_mana = [KEY_G],
 	}
 	for action in keys:
 		if InputMap.has_action(action):
@@ -164,6 +168,7 @@ static func normalize_incantation(text: String) -> String:
 # ---------------------------------------------------------------- flow
 func start(m: String) -> void:
 	mode = m
+	dungeon.reset_session()
 	_clear_bots()
 	spells.clear()
 	ui.clear_numbers()
@@ -190,7 +195,10 @@ func start(m: String) -> void:
 	state = "playing"
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if m == "dungeon" and mp.puppet():
+		dungeon.d_sync_req.rpc_id(1)
 	ui.feed({"battle": "Knights and wizards march on Castle Greywatch. Speak your first spell!",
+		"dungeon": "Three dungeons wait in the vale: the Crypt under the castle, the Spider Caves in the eastern cliffs and the Sunken Ruins by the lake ([b]M[/b] map).",
 		"pvp": "The arena is open. Every wizard for themselves!"}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
 
 
@@ -213,6 +221,7 @@ func resume() -> void:
 
 func to_menu() -> void:
 	mp.leave()
+	dungeon.reset_session()
 	if typing:
 		typing = false
 		ui.typebox(false)
@@ -235,6 +244,7 @@ func to_menu() -> void:
 
 ## Network games: the lobby before a match (the world turns slowly behind it).
 func show_lobby() -> void:
+	dungeon.reset_session()
 	state = "lobby"
 	mode = "menu"
 	paused = false
@@ -308,6 +318,8 @@ func spawn_point(min_d := 26.0, max_d := 46.0, need_los := false) -> Vector3:
 
 
 func relocate(bot: Enemy) -> void:
+	if dungeon.relocate(bot):
+		return
 	var p := spawn_point(8.0 if bot.knight else 14.0, 16.0 if bot.knight else 26.0, true)
 	vfx.burst(bot.center(), 30, Color("d8d0c0"), Color("807870"), 3.0, 1.4, 0.8, Vector3.ZERO, 1.0, {additive = false})
 	bot.global_position = p
@@ -352,6 +364,7 @@ func on_enemy_death(bot: Enemy) -> void:
 		respawns.append({t = 2.5, pos = bot.home})
 		return
 	kills += 1
+	dungeon.on_enemy_death(bot)
 	ui.feed("☠ [b]%s[/b] was defeated" % bot.display_name)
 
 
@@ -737,7 +750,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 	elif ev.is_action_released("ptt"):
 		ptt_up()
 	elif ev.is_action_pressed("take") and not ev.is_echo():
-		take_pickup()
+		if nearest_pickup() or not dungeon.interact():
+			take_pickup()
+	elif ev.is_action_pressed("flask_hp") and not ev.is_echo() and mode == "dungeon":
+		dungeon.drink("hp")
+	elif ev.is_action_pressed("flask_mana") and not ev.is_echo() and mode == "dungeon":
+		dungeon.drink("mana")
 	elif ev.is_action_pressed("cast") and not ev.is_echo():
 		cast_slot(selected)
 	elif ev.is_action_pressed("type"):
@@ -787,7 +805,7 @@ func _physics_process(dt: float) -> void:
 		ui.prompt("[b]E[/b]  Take %s%s" % [Weapons.DATA[near.weapon.type].name,
 			(" · " + near.weapon.enchant.name) if near.weapon.get("enchant") else ""])
 	else:
-		ui.prompt("")
+		ui.prompt(dungeon.prompt())
 	if mode == "battle" and not mp.puppet() and (state == "playing" or mp.active):
 		var enemies := actors.filter(func(a): return a is Enemy).size()
 		if intermission > 0.0:
@@ -816,7 +834,17 @@ func _physics_process(dt: float) -> void:
 		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active:
 			_dead_t = -5.0
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			ui.game_over("Slain by [b]%s[/b]\nWave %d · %d foes defeated\n%d spells in your spellbook" % [_death_source, wave, kills, book.size()])
+			if mode == "dungeon":
+				ui.game_over(dungeon.death_text(_death_source))
+			else:
+				ui.game_over("Slain by [b]%s[/b]\nWave %d · %d foes defeated\n%d spells in your spellbook" % [_death_source, wave, kills, book.size()])
+
+
+## Game over: "Try again" (a dungeon run starts that dungeon again).
+func retry() -> void:
+	if mode == "dungeon" and dungeon.retry():
+		return
+	start(mode)
 
 
 func _menu_camera() -> void:
