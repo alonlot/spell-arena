@@ -200,7 +200,7 @@ func barrier(e: Dictionary, ctx: Dictionary) -> void:
 	if shape != "ward":
 		inner = MeshInstance3D.new()
 		inner.mesh = mesh.mesh
-		inner.material_override = Vfx.fresnel_mat(color.lerp(Color.WHITE, 0.2), 0.9)
+		inner.material_override = Vfx.fresnel_mat(color.lerp(Color.WHITE, 0.2), 0.45)
 		inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inner.scale = Vector3.ONE * 0.97
 		mesh.add_child(inner)
@@ -272,7 +272,7 @@ func _place_barrier(b: Dictionary) -> void:
 			b.mesh.scale = Vector3.ONE * b.R * grow
 		_:
 			b.mesh.scale = Vector3(b.R, b.R, b.R) * grow
-	b.mat.set_shader_parameter("alpha", fade * (0.55 + 0.45 * clampf(b.hp / maxf(1.0, b.hp0), 0.0, 1.0)))
+	b.mat.set_shader_parameter("alpha", fade * (0.45 + 0.3 * clampf(b.hp / maxf(1.0, b.hp0), 0.0, 1.0)))
 
 
 ## True when this barrier stops things of team (enemy projectiles; with blocks "all" everybody's).
@@ -765,7 +765,8 @@ void fragment() {
 	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float scan = 0.7 + 0.3 * sin(wp.y * 24.0 - TIME * 6.0);
 	float flick = 0.85 + 0.15 * sin(TIME * 17.0 + wp.x * 3.0);
-	ALBEDO = color.rgb * energy * alpha * (0.12 + f * 1.1) * scan * flick;
+	// mostly the silhouette glows, so the body under a phantom's robe barely shows through
+	ALBEDO = color.rgb * energy * alpha * (0.06 + f * 1.15) * scan * flick;
 }
 """
 		_ghost_mat = ShaderMaterial.new()

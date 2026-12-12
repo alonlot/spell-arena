@@ -24,6 +24,7 @@ const STING_EVERY := 1.2
 const STING_RANGE := 5.5
 const CHARGE_TIME := 0.45
 const GRAB_RANGE := 15.0
+const WING_REST := [1.45, 0.2, 2.2, -0.3, 0.8]   # elev, sweep, elbow, wrist, twist (see MorphParts.Wing.pose)
 
 var kinds: SpellKinds
 var actor: Actor
@@ -50,7 +51,7 @@ var mat_skin: Material
 var style := "arcane"
 var wings: Array = []         # MorphParts.Wing (third person)
 var fp_wings: Array = []
-var wing_pose := [1.2, 0.5, 2.6, -1.0]
+var wing_pose := [1.3, 0.0, 1.7, 0.9, 0.9]   # elev, sweep, elbow, wrist, twist
 var flap := 0.0
 var tail: MorphParts.Chain
 var fp_tail: MorphParts.Chain
@@ -277,10 +278,10 @@ func _build_claws() -> void:
 				var mi := MeshInstance3D.new()
 				mi.mesh = MorphParts.claw(0.17, 0.012, 0.8, c1.lerp(Color(0.9, 0.88, 0.8), 0.5), c3)
 				mi.material_override = mat_horn
-				# from the knuckles, along the forearm's forward line
-				var fwd := Vector3(-0.32 * side, 0.8, -0.52).normalized()
+				# out of the knuckles, forward and a little up, like blades past the fist
+				var fwd := Vector3(0.12 * side, 0.3, -1.0).normalized()
 				var b := MorphParts._basis_y(fwd)
-				mi.transform = Transform3D(b, Vector3(0.03 * side, 0.03 - k * 0.02, -0.035))
+				mi.transform = Transform3D(b, Vector3(0.045 * side, 0.03 - k * 0.02, -0.025))
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				hand.add_child(mi)
 				claws.append(mi)
@@ -468,12 +469,13 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 		flying = false
 		var hs := Vector2(_vel.x, _vel.z).length()
 		var b := sin(t * 1.6) * 0.04
-		target = [1.2 + b, 0.5, 2.6, -1.0 - hs * 0.01]
+		# held half open, feathers hanging: the wings read from behind and frame the first-person view
+		target = [float(WING_REST[0]) + b, WING_REST[1], float(WING_REST[2]) + hs * 0.02, WING_REST[3], WING_REST[4]]
 	elif up:
 		flying = true
 		flap += dt * TAU * 2.3
 		var s := sin(flap)
-		target = [0.3 + 0.75 * s, 0.12 + 0.12 * cos(flap), 0.2 + 0.45 * maxf(0.0, -cos(flap)) , 0.25 + 0.25 * maxf(0.0, -cos(flap))]
+		target = [0.3 + 0.75 * s, 0.12 + 0.12 * cos(flap), 0.2 + 0.45 * maxf(0.0, -cos(flap)) , 0.25 + 0.25 * maxf(0.0, -cos(flap)), 0.0]
 		if wing_pose[0] > target[0] + 0.5:
 			target[0] = wing_pose[0] - 0.01
 		if cos(flap) > 0.97 and _sound_t <= 0.0:
@@ -481,17 +483,17 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 			Game.I.audio.sfx("whoosh", actor.center(), 0.45, 0.6)
 	else:
 		flying = true
-		target = [0.1 + sin(t * 2.7) * 0.04, 0.1, 0.12, 0.3]
+		target = [0.1 + sin(t * 2.7) * 0.04, 0.1, 0.12, 0.3, 0.0]
 	_sound_t -= dt
 	var k := minf(1.0, dt * (14.0 if up else 6.0))
-	for i in 4:
+	for i in 5:
 		wing_pose[i] = lerpf(wing_pose[i], target[i], k)
 	var back := _bone_pos("spine_03", Vector3(0, 1.4, 0))
 	var bl := inv * back
 	for w in wings:
 		var ww: MorphParts.Wing = w
 		ww.node.position = bl + Vector3(0.1 * ww.side, 0.02, 0.12)
-		ww.pose(wing_pose[0], wing_pose[1], wing_pose[2], wing_pose[3], t)
+		ww.pose(wing_pose[0], wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
 	if style == "fire" and randf() < 0.5 and not wings.is_empty():
 		# burning feathers shed embers
 		var ww: MorphParts.Wing = wings[randi() % 2]
@@ -507,8 +509,9 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 		# first person: the wings sit beside and behind the view; the hand feathers sweep in at the edges
 		for w in fp_wings:
 			var fw: MorphParts.Wing = w
-			fw.node.transform = Transform3D(Basis(Vector3.UP, -fw.side * 0.95) * Basis(Vector3.BACK, 0.15 * fw.side), Vector3(0.28 * fw.side, -0.3, 0.12))
-			fw.pose(wing_pose[0] * 0.8 - 0.25, wing_pose[1], wing_pose[2], wing_pose[3], t)
+			# turned forward, so the arm and the hanging feathers come into the view at its sides
+			fw.node.transform = Transform3D(Basis(Vector3.UP, fw.side * 1.3), Vector3(0.2 * fw.side, -0.2, -0.25))
+			fw.pose(wing_pose[0] - 0.1, wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
 
 
 ## Player movement with wings or spider legs. Called by Player.tick before it moves. Returns the

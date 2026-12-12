@@ -211,7 +211,8 @@ func _begin(k: int) -> void:
 	cam.current = ts.get("view", "") != "fp"
 	g.player.camera.current = not cam.current
 	var ok := g.cast_spell(sp)
-	g.player.fp_root().visible = not ts.get("show_body", false)
+	# the first-person arms float where the head is: only drawn in the player's own view
+	g.player.fp_root().visible = not cam.current
 	if ts.get("show_body", false):
 		var m := g.spells.kinds.morph_of(g.player)
 		if m:

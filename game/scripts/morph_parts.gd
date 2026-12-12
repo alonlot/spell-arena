@@ -232,9 +232,12 @@ class Wing:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 	## elev: how far the arm is raised (radians, 0 = level), sweep: arm back angle, f1 and f2: elbow and wrist folds.
-	func pose(elev: float, sweep: float, f1: float, f2: float, ripple: float) -> void:
+	## twist: 0 = the feathers trail back (flight), up to ~1.3 = they hang down and out (a wing held open at rest,
+	## whose face shows from behind).
+	func pose(elev: float, sweep: float, f1: float, f2: float, ripple: float, twist := 0.0) -> void:
 		var u := Vector3(cos(elev) * side, sin(elev), 0.0)        # outward-up
-		var w := Vector3(0, 0, 1)                                  # back
+		var wd := Vector3(sin(elev) * side, -cos(elev), 0.0)       # across the arm, downward
+		var w := (Vector3(0, 0, 1) * cos(twist) + wd * sin(twist)).normalized()   # the trailing side
 		var nrm := u.cross(w).normalized() * side
 		var a0 := sweep
 		var a1 := a0 + f1
