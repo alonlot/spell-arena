@@ -10,3 +10,4 @@ game/export/
 __pycache__/
 game/assets/src/sfx_raw/
 .claude/worktrees/
+game/assets/src/sfx_gen/

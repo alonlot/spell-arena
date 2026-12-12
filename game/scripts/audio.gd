@@ -1,30 +1,79 @@
 class_name GameAudio
 extends Node
-## Two kinds of sounds: recorded CC0 samples in assets/sfx (sfx(category, ...) picks a random
-## variant) and sounds made in code at startup (play(name, ...)). Spell sounds are layered per
-## element style, far blasts arrive late (speed of sound), and a reverb bus gives them a tail.
-## shout() lets an enemy speak its spell name with the system text-to-speech voice.
+## Game sound. Three sources:
+##  - generated sound effects in assets/sfx/<category>_g<n>.ogg (tools/gen_sfx.py, ElevenLabs),
+##  - recorded CC0 samples in assets/sfx/<category>_<n>.ogg (tools/make_sfx.py, OpenGameArt),
+##  - small sounds made in code at startup (UI blips, the weaving hum, a few fallbacks).
+## sfx(category, ...) picks a variant (generated ones first, the CC0 ones as extra variety),
+## play(name, ...) plays a named event (mapped to a category when one exists).
+## Mixing: every sound has a class (priority, distance range, how many may play at once), a
+## voice pool steals the least important sound when full, far blasts arrive late (speed of
+## sound) and muffled, big blasts duck the ambience, and the reverb follows the listener
+## (stone castle yard, woods, open valley). Ambience loops (wind, birds, river, torches, a far
+## battle) and a low-health heartbeat follow the listener and the game state by themselves.
 
 const RATE := 22050
+const POOL := 48
 var tts := true
 var _streams := {}
 var _pool: Array[AudioStreamPlayer3D] = []
-var _next := 0
+var _prio := PackedInt32Array()
+var _cat: Array[String] = []
+var _start := PackedFloat64Array()
+var _ui: Array[AudioStreamPlayer] = []
 var _hum: AudioStreamPlayer
-var _wind: AudioStreamPlayer
+var _wind: AudioStreamPlayer          # old name kept: the valley wind ambience player
 var _voice_id := ""
 var _shout_t := 0.0
-var _bank := {}           # category -> Array[AudioStream]
+var _bank := {}           # category -> Array[AudioStream], generated variants first
+var _gen := {}            # category -> how many of them are generated
+var _last := {}           # category -> time (s) of its last start
+var _last_i := {}         # category -> last variant index (avoid repeats)
 var _loops := 0
+var _beams := 0
+var _amb := {}            # name -> AudioStreamPlayer
+var _amb_vol := {}        # name -> current dB
+var _heart_t := 0.0
+var _duck := 0.0          # ambience duck in dB (positive = quieter)
+var _zone_t := 0.0
+var _zone := "field"
+var _reverb: AudioEffectReverb
+var _inter := 0.0
+var _now := 0.0
 
 const CAST := {"fire": "fire_cast", "ice": "charge", "lightning": "zap", "arcane": "charge", "nature": "whoosh", "shadow": "imp_shadow",
 	"holy": "heal", "water": "splash", "earth": "whoosh", "wind": "whoosh", "void": "imp_shadow", "blood": "flesh", "chaos": "fire_cast"}
 const IMPACT := {"fire": "imp_fire", "ice": "imp_ice", "lightning": "imp_lightning", "arcane": "imp_arcane", "nature": "imp_nature",
-	"shadow": "imp_shadow", "holy": "heal", "water": "imp_water", "earth": "imp_earth", "wind": "imp_wind", "void": "imp_shadow",
-	"blood": "flesh", "chaos": "imp_arcane"}
-## vfx.sfx of a spell: an extra signature layer. Names that are not files are made in code.
-const SIGNATURE := {"roar": "fire_loop", "crackle": "zap", "chime": "heal", "boom": "boom", "whisper": "@whisper", "choir": "@choir",
+	"shadow": "imp_shadow", "holy": "imp_holy", "water": "imp_water", "earth": "imp_earth", "wind": "imp_wind", "void": "imp_void",
+	"blood": "imp_blood", "chaos": "imp_arcane"}
+## vfx.sfx of a spell: an extra signature layer. Names with @ are made in code.
+const SIGNATURE := {"roar": "fire_loop", "crackle": "chain", "chime": "heal", "boom": "boom", "whisper": "whisper", "choir": "@choir",
 	"thunder": "thunder", "shatter": "shatter", "splash": "splash", "howl": "@howl"}
+## play(name): named events that now have recorded/generated categories. Others stay made in code.
+const PLAY := {"swing": "swing", "clang": "hit_armor", "hit": "hit_flesh", "chop": "hit_wood", "rumble": "wall_stone",
+	"freeze": "freeze", "hurt": "pain", "bow": "bow", "bow_draw": "bow_draw", "pickup": "pickup", "enchant": "enchant",
+	"fizzle": "fizzle", "page": "page", "forged": "forged", "horn": "horn", "explosion": "boom", "zap": "chain"}
+## Flight loop per style.
+const FLY := {"fire": "fire", "ice": "ice", "lightning": "lightning", "arcane": "arcane", "chaos": "arcane", "shadow": "dark",
+	"void": "dark", "blood": "dark", "water": "water", "earth": "earth", "wind": "wind", "nature": "wind", "holy": "holy"}
+## Played without position (stereo, on the UI bus).
+const FLAT := ["forged", "horn", "fanfare", "heartbeat", "page"]
+const VOICES := ["grunt", "pain", "death", "chant", "whisper"]
+## Sound classes by category prefix (first match wins):
+## [prefix, priority 0..3, unit size m, max distance m, max playing at once, min seconds between starts]
+const CLASSES := [
+	["boom", 3, 22.0, 420.0, 4, 0.05], ["blast_", 3, 20.0, 400.0, 4, 0.05], ["thunder", 3, 30.0, 500.0, 2, 0.3],
+	["cast_", 2, 8.0, 160.0, 5, 0.03], ["chain", 2, 8.0, 160.0, 3, 0.05], ["rain_", 2, 10.0, 200.0, 2, 0.2],
+	["wall_", 2, 9.0, 170.0, 2, 0.1], ["summon", 2, 7.0, 140.0, 2, 0.1], ["shield", 2, 5.0, 100.0, 3, 0.06],
+	["heal", 2, 5.0, 100.0, 3, 0.06], ["blink", 2, 6.0, 110.0, 2, 0.05], ["shatter", 2, 7.0, 140.0, 3, 0.05],
+	["freeze", 2, 6.0, 120.0, 2, 0.05], ["enchant", 2, 4.0, 60.0, 2, 0.05], ["charge", 1, 5.0, 90.0, 3, 0.08],
+	["death", 2, 6.0, 110.0, 2, 0.1], ["chant", 1, 5.0, 70.0, 2, 0.5], ["whisper", 1, 4.0, 60.0, 2, 0.4],
+	["grunt", 1, 4.0, 70.0, 2, 0.25], ["pain", 1, 4.0, 70.0, 2, 0.2],
+	["imp_", 1, 7.0, 140.0, 6, 0.025], ["debris", 1, 8.0, 150.0, 3, 0.05], ["crunch", 1, 8.0, 150.0, 2, 0.05],
+	["hit_", 1, 5.0, 90.0, 4, 0.03], ["swing", 1, 4.0, 60.0, 3, 0.03], ["bow", 1, 5.0, 90.0, 3, 0.03],
+	["bodyfall", 1, 5.0, 80.0, 3, 0.05], ["step", 0, 2.5, 40.0, 4, 0.04], ["page", 3, 3.0, 50.0, 2, 0.05],
+	["", 1, 7.0, 140.0, 4, 0.03],
+]
 
 
 func _ready() -> void:
@@ -32,24 +81,27 @@ func _ready() -> void:
 	_make_all()
 	_load_bank()
 	_make_buses()
-	for i in 40:
+	for i in POOL:
 		var p := AudioStreamPlayer3D.new()
-		p.unit_size = 7.0
-		p.max_distance = 140.0
-		p.attenuation_filter_cutoff_hz = 9000.0
-		p.attenuation_filter_db = -18.0
 		p.bus = "SFX"
+		p.attenuation_filter_db = -18.0
+		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 		add_child(p)
 		_pool.append(p)
+		_prio.append(0)
+		_cat.append("")
+		_start.append(0.0)
+	for i in 6:
+		var u := AudioStreamPlayer.new()
+		u.bus = "UI"
+		add_child(u)
+		_ui.append(u)
 	_hum = AudioStreamPlayer.new()
 	_hum.stream = _streams.hum
 	_hum.volume_db = -14.0
+	_hum.bus = "UI"
 	add_child(_hum)
-	_wind = AudioStreamPlayer.new()
-	_wind.stream = _streams.wind
-	_wind.volume_db = -20.0
-	_wind.autoplay = true
-	add_child(_wind)
+	_make_ambience()
 	# On Linux the voice needs speech-dispatcher; without it Godot has no synthesizer.
 	var tts_ok: bool = DisplayServer.get_name() != "headless" and ProjectSettings.get_setting("audio/general/text_to_speech", false)
 	if OS.get_name() == "Linux" and not FileAccess.file_exists("/usr/lib/x86_64-linux-gnu/libspeechd.so.2"):
@@ -58,53 +110,78 @@ func _ready() -> void:
 		var v := DisplayServer.tts_get_voices_for_language("en")
 		if not v.is_empty():
 			_voice_id = v[0]
-	print("sounds ready in %d ms, %d sample groups" % [Time.get_ticks_msec() - t0, _bank.size()])
+	var ng := 0
+	for c in _gen:
+		ng += int(_gen[c])
+	print("sounds ready in %d ms, %d sample groups, %d generated sounds" % [Time.get_ticks_msec() - t0, _bank.size(), ng])
 
 
-func play(sound: String, pos: Vector3, vol := 1.0) -> void:
-	if not _streams.has(sound):
-		return
-	_play_stream(_streams[sound], pos, vol, randf_range(0.93, 1.07))
+func _exit_tree() -> void:
+	# stop everything so no playback holds a stream when the game quits
+	for c in get_children():
+		if c is AudioStreamPlayer3D or c is AudioStreamPlayer:
+			c.stop()
+			c.stream = null
 
 
-func _play_stream(st: AudioStream, pos: Vector3, vol: float, pitch: float) -> void:
-	var p := _pool[_next]
-	_next = (_next + 1) % _pool.size()
-	p.stream = st
-	p.global_position = pos
-	p.volume_db = linear_to_db(maxf(vol, 0.001))
-	p.pitch_scale = pitch
-	p.play()
-
-
+# ---------------------------------------------------------------- bank and buses
 func _load_bank() -> void:
+	var old := {}
 	for f in ResourceLoader.list_directory("res://assets/sfx/"):
 		if not f.ends_with(".ogg"):
 			continue
-		var cat := f.get_basename()
-		cat = cat.substr(0, cat.rfind("_"))
+		var base := f.get_basename()
+		var cat := base.substr(0, base.rfind("_"))
 		var st: AudioStream = load("res://assets/sfx/" + f)
 		if st == null:
 			continue
+		var generated := base.substr(base.rfind("_") + 1).begins_with("g")
+		if (cat.begins_with("fly_") or cat.begins_with("beam_") or cat.begins_with("amb_")) and st is AudioStreamOggVorbis:
+			(st as AudioStreamOggVorbis).loop = true
+		if generated:
+			if not _bank.has(cat):
+				_bank[cat] = []
+			_bank[cat].append(st)
+			_gen[cat] = int(_gen.get(cat, 0)) + 1
+		else:
+			if not old.has(cat):
+				old[cat] = []
+			old[cat].append(st)
+	for cat in old:
 		if not _bank.has(cat):
 			_bank[cat] = []
-		_bank[cat].append(st)
+			_gen[cat] = 0
+		_bank[cat].append_array(old[cat])
 
 
 func _make_buses() -> void:
 	if AudioServer.get_bus_index("SFX") >= 0:
+		_reverb = AudioServer.get_bus_effect(AudioServer.get_bus_index("SFX"), 1) as AudioEffectReverb
 		return
 	AudioServer.add_bus()
 	var i := AudioServer.bus_count - 1
 	AudioServer.set_bus_name(i, "SFX")
 	AudioServer.set_bus_send(i, "Master")
-	var rv := AudioEffectReverb.new()
-	rv.room_size = 0.55
-	rv.damping = 0.6
-	rv.wet = 0.14
-	rv.dry = 1.0
-	rv.spread = 0.8
-	AudioServer.add_bus_effect(i, rv)
+	# glue: many spells at once get pressed together instead of piling up into the limiter
+	var comp := AudioEffectCompressor.new()
+	comp.threshold = -14.0
+	comp.ratio = 3.0
+	comp.attack_us = 1500.0
+	comp.release_ms = 180.0
+	AudioServer.add_bus_effect(i, comp)
+	_reverb = AudioEffectReverb.new()
+	_reverb.room_size = 0.4
+	_reverb.damping = 0.7
+	_reverb.wet = 0.1
+	_reverb.dry = 1.0
+	_reverb.spread = 0.8
+	_reverb.predelay_msec = 40.0
+	AudioServer.add_bus_effect(i, _reverb)
+	for n in ["Amb", "UI"]:
+		AudioServer.add_bus()
+		var k := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(k, n)
+		AudioServer.set_bus_send(k, "Master")
 	var lim := AudioEffectHardLimiter.new()
 	lim.ceiling_db = -0.5
 	AudioServer.add_bus_effect(0, lim)
@@ -114,21 +191,35 @@ func has_sfx(cat: String) -> bool:
 	return _bank.has(cat) or _streams.has(cat.trim_prefix("@"))
 
 
-## One random variant of a sample category. delay in seconds (real time).
-func sfx(cat: String, pos: Vector3, vol := 1.0, pitch := 1.0, delay := 0.0) -> void:
-	var st: AudioStream
-	if cat.begins_with("@"):
-		st = _streams.get(cat.substr(1))
-	elif _bank.has(cat):
-		var arr: Array = _bank[cat]
-		st = arr[randi() % arr.size()]
-	if st == null:
-		return
-	var pv := pitch * randf_range(0.94, 1.06)
-	if delay > 0.01:
-		get_tree().create_timer(delay, true, false, true).timeout.connect(func() -> void: _play_stream(st, pos, vol, pv))
-	else:
-		_play_stream(st, pos, vol, pv)
+func _class(cat: String) -> Array:
+	for c in CLASSES:
+		if cat.begins_with(c[0]):
+			return c
+	return CLASSES[CLASSES.size() - 1]
+
+
+## A variant of a category: a generated one most of the time, a CC0 one now and then, never the
+## same one twice in a row.
+func _pick(cat: String) -> AudioStream:
+	var arr: Array = _bank.get(cat, [])
+	if arr.is_empty():
+		return null
+	var ng: int = _gen.get(cat, 0)
+	var i := 0
+	for attempt in 2:
+		if ng > 0 and (ng == arr.size() or randf() < 0.8):
+			i = randi() % ng
+		else:
+			i = ng + randi() % (arr.size() - ng)
+		if i != int(_last_i.get(cat, -1)) or arr.size() == 1:
+			break
+	_last_i[cat] = i
+	return arr[i]
+
+
+func _listener() -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	return cam.global_position if cam else Vector3.ZERO
 
 
 func _listener_dist(pos: Vector3) -> float:
@@ -136,104 +227,320 @@ func _listener_dist(pos: Vector3) -> float:
 	return cam.global_position.distance_to(pos) if cam else 0.0
 
 
+# ---------------------------------------------------------------- playing
+func play(sound: String, pos: Vector3, vol := 1.0) -> void:
+	var cat: String = PLAY.get(sound, "")
+	if cat != "" and _bank.has(cat):
+		sfx(cat, pos, vol)
+		return
+	if not _streams.has(sound):
+		return
+	_play_stream(_streams[sound], pos, vol, randf_range(0.93, 1.07), sound)
+
+
+## One random variant of a sample category. delay in seconds (real time).
+func sfx(cat: String, pos: Vector3, vol := 1.0, pitch := 1.0, delay := 0.0) -> void:
+	if cat == "step":
+		cat = _surface(pos)
+	var st: AudioStream
+	if cat.begins_with("@"):
+		st = _streams.get(cat.substr(1))
+	else:
+		st = _pick(cat)
+	if st == null:
+		return
+	var pv := pitch * randf_range(0.95, 1.05)
+	if delay > 0.01:
+		get_tree().create_timer(delay, true, false, true).timeout.connect(func() -> void: _play_stream(st, pos, vol, pv, cat))
+	else:
+		_play_stream(st, pos, vol, pv, cat)
+
+
+func _play_stream(st: AudioStream, pos: Vector3, vol: float, pitch: float, cat := "") -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if cat in FLAT:
+		var u := _ui[0]
+		for x in _ui:
+			if not x.playing:
+				u = x
+				break
+		u.stream = st
+		u.volume_db = linear_to_db(maxf(vol, 0.001))
+		u.pitch_scale = pitch
+		u.play()
+		return
+	var c := _class(cat)
+	var prio: int = c[1]
+	var maxd: float = c[3]
+	if now - float(_last.get(cat, -9.0)) < float(c[5]):
+		return
+	var d := _listener_dist(pos)
+	if d > maxd:
+		return
+	# how many of this category play now; the oldest one gives its place when too many
+	var same := 0
+	var oldest := -1
+	var free := -1
+	var steal := -1
+	var steal_score := INF
+	for i in _pool.size():
+		var p := _pool[i]
+		if not p.playing:
+			if free < 0:
+				free = i
+			continue
+		if _cat[i] == cat:
+			same += 1
+			if oldest < 0 or _start[i] < _start[oldest]:
+				oldest = i
+		if _prio[i] <= prio:
+			var score := _prio[i] * 1000.0 + _start[i]
+			if score < steal_score:
+				steal_score = score
+				steal = i
+	var k := free
+	if same >= int(c[4]):
+		k = oldest
+	elif k < 0:
+		k = steal
+	if k < 0:
+		return
+	_last[cat] = now
+	var pl := _pool[k]
+	pl.stop()
+	pl.stream = st
+	pl.global_position = pos
+	pl.unit_size = c[2]
+	pl.max_distance = maxd
+	pl.attenuation_filter_cutoff_hz = 4500.0 if prio >= 3 else 7000.0
+	pl.volume_db = linear_to_db(maxf(vol, 0.001))
+	pl.pitch_scale = pitch
+	pl.play()
+	_prio[k] = prio
+	_cat[k] = cat
+	_start[k] = now
+
+
+func _style(style: String) -> String:
+	if style == "chaos" and randf() < 0.5:
+		return ["fire", "lightning", "arcane", "void"][randi() % 4]
+	return style
+
+
 func _style_of(spell: Dictionary) -> String:
 	return SpellFx.style_of({}, spell)
 
 
+# ---------------------------------------------------------------- spell events
 func cast_sound(spell: Dictionary, pos: Vector3) -> void:
 	var st := _style_of(spell)
-	if st == "chaos":
-		st = ["fire", "lightning", "arcane", "void"][randi() % 4]
-	sfx(CAST.get(st, "charge"), pos, 0.6)
-	sfx("whoosh", pos, 0.5, 0.8)
-	play("cast", pos, 0.35)
+	if _bank.has("cast_" + st):
+		sfx("cast_" + st, pos, 0.85)
+	else:
+		sfx(CAST.get(st, "charge"), pos, 0.6)
+		sfx("whoosh", pos, 0.5, 0.8)
 	var sig: String = SpellFx.look(spell).get("sfx", "auto")
 	if SIGNATURE.has(sig):
-		sfx(SIGNATURE[sig], pos, 0.7)
+		sfx(SIGNATURE[sig], pos, 0.5)
 
 
 func impact_sound(style: String, pos: Vector3, size := 0.4) -> void:
-	if style == "chaos":
-		style = ["fire", "lightning", "arcane", "void"][randi() % 4]
-	var v := clampf(0.45 + size * 0.6, 0.4, 1.0)
-	sfx(IMPACT.get(style, "imp_arcane"), pos, v, 1.15 - minf(0.3, size * 0.3))
+	style = _style(style)
+	var v := clampf(0.5 + size * 0.6, 0.45, 1.0)
+	sfx(IMPACT.get(style, "imp_arcane"), pos, v, 1.12 - minf(0.25, size * 0.25))
 	if style == "ice" and size >= 0.5:
-		sfx("shatter", pos, v * 0.6)
+		sfx("shatter", pos, v * 0.5)
 
 
 func explosion_sound(style: String, pos: Vector3, power: float, sig := "auto") -> void:
-	if style == "chaos":
-		style = ["fire", "lightning", "arcane", "void"][randi() % 4]
+	style = _style(style)
 	var d := _listener_dist(pos)
 	var delay := d / 343.0 if d > 20.0 else 0.0
-	var v := clampf(0.5 + power / 10.0, 0.5, 1.0)
-	var low := clampf(1.15 - power * 0.04, 0.7, 1.1)
-	sfx("boom", pos, v, low, delay)
-	sfx(IMPACT.get(style, "imp_arcane"), pos, v * 0.8, 1.0, delay * 0.9)
-	if power >= 6.0:
-		play("explosion", pos, v * 0.7)
+	var v := clampf(0.55 + power / 10.0, 0.55, 1.0)
+	var low := clampf(1.12 - power * 0.035, 0.75, 1.1)
+	var blast := "blast_" + style
+	if _bank.has(blast):
+		sfx(blast, pos, v, low, delay)
+		if power >= 5.0:
+			sfx("boom", pos, v * 0.7, low * 0.92, delay)
+		else:
+			sfx(IMPACT.get(style, "imp_arcane"), pos, v * 0.6, 1.0, delay)
+	else:
+		sfx("boom", pos, v, low, delay)
+		sfx(IMPACT.get(style, "imp_arcane"), pos, v * 0.8, 1.0, delay * 0.9)
 	match style:
 		"earth", "void":
-			sfx("debris", pos, v * 0.7, 1.0, delay + 0.15)
-			sfx("crunch", pos, v * 0.5, low, delay)
+			sfx("debris", pos, v * 0.6, 1.0, delay + 0.2)
 		"ice":
-			sfx("shatter", pos, v * 0.8, 1.0, delay + 0.05)
+			sfx("shatter", pos, v * 0.7, 1.0, delay + 0.05)
 		"lightning":
-			if power >= 4.0:
-				sfx("thunder", pos, v, 1.0, delay + 0.1)
-		"fire":
-			sfx("fire_loop", pos, v * 0.4, 1.0, delay + 0.1)
+			if power >= 6.0:
+				sfx("thunder", pos, v * 0.8, 1.0, delay + 0.15)
 		"water", "blood":
-			sfx("splash", pos, v * 0.7, 1.0, delay)
-	if SIGNATURE.has(sig):
-		sfx(SIGNATURE[sig], pos, v * 0.8, 1.0, delay)
+			sfx("splash", pos, v * 0.5, 1.0, delay)
+	if SIGNATURE.has(sig) and sig != "boom":
+		sfx(SIGNATURE[sig], pos, v * 0.6, 1.0, delay)
+	if power >= 3.0:
+		var near := clampf(1.0 - d / 120.0, 0.2, 1.0)
+		duck(minf(10.0, 2.0 + power) * near, delay)
 
 
-func beam_start(style: String, pos: Vector3) -> void:
-	sfx("beam", pos, 0.8)
-	if style == "fire":
-		sfx("fire_cast", pos, 0.5)
-	elif style == "lightning":
-		sfx("zap", pos, 0.6)
+## A beam: a loop that follows parent (or stays at pos) for dur seconds.
+func beam_start(style: String, pos: Vector3, dur := 1.5, parent: Node3D = null) -> void:
+	var cat := "beam_fire" if style == "fire" else "beam_lightning" if style == "lightning" else "beam_energy"
+	var st := _pick(cat)
+	if st == null or _beams >= 4 or _listener_dist(pos) > 120.0:
+		sfx("cast_" + style if _bank.has("cast_" + style) else "zap", pos, 0.6)
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = st
+	p.bus = "SFX"
+	p.unit_size = 6.0
+	p.max_distance = 120.0
+	p.volume_db = -30.0
+	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	p.pitch_scale = {"shadow": 0.75, "void": 0.65, "holy": 1.2, "ice": 1.15, "water": 0.9, "nature": 0.85, "blood": 0.8,
+		"earth": 0.7, "wind": 1.1}.get(style, 1.0)
+	if parent and parent.is_inside_tree():
+		parent.add_child(p)
+	else:
+		add_child(p)
+		p.global_position = pos
+	_beams += 1
+	p.tree_exiting.connect(func() -> void: _beams -= 1)
+	p.play(randf() * 2.0)
+	var tw := p.create_tween()
+	tw.tween_property(p, "volume_db", -2.0, 0.08)
+	tw.tween_interval(maxf(0.1, dur - 0.3))
+	tw.tween_property(p, "volume_db", -40.0, 0.3)
+	tw.tween_callback(p.queue_free)
 
 
 func zone_sound(style: String, pos: Vector3) -> void:
+	style = _style(style)
 	sfx(IMPACT.get(style, "imp_arcane"), pos, 0.6, 0.8)
-	sfx("whoosh", pos, 0.5, 0.7)
+	sfx("whoosh", pos, 0.4, 0.7)
 	if style == "fire":
-		sfx("fire_loop", pos, 0.6)
+		sfx("fire_loop", pos, 0.5)
 
 
 func chain_sound(pos: Vector3) -> void:
-	sfx("zap", pos, 0.9)
-	sfx("imp_lightning", pos, 0.6)
+	sfx("chain", pos, 0.9)
+	sfx("imp_lightning", pos, 0.5)
+
+
+## A rain of fire, ice, ... over an area (the falling drops make their own impact sounds).
+func rain_sound(style: String, pos: Vector3, dur := 2.0) -> void:
+	var cat := "rain_ice" if style in ["ice", "water", "wind"] else "rain_fire"
+	sfx(cat, pos + Vector3(0, 6, 0), 0.8, 1.0, 0.25)
+	if dur > 3.0:
+		sfx(cat, pos + Vector3(0, 6, 0), 0.6, 0.95, 0.25 + dur * 0.5)
+	if style == "lightning":
+		sfx("thunder", pos, 0.6, 1.0, 0.4)
+
+
+## A wall rising: stone for earth-like styles, ice for ice, a humming barrier for the others.
+func wall_sound(style: String, pos: Vector3) -> void:
+	match style:
+		"ice":
+			sfx("wall_ice", pos)
+		"fire", "arcane", "holy", "lightning", "shadow", "void", "chaos", "blood", "wind", "water":
+			sfx("wall_energy", pos)
+		_:
+			sfx("wall_stone", pos)
+
+
+func shield_sound(pos: Vector3, reflect := false) -> void:
+	sfx("shield_up", pos, 0.8)
+	if reflect:
+		sfx("gong", pos, 0.35)
+
+
+## Something hit a magic shield.
+func shield_hit(pos: Vector3, vol := 0.8) -> void:
+	sfx("shield_hit", pos, vol)
+
+
+func summon_sound(pos: Vector3) -> void:
+	sfx("summon", pos, 0.9)
+
+
+func blink_sound(from: Vector3, to: Vector3) -> void:
+	sfx("blink", from, 0.7)
+	sfx("blink", to, 0.9, 1.15)
 
 
 ## A looping flight sound that follows a projectile. Returns null when too many play.
 func flight_loop(style: String, shape: String, parent: Node3D) -> AudioStreamPlayer3D:
 	if _loops >= 6:
 		return null
-	var st: AudioStream
-	if style == "fire" or shape == "meteor":
-		var arr: Array = _bank.get("fire_loop", [])
-		if not arr.is_empty():
-			st = (arr[0] as AudioStream).duplicate()
-			if st is AudioStreamOggVorbis:
-				st.loop = true
+	if parent.is_inside_tree() and _listener_dist(parent.global_position) > 90.0:
+		return null
+	var g: String = "fire" if shape == "meteor" else FLY.get(style, "arcane")
+	var st := _pick("fly_" + g)
 	if st == null:
 		st = _streams.flight
 	var p := AudioStreamPlayer3D.new()
 	p.stream = st
 	p.bus = "SFX"
 	p.unit_size = 4.0
-	p.max_distance = 50.0
-	p.volume_db = -6.0
-	p.pitch_scale = {"lightning": 1.6, "ice": 1.3, "shadow": 0.7, "void": 0.6, "earth": 0.75, "wind": 1.2, "holy": 1.4}.get(style, 1.0) * randf_range(0.95, 1.05)
-	p.autoplay = true
+	p.max_distance = 60.0
+	p.volume_db = -4.0
+	p.attenuation_filter_cutoff_hz = 7000.0
+	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	p.pitch_scale = randf_range(0.92, 1.08) * (0.8 if shape == "meteor" else 1.0)
 	parent.add_child(p)
+	if p.is_inside_tree():
+		p.play(randf() * 3.0)
+	else:
+		p.autoplay = true
 	_loops += 1
 	p.tree_exiting.connect(func() -> void: _loops -= 1)
 	return p
+
+
+# ---------------------------------------------------------------- people
+## Wordless voices: grunt (attack effort), pain, death, chant (wizard incantation), whisper
+## (enemy sorcerer casting).
+func voice(kind: String, pos: Vector3, vol := 1.0) -> void:
+	if not VOICES.has(kind):
+		return
+	sfx(kind, pos, vol, randf_range(0.94, 1.06) * (0.92 if kind == "death" else 1.0))
+
+
+func footstep(pos: Vector3, vol := 0.6, armored := false) -> void:
+	sfx("step_armor" if armored else _surface(pos), pos, vol)
+
+
+func body_fall(pos: Vector3, armored := true) -> void:
+	if armored:
+		sfx("bodyfall", pos, 0.8)
+	else:
+		sfx("bodyfall", pos, 0.5, 1.2)
+
+
+## Short fanfare when a wave is beaten (also played by itself when the game's wave ends).
+func wave_cleared() -> void:
+	sfx("fanfare", Vector3.ZERO, 0.7)
+
+
+## Lower the ambience for a moment (big blasts).
+func duck(db: float, delay := 0.0) -> void:
+	if delay > 0.01:
+		get_tree().create_timer(delay, true, false, true).timeout.connect(func() -> void: _duck = maxf(_duck, db))
+	else:
+		_duck = maxf(_duck, db)
+
+
+func _surface(pos: Vector3) -> String:
+	var c := TD.CASTLE
+	if TD.rect_dist(pos.x, pos.z, c.x, c.z, c.hw, c.hd) <= 0.0:
+		return "step_stone" if _bank.has("step_stone") else "step"
+	if absf(pos.x - TD.BRIDGE_X) < 3.5 and absf(pos.z - TD.bridge_z()) < 9.0:
+		return "step_wood" if _bank.has("step_wood") else "step"
+	if Vector2(pos.x - TD.VILLAGE.x, pos.z - TD.VILLAGE.z).length() < TD.VILLAGE.r:
+		return "step_stone" if randf() < 0.6 else "step_grass"
+	return "step_grass" if _bank.has("step_grass") else "step"
 
 
 func hum(on: bool) -> void:
@@ -249,6 +556,100 @@ func shout(text: String, _pos: Vector3) -> void:
 	_shout_t = Time.get_ticks_msec() + 2500
 	DisplayServer.tts_stop()
 	DisplayServer.tts_speak(text, _voice_id, 60, 0.8, 1.05)
+
+
+# ---------------------------------------------------------------- ambience, reverb, heartbeat
+const AMB := ["amb_wind", "amb_forest", "amb_river", "amb_torch", "amb_battle"]
+
+
+func _make_ambience() -> void:
+	for n in AMB:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Amb"
+		var st := _pick(n)
+		p.stream = st if st else (_streams.wind if n == "amb_wind" else null)
+		p.volume_db = -60.0
+		add_child(p)
+		_amb[n] = p
+		_amb_vol[n] = -60.0
+		if p.stream:
+			p.play(randf() * 10.0)
+	_wind = _amb.amb_wind
+
+
+func _process(dt: float) -> void:
+	_now += dt
+	_duck = maxf(0.0, _duck - dt * 6.0)
+	var ai := AudioServer.get_bus_index("Amb")
+	if ai >= 0:
+		AudioServer.set_bus_volume_db(ai, -_duck)
+	_zone_t -= dt
+	if _zone_t <= 0.0:
+		_zone_t = 0.25
+		_update_zones()
+	for n in _amb:
+		var p: AudioStreamPlayer = _amb[n]
+		if p.stream == null:
+			continue
+		p.volume_db = lerpf(p.volume_db, float(_amb_vol[n]), minf(1.0, dt * 1.5))
+	_update_game(dt)
+
+
+func _update_zones() -> void:
+	var l := _listener()
+	var c := TD.CASTLE
+	var in_castle := 1.0 - clampf(TD.rect_dist(l.x, l.z, c.x, c.z, c.hw, c.hd) / 14.0, 0.0, 1.0)
+	var forest := 0.0
+	for f in TD.FORESTS:
+		var d := Vector2(l.x - f.x, l.z - f.z).length()
+		forest = maxf(forest, clampf(1.0 - (d - f.r * 0.7) / 35.0, 0.0, 1.0))
+	var water := minf(absf(l.z - TD.river_z(l.x)), Vector2(l.x - TD.LAKE.x, l.z - TD.LAKE.z).length() - TD.LAKE.r)
+	var river := clampf(1.0 - water / 45.0, 0.0, 1.0)
+	var high := clampf((l.y - 8.0) / 25.0, 0.0, 1.0)
+	_amb_vol.amb_wind = lerpf(-20.0, -11.0, high) - in_castle * 5.0 - forest * 3.0
+	_amb_vol.amb_forest = lerpf(-34.0, -13.0, forest) - in_castle * 10.0
+	_amb_vol.amb_river = lerpf(-60.0, -11.0, river * river)
+	_amb_vol.amb_torch = lerpf(-60.0, -15.0, in_castle * in_castle)
+	_amb_vol.amb_battle = -60.0
+	var g := Game.I
+	if g and g.mode == "battle" and g.state == "playing":
+		var n := 0
+		for a in g.actors:
+			if a is Enemy:
+				n += 1
+		if n > 0:
+			_amb_vol.amb_battle = lerpf(-30.0, -17.0, clampf(n / 14.0, 0.0, 1.0))
+	# reverb: stone yard (long, bright), woods (short, dull), open valley (dry)
+	var z := "castle" if in_castle > 0.85 else "forest" if forest > 0.6 else "field"
+	if z != _zone and _reverb:
+		_zone = z
+		var tw := create_tween().set_parallel()
+		var room := {"castle": 0.72, "forest": 0.45, "field": 0.3}
+		var wet := {"castle": 0.2, "forest": 0.12, "field": 0.07}
+		var damp := {"castle": 0.35, "forest": 0.85, "field": 0.65}
+		tw.tween_property(_reverb, "room_size", room[z], 1.2)
+		tw.tween_property(_reverb, "wet", wet[z], 1.2)
+		tw.tween_property(_reverb, "damping", damp[z], 1.2)
+
+
+## Game state that needs no call from the game: the heartbeat at low health and the fanfare
+## when a wave is beaten.
+func _update_game(dt: float) -> void:
+	var g := Game.I
+	if g == null or g.player == null:
+		return
+	var p: Actor = g.player
+	var f := p.hp / maxf(1.0, p.max_hp)
+	if g.state == "playing" and p.alive and f < 0.3:
+		_heart_t -= dt
+		if _heart_t <= 0.0:
+			_heart_t = lerpf(0.62, 1.05, f / 0.3)
+			sfx("heartbeat", Vector3.ZERO, lerpf(0.9, 0.35, f / 0.3), lerpf(1.08, 1.0, f / 0.3))
+	else:
+		_heart_t = 0.0
+	if g.mode == "battle" and g.wave > 0 and g.intermission > _inter + 1.0:
+		wave_cleared()
+	_inter = g.intermission
 
 
 # ---------------------------------------------------------------- synthesis
