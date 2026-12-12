@@ -183,7 +183,7 @@ func _build_wings() -> void:
 		root.add_child(w.node)
 		wings.append(w)
 		if fp:
-			var fw := MorphParts.Wing.new(s, _wing_style(), c1, c2, c3, mat_feather, 0.55)
+			var fw := MorphParts.Wing.new(s, _wing_style(), c1, c2, c3, mat_feather, 0.8)
 			fp.add_child(fw.node)
 			fp_wings.append(fw)
 
@@ -509,9 +509,9 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 		# first person: the wings sit beside and behind the view; the hand feathers sweep in at the edges
 		for w in fp_wings:
 			var fw: MorphParts.Wing = w
-			# turned forward, so the arm and the hanging feathers come into the view at its sides
-			fw.node.transform = Transform3D(Basis(Vector3.UP, fw.side * 1.3), Vector3(0.2 * fw.side, -0.2, -0.25))
-			fw.pose(wing_pose[0] - 0.1, wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
+			# turned forward above the shoulders: the arm stays out of view, the outer feathers arch in at the upper edges
+			fw.node.transform = Transform3D(Basis(Vector3.UP, fw.side * 1.6), Vector3(0.35 * fw.side, 0.2, -0.1))
+			fw.pose(wing_pose[0] - 0.4, wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
 
 
 ## Player movement with wings or spider legs. Called by Player.tick before it moves. Returns the
@@ -589,7 +589,7 @@ func _tick_tail(dt: float, inv: Transform3D) -> void:
 	if fp_tail:
 		fp_tail.root.visible = strike >= 0.0
 		if strike >= 0.0:
-			fp_tail.root.transform = Transform3D(Basis(Vector3.UP, aim_yaw * 0.5), Vector3(0.42, -0.78, 0.38))
+			fp_tail.root.transform = Transform3D(Basis(Vector3.UP, aim_yaw * 0.5), Vector3(0.3, -0.5, 0.3))   # from behind the right shoulder into the view
 			_tail_pose(fp_tail, k, 0.0, 0.0)
 
 

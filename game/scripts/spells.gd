@@ -666,7 +666,7 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var outer := MeshInstance3D.new()
 	outer.mesh = cm
-	outer.material_override = Vfx.fresnel_mat(color if smat == null else spell_col2(ctx), 3.0 if smat == null else 0.9)
+	outer.material_override = Vfx.fresnel_mat(color if smat == null else spell_col2(ctx), 3.0 if smat == null else 0.35)
 	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(core)
 	node.add_child(outer)

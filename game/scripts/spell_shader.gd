@@ -496,8 +496,8 @@ static func _template(variant: String, lit: bool, fns: Dictionary) -> String:
 	if variant == "beam" and not lit:
 		# a white-hot thread inside a coloured shaft: the rim takes the second palette colour and the glow is
 		# capped there, so a pale palette does not turn into a flat blown-out tube
-		code += "\tfloat core = pow(nv, 4.0);\n\tcol = mix(mix(c2.rgb, col, 0.25), col, core);\n"
-		code += "\tgl = min(gl, 3.0) * (0.22 + 0.78 * core);\n\tal *= 0.35 + 0.65 * nv;\n"
+		code += "\tfloat core = pow(nv, 7.0);\n\tcol = mix(c2.rgb, col, core);\n"
+		code += "\tgl = min(gl, 1.8) * (0.25 + 0.75 * core);\n\tal *= nv * nv;\n"
 	if lit:
 		code += "\tALBEDO = clamp(col, vec3(0.0), vec3(1.0));\n\tEMISSION = col * gl * 0.5;\n\tROUGHNESS = 0.45;\n"
 		if fns.has("alpha") or variant != "sphere":
