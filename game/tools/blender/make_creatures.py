@@ -484,7 +484,7 @@ def mantle(base, P, m='c_hood', n=36, z0=1.62, depth=0.3, ragged=0.05, seed=1.0)
     P.append(pc)
 
 
-def robe(base, P, m='c_lich_robe', trim='c_lich_trim', hem=0.05, ragged=0.1, n=40, flare=1.0, seed=2.0, top=1.56, no_legs=False):
+def robe(base, P, m='c_lich_robe', trim='c_lich_trim', hem=0.05, ragged=0.1, n=40, flare=1.0, seed=2.0, top=1.56, no_legs=False, cuff=0.13):
     zs = [top, top - 0.03, top - 0.07, top - 0.12, top - 0.18, top - 0.25, top - 0.33, top - 0.41, top - 0.48, 1.02, 0.96, 0.88,
           0.78, 0.66, 0.54, 0.42, 0.30, 0.19, 0.10, hem]
     hip = {}
@@ -528,7 +528,7 @@ def robe(base, P, m='c_lich_robe', trim='c_lich_trim', hem=0.05, ragged=0.1, n=4
     M.weights_from_body(base, pc, 4, w)
     P.append(pc)
     for side in ('l', 'r'):
-        P.append(M.build_sleeve(base, side, 0.13, 0.7, 18, 0.13, 1, m, trim if ragged < 0.03 else m))
+        P.append(M.build_sleeve(base, side, 0.13, 0.7, 18, cuff, 1, m, trim if ragged < 0.03 else m))
     return rings
 
 
@@ -668,7 +668,7 @@ def build_wraith():
     P = []
     C = skull(base, P, 0.95, 'c_soul', 'c_bone_dark', jaw_open=0.02)
     limbs_hands_only(base, P)
-    robe(base, P, 'c_wraith', 'c_wraith', hem=0.25, ragged=0.35, seed=7.0, flare=0.7, no_legs=True)
+    robe(base, P, 'c_wraith', 'c_wraith', hem=0.25, ragged=0.35, seed=7.0, flare=0.7, no_legs=True, cuff=0.04)
     hood(base, P, 'c_wraith', 'c_socket', 1.15, 0.14, deep=0.03)
     mantle(base, P, 'c_wraith', depth=0.34, ragged=0.16, seed=6.0)
     finish_rigid(base, P, 'wraith')

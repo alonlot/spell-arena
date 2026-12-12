@@ -113,7 +113,7 @@ static func _make(mat_name: String) -> Material:
 		"c_claw": return plain(Color(0.1, 0.08, 0.07), 0.3)
 		"c_hood": return pbr("wool", 0.35, Color(0.32, 0.28, 0.22))
 		"c_wraith": return wraith_cloth(Color(0.05, 0.06, 0.09), Color(0.35, 0.75, 1.0))
-		"c_stone": return stone(Color(1, 1, 1), Color(1.0, 0.45, 0.12), 2.5)
+		"c_stone": return stone(Color(1, 1, 1), Color(1.0, 0.45, 0.12), 1.8)
 		"c_stone_eye": return plain(Color(1.0, 0.55, 0.2), 0.3, 0.0, Color(1.0, 0.5, 0.15), 6.0)
 		"c_bark": return pbr("bark_brown_02", 0.7, Color(0.92, 0.85, 0.78), -1.0, -1.0, true)
 		"c_moss": return pbr("mossy_rock", 0.6, Color(0.55, 0.85, 0.4), 0.95, 0.0, true)
@@ -159,7 +159,7 @@ static func creature_overrides(kind: String, tint: Color, trim: Color) -> Dictio
 		over["c_stone_eye"] = plain(trim, 0.3, 0.0, trim, 6.0)
 		over["c_wood_eye"] = plain(trim, 0.3, 0.0, trim, 5.0)
 	if kind == "golem":
-		over["c_stone"] = stone(tint, trim if trim != Color.WHITE else Color(1.0, 0.45, 0.12), 2.5)
+		over["c_stone"] = stone(tint, trim if trim != Color.WHITE else Color(1.0, 0.45, 0.12), 1.8)
 	if kind == "wraith" and trim != Color.WHITE:
 		over["c_wraith"] = wraith_cloth(tint, trim)
 	if kind == "lich" and tint != Color.WHITE:
@@ -227,10 +227,11 @@ void fragment() {
 	float mn = texture(moss_tex, uv * 1.7).g;
 	float mk = clamp(up * (0.6 + mn), 0.0, 1.0);
 	al = mix(al, texture(moss_tex, uv * 1.3).rgb * vec3(0.55, 0.8, 0.4), mk);
-	float c = cracks(UV * 3.2 + vec2(0.37, 0.11));
-	float glow = 1.0 - smoothstep(0.015, 0.06, c);
+	float c = cracks(UV * 1.7 + vec2(0.37, 0.11));
+	float m = 0.5 + 0.5 * sin(UV.x * 2.3 + 1.0) * sin(UV.y * 1.9 + 0.4);
+	float glow = (1.0 - smoothstep(0.006, 0.03, c)) * smoothstep(0.35, 0.75, m);
 	float pulse = 0.75 + 0.25 * sin(TIME * 2.2 + UV.x * 5.0 + UV.y * 3.0);
-	ALBEDO = mix(al, al * 0.25, glow * (1.0 - mk));
+	ALBEDO = mix(al, al * 0.2, glow * (1.0 - mk));
 	NORMAL_MAP = texture(normal_tex, uv).rgb;
 	ROUGHNESS = 0.92 - 0.1 * mk;
 	EMISSION = crack_color.rgb * glow * crack_energy * pulse * (1.0 - mk);
@@ -253,10 +254,11 @@ void vertex() {
 void fragment() {
 	float n = texture(noise_tex, UV * vec2(1.5, 0.8) + vec2(0.0, TIME * 0.12)).r;
 	float f = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.0);
-	ALBEDO = base.rgb * (0.55 + 0.6 * n);
+	ALBEDO = base.rgb * (0.45 + 0.5 * n);
 	ROUGHNESS = 0.9;
-	EMISSION = glow.rgb * (f * f * 0.7 + 0.03 * n + 0.22 * (1.0 - smoothstep(0.15, 0.6, ly)) * n * n);
-	ALPHA = clamp((0.6 + 0.5 * n) * smoothstep(0.05, 0.55, ly + n * 0.35), 0.0, 1.0) * fade;
+	SPECULAR = 0.12;
+	EMISSION = glow.rgb * (f * f * 0.3 + 0.015 * n + 0.3 * (1.0 - smoothstep(0.1, 0.6, ly)) * n * n);
+	ALPHA = clamp((0.88 + 0.3 * n) * smoothstep(0.05, 0.75, ly + n * 0.35), 0.0, 1.0) * fade;
 }
 """
 

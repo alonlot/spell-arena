@@ -98,7 +98,7 @@ func _cam(from: Vector3, look: Vector3, fov := 50.0) -> void:
 
 
 func _lineup(which: String) -> void:
-	var face := 0.0      # facing +Z (the camera)
+	var face := PI       # facing +Z (the camera)
 	if which == "b":
 		var big := [["golem", 0.0], ["stone_colossus", 0.0], ["bone_lord", 0.0], ["lich", 0.0], ["spider_queen", 0.0], ["treant", 0.0]]
 		var xs := [-9.0, -5.6, -1.6, 1.8, 5.6, 10.0]
