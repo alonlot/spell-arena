@@ -602,8 +602,8 @@ func _make_env(theme: String) -> void:
 	e.fog_density = 0.022
 	e.fog_sky_affect = 0.0
 	e.volumetric_fog_enabled = q >= 2
-	e.volumetric_fog_density = 0.028 if theme != "caves" else 0.034
-	e.volumetric_fog_albedo = Color(0.8, 0.82, 0.8)
+	e.volumetric_fog_density = 0.018 if theme != "caves" else 0.024
+	e.volumetric_fog_albedo = Color(0.72, 0.76, 0.8)
 	e.volumetric_fog_emission = amb * 0.004
 	e.volumetric_fog_anisotropy = 0.45
 	e.volumetric_fog_length = 48.0

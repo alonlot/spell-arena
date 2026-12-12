@@ -102,10 +102,9 @@ static func _make_mat(th: String, name: String) -> Material:
 			return r
 		"web":
 			var w := StandardMaterial3D.new()
-			w.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			w.alpha_scissor_threshold = 0.25
+			w.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			w.albedo_texture = web_tex()
-			w.albedo_color = Color(0.85, 0.85, 0.82, 0.9)
+			w.albedo_color = Color(0.72, 0.72, 0.7, 0.55)
 			w.cull_mode = BaseMaterial3D.CULL_DISABLED
 			w.roughness = 0.6
 			w.backlight_enabled = true
@@ -1203,10 +1202,12 @@ func _lights(r: Dictionary, pts: Array, gap: Array, style: String) -> void:
 	var y0: float = r.c.y
 	var poly: PackedVector2Array = r.poly
 	# a soft fill high in the room so walls and vault read beyond the pools of firelight
-	if style in ["torch", "brazier", "shaft", "candles", "crystal", "fungus", "boss"]:
+	if style in ["torch", "brazier", "shaft", "candles", "crystal", "fungus", "boss", "dark"]:
 		var warm := style in ["torch", "brazier", "candles"]
 		var fc := Color(1.0, 0.62, 0.34) if warm else ({"crypt": Color(0.5, 0.9, 0.7), "caves": Color(0.6, 0.48, 1.0), "ruins": Color(0.45, 0.85, 0.95)}[theme] as Color)
-		var fill := _light(r.c + Vector3(0, r.H * 0.75, 0), fc, 0.32 if style != "boss" else 0.5, maxf(r.ext.x, r.ext.y) * 1.7 + r.H * 0.5, false)
+		# dark rooms keep only a breath of it: shapes read, but you want a light spell
+		var fe: float = {"boss": 0.5, "dark": 0.07}.get(style, 0.32)
+		var fill := _light(r.c + Vector3(0, r.H * 0.75, 0), fc, fe, maxf(r.ext.x, r.ext.y) * 1.7 + r.H * 0.5, false)
 		fill.omni_attenuation = 0.6
 		fill.light_specular = 0.15
 		fill.light_volumetric_fog_energy = 0.4
@@ -1244,9 +1245,10 @@ func _lights(r: Dictionary, pts: Array, gap: Array, style: String) -> void:
 				if p5 != Vector3.INF:
 					_candles(p5)
 			else:
-				var p6 := _wall_spot(r, R(0.3, 0.8))
-				if p6 != Vector3.INF:
-					_crystals(p6, true, 0.6)
+				for i in 3:
+					var p6 := _wall_spot(r, R(0.3, 0.8))
+					if p6 != Vector3.INF:
+						_crystals(p6, true, 0.6 if i == 0 else 0.4)
 		"crystal", "fungus":
 			var n2 := rng.randi_range(3, 5)
 			for i in n2:

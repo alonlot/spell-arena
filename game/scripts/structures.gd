@@ -12,7 +12,7 @@ const FIELDS := [
 ]
 ## Dungeon entrances (dungeon.gd): the crypt chapel under the castle, the cave mouth in the
 ## eastern cliffs, the sunken gate at the lake. [x, z, radius kept clear of trees]
-const DUNGEON_SITES := [[-43.0, -56.0, 10.0], [96.0, -98.0, 8.5], [-66.0, 79.0, 11.0]]
+const DUNGEON_SITES := [[-43.0, -56.0, 10.0], [96.0, -98.0, 8.5], [88.0, -96.5, 9.5], [-66.0, 79.0, 11.0]]
 const M := "res://assets/models/%s.glb"
 ## Old material names -> building materials (Mats.building).
 const BMAT := {
@@ -1642,7 +1642,10 @@ func _crypt_chapel() -> void:
 		fbox(fe, Vector3(sd * 4.15, -(F - base), 0.25), Vector3(0.9, F - base + Hw - 0.4, 0.7), dk)
 		fbox(fe, Vector3(sd * 4.15, Hw - 0.4, 0.1), Vector3(0.9, 0.7, 0.5), dk, {rot = Vector3(-0.5, 0, 0)})
 	fbox(fe, Vector3(0, dh + 0.5, 0.05), Vector3(1.3, 0.8, 0.14), "b_ashlar")
-	fbox(fe, Vector3(0, dh + 0.62, 0.13), Vector3(0.5, 0.5, 0.04), "rune", {bev = 0.0})
+	# carved roundel over the door with a faint glowing grave-cross sigil
+	fbox(fe, Vector3(0, dh + 0.55, 0.12), Vector3(0.62, 0.62, 0.06), "b_wall_dark", {rot = Vector3(0, 0, PI / 4.0)})
+	fbox(fe, Vector3(0, dh + 0.57, 0.16), Vector3(0.07, 0.5, 0.03), "rune", {bev = 0.0})
+	fbox(fe, Vector3(0, dh + 0.88, 0.16), Vector3(0.3, 0.07, 0.03), "rune", {bev = 0.0})
 	# door steps up from the slope
 	var ht := TD.height_at(x1 + 1.8, zc)
 	if F - ht > 0.08:
@@ -1772,7 +1775,6 @@ func _cave_mouth() -> void:
 	_void_door(Transform3D(fb, W.call(0.0, back_y, -2.2)), 8.0, 7.0, false, 0.55)
 	_void_door(Transform3D(fb, W.call(0.0, back_y, -1.3)), 8.0, 7.0, false, 0.3)
 	_site_light(W.call(0.0, gy.call(0.0, -1.0) + 1.4, -1.0), Color(0.65, 0.42, 1.0), 0.9, 6.0)
-	_web(Transform3D(fb, W.call(0.4, gy.call(0.0, -1.8) + 2.3, -1.8)), 3.6)
 	for sd2: float in [-1.0, 1.0]:
 		var wc: Vector3 = W.call(sd2 * 2.4, gy.call(sd2 * 2.4, 2.0) + 3.7, 2.0)
 		_web(Transform3D(fb * Basis(Vector3.UP, sd2 * 0.7) * Basis(Vector3.BACK, sd2 * 0.785), wc), 2.6)
@@ -1868,8 +1870,8 @@ func _sunken_gate() -> void:
 		if pair[0] != pair[1]:
 			box(absf(pair[1] - pair[0]) + 1.0, 0.6, 0.85, (pair[0] + pair[1]) / 2.0, T + 0.4 + 5.4 + 0.32, pair[2], "b_ashlar", {g = T})
 	for i in 3:
-		cyl(0.36, 0.36, 1.25, -65.4 + i * 1.32, T - 0.04, 82.6 + i * 0.12, "b_ashlar", {seg = 14, rz = PI / 2.0, ry = 0.08})
-	_collide_box(Transform3D(Basis(Vector3.UP, -0.09), Vector3(-64.1, T + 0.36, 82.7)), Vector3(3.9, 0.72, 0.72))
+		cyl(0.36, 0.36, 1.25, -63.0 + i * 1.32, T - 0.04, 82.6 + i * 0.12, "b_ashlar", {seg = 14, rz = PI / 2.0, ry = 0.08})
+	_collide_box(Transform3D(Basis(Vector3.UP, -0.09), Vector3(-61.7, T + 0.36, 82.7)), Vector3(3.9, 0.72, 0.72))
 	# braziers at the head of the stairs
 	for sd2: float in [-1.0, 1.0]:
 		var bx := xc + sd2 * 2.6
@@ -1898,7 +1900,12 @@ func _sunken_gate() -> void:
 	var fg := frame(xc, 0.0, zg, 0.0)
 	_arch_stones(fg, spring, hw, 1.2, 11, "b_ashlar", 0.0)
 	box(hw * 2.0 + 2.4, 0.9, 1.0, xc, spring + hw + 0.45, zg, dk, {g = gb})
-	box(0.5, 0.5, 0.05, xc, spring + hw + 0.25, zg + 0.68, "rune", {g = gb, bev = 0.0})
+	# carved keystone plaque with a faint glowing trident sigil
+	box(0.62, 0.62, 0.06, xc, spring + hw + 0.12, zg + 0.62, dk, {g = gb, rz = PI / 4.0})
+	box(0.06, 0.46, 0.03, xc, spring + hw + 0.2, zg + 0.67, "rune", {g = gb, bev = 0.0})
+	box(0.3, 0.06, 0.03, xc, spring + hw + 0.46, zg + 0.67, "rune", {g = gb, bev = 0.0})
+	for sd5: float in [-1.0, 1.0]:
+		box(0.05, 0.16, 0.03, xc + sd5 * 0.125, spring + hw + 0.5, zg + 0.67, "rune", {g = gb, bev = 0.0})
 	_void_door(Transform3D(Basis(), Vector3(xc, TD.WATER_Y - 0.4, zg + 0.1)), hw * 2.0, spring + hw - (TD.WATER_Y - 0.4), true)
 	_site_light(Vector3(xc, Bt + 1.6, zg + 1.2), Color(0.3, 0.9, 1.0), 1.2, 6.5)
 	dungeon_entrances["ruins"] = {pos = Vector3(xc, Bt, 73.3), out = Vector3(xc, T, 83.6), yaw = PI, name = "The Sunken Ruins",
