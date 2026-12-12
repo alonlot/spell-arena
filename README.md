@@ -87,7 +87,7 @@ The native game has LAN and internet multiplayer for 2 or more players (ENet, UD
 | PvP | Every wizard is on their own team. Kills show as a score at the top. |
 | Practice | Training dummies, no deaths. Use it to show your spells to friends. |
 
-Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold **`** (the key under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
+Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold the **backtick** key (`` ` ``, under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
 
 Up to 8 players. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
 
@@ -127,7 +127,7 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | **M** | Map of the vale |
 | **Esc** | Pause |
 | **T** | Chat (network game) |
-| Hold **`** | Scoreboard (network game) |
+| Hold **backtick** (`` ` ``) | Scoreboard (network game) |
 
 **Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
 

@@ -234,6 +234,11 @@ static func _mode_name(m: String) -> String:
 	return {"coop": "co-op battle", "pvp": "PvP arena", "practice": "practice"}.get(m, m)
 
 
+## Title case for menus and the scoreboard.
+static func mode_title(m: String) -> String:
+	return {"coop": "Co-op battle", "pvp": "PvP arena", "practice": "Practice"}.get(m, m)
+
+
 static func _game_mode(m: String) -> String:
 	return {"coop": "battle", "pvp": "pvp", "practice": "practice"}.get(m, "battle")
 
@@ -787,6 +792,12 @@ func _process(dt: float) -> void:
 	if not active:
 		return
 	var t := now()
+	if dt > 1.0:
+		# our own frame was very long (loading, a stall): that is not the others' silence
+		_last_host_msg = maxf(_last_host_msg, t)
+		_connect_t += dt
+		for id in info:
+			info[id].seen = maxf(float(info[id].seen), t)
 	if phase == "connecting" and t - _connect_t > CONNECT_TIMEOUT:
 		quit_to_menu("[color=#ff9080]No answer from the host.[/color] Check the address, and that the host's UDP port %d is open." % PORT)
 		return
@@ -1437,7 +1448,9 @@ func rstrike(origin: Vector3, dir: Vector3, point: Vector3, view_e: float, view_
 	var d: Dictionary = Weapons.DATA.get(rp.weapon.type, Weapons.DATA.staff)
 	if t < float(_strike_ready.get(id, 0.0)) - CD_SLACK:
 		return # faster than the weapon allows
-	_strike_ready[id] = maxf(t, float(_strike_ready.get(id, 0.0))) + float(d.cooldown) * 0.75
+	# same rule as Player.attack(): the speed buff makes blows faster
+	var cd := float(d.cooldown) / (1.0 + rp.buff("speed") * 0.5)
+	_strike_ready[id] = maxf(t, float(_strike_ready.get(id, 0.0))) + cd * 0.8
 	var aim := _check_aim(rp, origin, dir, point)
 	var r := _peer_rtt(id)
 	_play_strike(rp, aim, clampf(r * 0.5, 0.0, FF_MAX), _rewind_times(r, view_e, view_p))

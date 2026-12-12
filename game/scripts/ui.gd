@@ -1012,7 +1012,7 @@ func _build_lobby() -> void:
 	mrow.add_child(_label("Mode", 20))
 	lobby_mode = OptionButton.new()
 	for k in MP.MODES:
-		lobby_mode.add_item(MP._mode_name(k).capitalize())
+		lobby_mode.add_item(MP.mode_title(k))
 	lobby_mode.custom_minimum_size = Vector2(240, 40)
 	lobby_mode.item_selected.connect(func(i): Game.I.mp.set_mode(MP.MODES[i]))
 	mrow.add_child(lobby_mode)
@@ -1063,7 +1063,7 @@ func lobby_refresh() -> void:
 	var mp: MP = Game.I.mp
 	if lobby_rows == null or not mp.active:
 		return
-	lobby_title.text = "Lobby · %s" % MP._mode_name(mp.mode).capitalize()
+	lobby_title.text = "Lobby · %s" % MP.mode_title(mp.mode)
 	if mp.is_host:
 		lobby_sub.text = "You are the host. Choose the mode, then start when everyone is ready. Friends join with your address (UDP port %d)." % MP.PORT
 	elif mp.phase == "game":
@@ -1161,7 +1161,7 @@ func _build_scoreboard() -> void:
 
 func _score_bb() -> String:
 	var mp: MP = Game.I.mp
-	var s := "[font_size=26][color=#dcb361]%s[/color][/font_size]\n[table=4]" % MP._mode_name(mp.mode).capitalize()
+	var s := "[font_size=26][color=#dcb361]%s[/color][/font_size]\n[table=4]" % MP.mode_title(mp.mode)
 	for h in ["Wizard", "Kills", "Deaths", "Ping"]:
 		s += "[cell][color=#a09070]%s[/color]   [/cell]" % h
 	for r in mp.score_rows():
