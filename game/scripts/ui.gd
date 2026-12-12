@@ -62,6 +62,8 @@ var chat_edit: LineEdit
 var score_panel: PanelContainer
 var score_text: RichTextLabel
 var pause_lobby_btn: Button
+var pause_skip_btn: Button
+var type_title: Label
 
 
 func _ready() -> void:
@@ -317,7 +319,7 @@ func _build_hud() -> void:
 	hint.position = Vector2(-330, -140)
 	hint.size = Vector2(310, 132)
 	hint.modulate = Color(1, 1, 1, 0.75)
-	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · hold [b]`[/b] scores (network game)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
 	feed_box.position = Vector2(24, 20)
@@ -442,6 +444,7 @@ func _process(dt: float) -> void:
 			_numbers.erase(n)
 	if screens.map.visible:
 		bigmap.queue_redraw()
+	_process_ux(dt)
 
 
 # ---------------------------------------------------------------- HUD API
@@ -455,6 +458,8 @@ func show_screen(sname: String) -> void:
 		_render_book()
 	if sname == "pause":
 		pause_lobby_btn.visible = Game.I.mp.active and Game.I.mp.is_host
+		pause_skip_btn.visible = Game.I.tutorial != null
+		_fill_give_row()
 	if sname == "lobby":
 		lobby_refresh()
 		chat_refresh()
@@ -795,6 +800,9 @@ func _build_menu() -> void:
 	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
 	b2.custom_minimum_size = Vector2(320, 54)
 	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var bt := _button(v, "Tutorial", func(): Game.I.start_tutorial())
+	bt.custom_minimum_size = Vector2(320, 54)
+	bt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var trow := HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 12)
 	v.add_child(trow)
@@ -873,6 +881,10 @@ func _build_pause() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
 	_button(v, "Resume", func(): Game.I.resume())
+	pause_skip_btn = _button(v, "Skip tutorial", func():
+		Game.I.stop_tutorial(false)
+		Game.I.resume())
+	_build_give_row(v)
 	pause_lobby_btn = _button(v, "Back to lobby", func(): Game.I.mp.back_to_lobby())
 	_button(v, "Quit to menu", func(): Game.I.to_menu())
 	v.add_child(_label("Mouse sensitivity", 18))
@@ -935,7 +947,8 @@ func _build_typebox() -> void:
 	type_panel.visible = false
 	var v := VBoxContainer.new()
 	type_panel.add_child(v)
-	v.add_child(_label("Speak your spell (type it, then Enter. Esc to cancel)", 17))
+	type_title = _label("", 17)
+	v.add_child(type_title)
 	type_edit = LineEdit.new()
 	type_edit.placeholder_text = "a storm of burning ravens that circle me"
 	type_edit.max_length = 240
@@ -948,9 +961,12 @@ func _build_typebox() -> void:
 	root.add_child(type_panel)
 
 
-func typebox(on: bool) -> void:
+## The spell line. spell_page: the book is open at a spell (typing a name casts it).
+func typebox(on: bool, spell_page := false) -> void:
 	type_panel.visible = on
 	if on:
+		type_title.text = ("Type a spell's name (or its meaning) to cast it, or new words to forge a new spell. Enter: go. Esc: cancel." if spell_page
+			else "Write a new spell: say what it does, then press Enter. (A spell's name casts it.) Esc: cancel.")
 		type_edit.text = ""
 		type_edit.grab_focus.call_deferred()
 	else:
@@ -1027,6 +1043,7 @@ func _build_book() -> void:
 		g.slots[g.selected] = sp
 		g.slot_used[g.selected] = Time.get_ticks_msec()
 		toast("[b]%s[/b] is now in slot %d" % [sp.name, g.selected + 1]))
+	_build_book_tools(right)
 
 
 func _render_book() -> void:
@@ -1038,12 +1055,15 @@ func _render_book() -> void:
 	keys.sort_custom(func(a, b): return float(src[a].get("createdAt", 0)) > float(src[b].get("createdAt", 0)))
 	for k in keys:
 		var sp: Dictionary = src[k]
-		var is_new: bool = g.new_keys.has(("spell:" if book_tab == "spells" else "enchant:") + k)
-		book_list.add_item(("✦ " if is_new else "") + String(sp.get("name", k)))
+		book_list.add_item(_list_name(sp, k))
 		book_list.set_item_custom_fg_color(book_list.item_count - 1, Color(sp.colors[0]).lerp(Color.WHITE, 0.3) if sp.has("colors") else Color.WHITE)
 		book_keys.append(k)
 	book_slot_btn.text = "Put in the selected slot" if book_tab == "spells" else "Apply to my weapon (%d mana)" % Game.I.enchant_cost
 	book_slot_btn.visible = not keys.is_empty()
+	book_tools.visible = book_tab == "spells" and not keys.is_empty()
+	book_import.visible = book_tab == "spells"
+	book_code.visible = false
+	book_msg.text = ""
 	if keys.is_empty():
 		book_text.text = "[i]No %s yet.[/i]\n\nHold [b]V[/b] in the game and speak. %s" % [
 			"spells" if book_tab == "spells" else "enchantments",
@@ -1058,6 +1078,9 @@ func _book_select(i: int) -> void:
 	var src: Dictionary = g.book if book_tab == "spells" else g.enchants
 	var sp: Dictionary = src[book_keys[i]]
 	g.new_keys.erase(("spell:" if book_tab == "spells" else "enchant:") + book_keys[i])
+	if book_tab == "spells":
+		book_pin_btn.text = "Unpin" if sp.get("pinned", false) else "Pin"
+		book_code.visible = false
 	book_text.text = _spell_bb(sp, book_tab != "spells").replace("[color=#d8b870]", "[color=#7a4a10]").replace("[color=#a09070]", "[color=#6a5a40]")
 
 
@@ -1206,7 +1229,7 @@ func _build_chatbox() -> void:
 	chat_panel.visible = false
 	var v := VBoxContainer.new()
 	chat_panel.add_child(v)
-	v.add_child(_label("Chat (Enter sends, Esc closes)", 16))
+	v.add_child(_label("Chat (Enter sends, Esc closes). Start with / to cast or forge a spell: /a ball of fire", 16))
 	chat_edit = LineEdit.new()
 	chat_edit.max_length = MP.CHAT_MAX
 	chat_edit.add_theme_font_size_override("font_size", 19)
@@ -1437,3 +1460,238 @@ func _dungeon_bigmap(rect: Rect2) -> bool:
 	_dungeon_draw(bigmap, rect, Vector2(md.origin.x, md.origin.z), float(md.size) + 20.0, true)
 	bigmap.draw_string(title_font, rect.position + Vector2(0, -14), "%s   (M to close)" % g.dungeon.def().name, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GOLD)
 	return true
+
+
+# ================================================================ UX: book tools, tutorial, spell trading
+var book_tools: HBoxContainer
+var book_pin_btn: Button
+var book_code: LineEdit
+var book_msg: RichTextLabel
+var book_import: HBoxContainer
+var book_import_edit: LineEdit
+var book_confirm: ConfirmationDialog
+var tut_panel: PanelContainer
+var tut_title: Label
+var tut_text: RichTextLabel
+var trade_panel: PanelContainer
+var trade_text: RichTextLabel
+var give_row: HBoxContainer
+var give_who: OptionButton
+var give_page: OptionButton
+var _tut_flash := 0.0
+
+
+## Spells tab of the book: pin, share code, tear out (asks first), and add a spell from a code.
+func _build_book_tools(right: VBoxContainer) -> void:
+	book_tools = HBoxContainer.new()
+	book_tools.add_theme_constant_override("separation", 10)
+	right.add_child(book_tools)
+	book_pin_btn = _button(book_tools, "Pin", func():
+		var i := _selected_page()
+		if i >= 0:
+			var on := Game.I.toggle_pin(i)
+			book_pin_btn.text = "Unpin" if on else "Pin"
+			_book_note("[b]%s[/b] is %s." % [Game.I.pages[i].name, "pinned: it stays when the book is full" if on else "no longer pinned"])
+			_render_list_names())
+	book_pin_btn.tooltip_text = "A pinned page never leaves the book by itself (the book holds %d pages)." % SpellStore.MAX_SPELLS
+	_button(book_tools, "Share code", func():
+		var i := _selected_page()
+		if i < 0:
+			return
+		var code := Game.I.export_code(i)
+		book_code.text = code
+		book_code.visible = true
+		DisplayServer.clipboard_set(code)
+		_book_note("The code of [b]%s[/b] is copied. Send it to a friend: they paste it below in their book." % Game.I.pages[i].name))
+	var del := _button(book_tools, "Tear out page", func():
+		var i := _selected_page()
+		if i < 0:
+			return
+		book_confirm.dialog_text = "Tear \"%s\" out of your spellbook?\nThis cannot be undone." % Game.I.pages[i].name
+		book_confirm.set_meta("page", i)
+		book_confirm.popup_centered())
+	del.add_theme_color_override("font_color", Color(1.0, 0.7, 0.6))
+	book_code = LineEdit.new()
+	book_code.editable = false
+	book_code.selecting_enabled = true
+	book_code.visible = false
+	book_code.add_theme_font_size_override("font_size", 14)
+	right.add_child(book_code)
+	book_msg = _rich(17)
+	book_msg.add_theme_color_override("default_color", Color(0.3, 0.17, 0.06))
+	book_msg.custom_minimum_size = Vector2(0, 26)
+	right.add_child(book_msg)
+	book_import = HBoxContainer.new()
+	book_import.add_theme_constant_override("separation", 10)
+	right.add_child(book_import)
+	book_import_edit = LineEdit.new()
+	book_import_edit.placeholder_text = "Paste a spell code from a friend (%s...)" % SpellStore.CODE_PREFIX
+	book_import_edit.max_length = SpellStore.MAX_CODE
+	book_import_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	book_import.add_child(book_import_edit)
+	_button(book_import, "Add to my book", func():
+		var err := Game.I.import_code(book_import_edit.text)
+		if err != "":
+			_book_note("[color=#902010]%s[/color]" % err)
+			return
+		book_import_edit.text = ""
+		_render_book()
+		_book_note("The spell is now the last page of your book."))
+	book_confirm = ConfirmationDialog.new()
+	book_confirm.title = "Tear out a page"
+	book_confirm.ok_button_text = "Tear it out"
+	book_confirm.cancel_button_text = "Keep it"
+	book_confirm.confirmed.connect(func():
+		if Game.I.delete_page(int(book_confirm.get_meta("page", -1))):
+			_render_book())
+	screens.book.add_child(book_confirm)
+
+
+func _book_note(bb: String) -> void:
+	book_msg.text = bb
+
+
+## The selected entry of the spells list as a page index (0 = first spell), or -1.
+func _selected_page() -> int:
+	var sel := book_list.get_selected_items()
+	if sel.is_empty() or book_tab != "spells" or sel[0] >= book_keys.size():
+		return -1
+	var g := Game.I
+	var k: String = book_keys[sel[0]]
+	return g.pages_index(g.book[k]) if g.book.has(k) else -1
+
+
+func _render_list_names() -> void:
+	var g := Game.I
+	for i in book_list.item_count:
+		if i < book_keys.size() and g.book.has(book_keys[i]):
+			var sp: Dictionary = g.book[book_keys[i]]
+			book_list.set_item_text(i, _list_name(sp, book_keys[i]))
+
+
+func _list_name(sp: Dictionary, k: String) -> String:
+	var is_new: bool = Game.I.new_keys.has(("spell:" if book_tab == "spells" else "enchant:") + k)
+	return ("✦ " if is_new else "") + String(sp.get("name", k)) + ("   (pinned)" if sp.get("pinned", false) else "")
+
+
+## Tutorial: one short instruction at a time, top center. Empty title hides it.
+func tutorial_panel(title: String, body: String) -> void:
+	if tut_panel == null:
+		tut_panel = PanelContainer.new()
+		tut_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		tut_panel.position = Vector2(-380, 112)
+		tut_panel.custom_minimum_size = Vector2(760, 0)
+		tut_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var box := _box(Color(0.07, 0.055, 0.04, 0.86), GOLD, 2, 6)
+		box.content_margin_left = 18
+		box.content_margin_right = 18
+		box.content_margin_top = 10
+		box.content_margin_bottom = 12
+		tut_panel.add_theme_stylebox_override("panel", box)
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 4)
+		tut_panel.add_child(v)
+		var head := HBoxContainer.new()
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(head)
+		tut_title = _label("", 18, title_font)
+		tut_title.modulate = GOLD
+		tut_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tut_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(tut_title)
+		var skip := _label("Esc: menu, skip tutorial", 15)
+		skip.modulate = Color(1, 1, 1, 0.55)
+		skip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		head.add_child(skip)
+		tut_text = _rich(22)
+		tut_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(tut_text)
+		screens.hud.add_child(tut_panel)
+	tut_panel.visible = title != ""
+	if title != "" and tut_text.text != body:
+		_tut_flash = 1.0
+	tut_title.text = title
+	tut_text.text = body
+
+
+## First start: the menu offers the tutorial once.
+func offer_tutorial() -> void:
+	var d := ConfirmationDialog.new()
+	d.title = "Welcome, wizard"
+	d.dialog_text = "New to Spell Arena?\nA short tutorial (3 to 5 minutes) shows you how to make spells with your voice\n(or by typing), and how to cast them."
+	d.ok_button_text = "Start the tutorial"
+	d.cancel_button_text = "Not now"
+	d.confirmed.connect(func():
+		d.queue_free()
+		Game.I.start_tutorial())
+	d.canceled.connect(func(): d.queue_free())
+	screens.menu.add_child(d)
+	d.popup_centered()
+
+
+## Network games: a spell page offered to me (or a torn page). Empty hides it.
+func trade_offer(bb: String) -> void:
+	if trade_panel == null:
+		trade_panel = PanelContainer.new()
+		trade_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		trade_panel.position = Vector2(-300, 112)
+		trade_panel.custom_minimum_size = Vector2(600, 0)
+		trade_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var box := _box(Color(0.1, 0.07, 0.04, 0.9), Color(0.95, 0.8, 0.45), 2, 6)
+		box.content_margin_left = 16
+		box.content_margin_right = 16
+		box.content_margin_top = 10
+		box.content_margin_bottom = 10
+		trade_panel.add_theme_stylebox_override("panel", box)
+		trade_text = _rich(21, true)
+		trade_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trade_panel.add_child(trade_text)
+		screens.hud.add_child(trade_panel)
+	trade_panel.visible = bb != ""
+	trade_text.text = bb
+
+
+## Pause menu (network games): offer a page from a list, for players who cannot aim at the other one.
+func _build_give_row(v: VBoxContainer) -> void:
+	give_row = HBoxContainer.new()
+	give_row.add_theme_constant_override("separation", 8)
+	v.add_child(give_row)
+	give_page = OptionButton.new()
+	give_page.custom_minimum_size = Vector2(150, 40)
+	give_page.clip_text = true
+	give_row.add_child(give_page)
+	give_who = OptionButton.new()
+	give_who.custom_minimum_size = Vector2(130, 40)
+	give_who.clip_text = true
+	give_row.add_child(give_who)
+	var b := _button(give_row, "Give page", func():
+		var g := Game.I
+		if give_who.item_count == 0 or give_page.item_count == 0:
+			return
+		var pi := give_page.get_selected_id()
+		if pi >= 0 and pi < g.pages.size():
+			g.trade.offer(give_who.get_selected_id(), g.pages[pi])
+			g.resume())
+	b.custom_minimum_size = Vector2(110, 40)
+
+
+func _fill_give_row() -> void:
+	var g := Game.I
+	var who: Dictionary = g.trade.players() if g.mp.active and g.mp.phase == "game" else {}
+	give_row.visible = not who.is_empty() and not g.pages.is_empty()
+	if not give_row.visible:
+		return
+	give_who.clear()
+	for id in who:
+		give_who.add_item(who[id], id)
+	give_page.clear()
+	for i in g.pages.size():
+		give_page.add_item(String(g.pages[i].name), i)
+	give_page.select(clampi(g.page - 1, 0, g.pages.size() - 1))
+
+
+func _process_ux(dt: float) -> void:
+	if tut_panel and tut_panel.visible and _tut_flash > 0.0:
+		_tut_flash = maxf(0.0, _tut_flash - dt * 1.5)
+		tut_panel.modulate = Color(1, 1, 1, 1).lerp(Color(1.4, 1.25, 0.9, 1), _tut_flash)

@@ -61,6 +61,8 @@ func _ready() -> void:
 		return
 	if role == "badver":
 		Game.I.mp.version = "an-old-version"
+	if role in ["host", "client"]:
+		add_child(load("res://scripts/trade_mptest.gd").new())   # spell trading checks (UX)
 
 
 func _physics_process(dt: float) -> void:
@@ -246,6 +248,7 @@ func _host_report(mp: MP) -> void:
 		fails.append("chat")
 	print("MPTEST host rate limit drops: ", mp.diag.get("rate_drops", 0))
 	fails.append_array(_kinds_report("host", true))
+	fails.append_array(_trade_report())
 	print("MPTEST host %s" % ("PASS" if fails.is_empty() else "FAIL: " + ", ".join(fails)))
 
 
@@ -350,6 +353,7 @@ func _client_report(mp: MP) -> void:
 	if not heard:
 		fails.append("chat")
 	fails.append_array(_kinds_report("client", false))
+	fails.append_array(_trade_report())
 	print("MPTEST client %s" % ("PASS" if fails.is_empty() else "FAIL: " + ", ".join(fails)))
 
 
@@ -424,3 +428,9 @@ func _kinds_report(side: String, host_side: bool) -> Array:
 	if not kseen.has("morph_" + ("local" if host_side else "remote")):
 		fails.append("kinds host morph")
 	return fails
+
+
+## Spell trading (UX): see trade_mptest.gd.
+func _trade_report() -> Array:
+	var tt := get_node_or_null("TradeTest")
+	return tt.report() if tt else []

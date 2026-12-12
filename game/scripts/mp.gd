@@ -1156,6 +1156,7 @@ func send_cast(spell: Dictionary, aim: Dictionary) -> void:
 	_send_sounds(spell)
 	var js := JSON.stringify(spell)
 	if is_host:
+		_trade_cast(1, spell)   # spell trading (UX)
 		_to_all(&"rcast_show", [1, js, aim.origin, aim.dir, aim.point, 0.0])
 	else:
 		var vt := _view_times()
@@ -1185,6 +1186,7 @@ func _host_cast(id: int, js: String, origin: Vector3, dir: Vector3, point: Vecto
 		print("net: %s's %s refused (%s)" % [rp.display_name, spell.name, why])
 		cast_denied.rpc_id(id, spell.name, why)
 		return
+	_trade_cast(id, spell)   # spell trading (UX)
 	var aim := _check_aim(rp, origin, dir, point)
 	var r := _peer_rtt(id)
 	var ff := clampf(r * 0.5 + (now() - t0), 0.0, FF_MAX)
@@ -1819,6 +1821,7 @@ func on_remote_death(rp: RemotePlayer, source: Actor) -> void:
 		return
 	var who := _source_name(source)
 	_credit(source)
+	_trade_slain(rp.peer_id, source)   # spell trading (UX)
 	if info.has(rp.peer_id):
 		info[rp.peer_id].deaths = int(info[rp.peer_id].deaths) + 1
 	you_died.rpc_id(rp.peer_id, who)
@@ -1832,6 +1835,7 @@ func on_local_death(source: Actor) -> void:
 	if not is_host:
 		return
 	_credit(source)
+	_trade_slain(1, source)   # spell trading (UX)
 	if info.has(1):
 		info[1].deaths = int(info[1].deaths) + 1
 	feed_all("☠ [b]%s[/b] was slain by [b]%s[/b]" % [my_name, _source_name(source)])
@@ -2053,3 +2057,18 @@ func sky(hour: float, cycle: bool, minutes_per_day: float, choice: String, insta
 	if choice in Game.TIME_CHOICES:
 		g().time_choice = choice
 	g().ui.lobby_refresh()
+
+
+# ================================================================ spell trading (UX, see spell_trade.gd)
+## Host: the last forged spell of each wizard, for torn pages.
+func _trade_cast(pid: int, spell: Dictionary) -> void:
+	var t: SpellTrade = get_node_or_null("Trade")
+	if t:
+		t.note_cast(pid, spell)
+
+
+## Host, PvP: a wizard fell to another wizard; the winner may tear a page from the loser's book.
+func _trade_slain(victim: int, source: Actor) -> void:
+	var t: SpellTrade = get_node_or_null("Trade")
+	if t and mode == "pvp":
+		t.wizard_slain(victim, t.pid_of(source))

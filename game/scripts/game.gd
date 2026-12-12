@@ -67,6 +67,17 @@ var menu_cam: Camera3D
 var _enchant_re := RegEx.new()
 var _dead_t := 0.0
 var _death_source := ""
+# ---- UX: saved spellbook, forge wait in the book, tutorial, spell trading (see the "UX" section)
+## Things the tutorial (and tests) watch: "book" {open}, "page" {page}, "forging" {words},
+## "forged" {spell}, "forge_failed" {why}, "cast" {spell, via: key | voice | words}.
+signal ux_event(kind: String, data: Dictionary)
+var store_on := false           # the book is saved to SpellStore.path()
+var forge_fx: BookForge         # the forge wait shown in the hand-held book
+var trade: SpellTrade           # spell pages between players (child of mp, same path everywhere)
+var tutorial: Tutorial = null
+## Tests: replaces the call to the spell forge. Callable(words) -> Dictionary like /api/spell's answer.
+var forge_hook := Callable()
+var _cast_via := ""
 
 
 func _init() -> void:
@@ -101,6 +112,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	mp = MP.new()
 	mp.name = "MP"
 	add_child(mp)
+	trade = SpellTrade.new()
+	trade.name = "Trade"
+	mp.add_child(trade)
 	dungeon = Dungeon.new()
 	add_child(dungeon)
 	dungeon.setup(self)
@@ -123,8 +137,11 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	slot_used.resize(SLOT_COUNT)
 	slot_used.fill(0)
 	_setup_input()
+	forge_fx = BookForge.new()
+	forge_fx.setup(player, player._book)
 	to_menu()
 	load_book()
+	_offer_tutorial.call_deferred()
 
 
 func _load_presets() -> void:
@@ -175,6 +192,7 @@ func _setup_input() -> void:
 	var keys := {
 		fwd = [KEY_W, KEY_UP], back = [KEY_S, KEY_DOWN], left = [KEY_A, KEY_LEFT], right = [KEY_D, KEY_RIGHT],
 		jump = [KEY_SPACE], sprint = [KEY_SHIFT], ptt = [KEY_V], take = [KEY_E], cast = [KEY_Q],
+		offer = [KEY_O], answer_yes = [KEY_Y], answer_no = [KEY_N],
 		book = [KEY_TAB, KEY_B], map = [KEY_M], type = [KEY_ENTER, KEY_KP_ENTER], pause = [KEY_ESCAPE],
 		chat = [KEY_T], scores = [KEY_QUOTELEFT], flask_hp = [KEY_F], flask_mana = [KEY_G],
 		page_prev = [KEY_BRACKETLEFT, KEY_PAGEUP], page_next = [KEY_BRACKETRIGHT, KEY_PAGEDOWN],
@@ -190,19 +208,48 @@ func _setup_input() -> void:
 
 
 # ---------------------------------------------------------------- spellbook
+## The spellbook: from user://spellbook.json (SpellStore) when there is one. The first time (no
+## file yet) the spells the local spell server remembers are taken over and saved to the file.
 func load_book() -> void:
+	store_on = SpellStore.enabled()
+	var local := {existed = false}
+	if store_on:
+		local = SpellStore.load_book()
+	if local.existed:
+		for sp in local.spells:
+			book[SpellStore.key_of(sp)] = sp
+		for k in local.enchants:
+			enchants[k] = local.enchants[k]
+		_book_loaded(book.values())
+		if local.error != "" or int(local.dropped) > 0:
+			ui.feed("[color=#ffc080]Spellbook: %s%s[/color]" % [local.error, (" %d pages could not be read." % local.dropped) if int(local.dropped) > 0 else ""])
 	var st := await net.get_json("/api/status")
-	var b := await net.get_json("/api/spellbook")
+	var b := {}
+	if not local.existed:
+		b = await net.get_json("/api/spellbook")
 	if b.has("error") or st.has("error"):
-		ui.set_status("[color=#ff9080]Cannot reach the spell server at %s.[/color]\nStart it in the repository folder with: [code]npm start[/code]\nYou can play, but new spells cannot be forged." % net.base)
+		ui.set_status("[color=#ff9080]Cannot reach the spell server at %s.[/color]\nStart it in the repository folder with: [code]npm start[/code]\nYou can play, but new spells cannot be forged.%s" % [net.base,
+			("\n%d spells in your spellbook." % book.size()) if local.existed else ""])
 		return
-	var list: Array = []
-	for k in b.get("spells", {}):
-		var sp: Dictionary = b.spells[k]
-		book[k] = sp
-		list.append(sp)
-	for k in b.get("enchantments", {}):
-		enchants[k] = b.enchantments[k]
+	if not local.existed:
+		var list: Array = []
+		for k in b.get("spells", {}):
+			var sp := SpellStore.clean_spell(b.spells[k]) if store_on else (b.spells[k] as Dictionary)
+			if not sp.is_empty():
+				book[k] = sp
+				list.append(sp)
+		for k in b.get("enchantments", {}):
+			enchants[k] = b.enchantments[k]
+		_book_loaded(list)
+		if store_on:
+			save_book()
+	ui.set_status("Spell forge: [code]claude -p --model %s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
+		st.get("model", "?"), book.size(), enchants.size(),
+		"" if voice.available() else "\n[color=#ffc080]No microphone found. Press Enter to type spells.[/color]"])
+
+
+## Fills the slots with the newest spells and opens the book at the last page.
+func _book_loaded(list: Array) -> void:
 	list.sort_custom(func(a, c): return float(a.get("createdAt", 0)) < float(c.get("createdAt", 0)))
 	var recent := list.slice(maxi(0, list.size() - SLOT_COUNT))
 	for i in recent.size():
@@ -211,9 +258,6 @@ func load_book() -> void:
 		SpellLook.warm(recent[i], main)
 	rebuild_pages()
 	show_page(pages.size() if not pages.is_empty() else 0, false)
-	ui.set_status("Spell forge: [code]claude -p --model %s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
-		st.get("model", "?"), book.size(), enchants.size(),
-		"" if voice.available() else "\n[color=#ffc080]No microphone found. Press Enter to type spells.[/color]"])
 
 
 static func normalize_incantation(text: String) -> String:
@@ -227,6 +271,8 @@ static func normalize_incantation(text: String) -> String:
 
 # ---------------------------------------------------------------- flow
 func start(m: String) -> void:
+	if tutorial and not _tutorial_starting:
+		stop_tutorial(false)
 	mode = m
 	dungeon.reset_session()
 	_clear_bots()
@@ -280,6 +326,8 @@ func resume() -> void:
 
 
 func to_menu() -> void:
+	if tutorial:
+		stop_tutorial(false)
 	mp.leave()
 	dungeon.reset_session()
 	if typing:
@@ -533,6 +581,7 @@ func forge_enchant(words: String, key: String) -> void:
 		var en: Dictionary = data.spell
 		enchants[key] = en
 		new_keys["enchant:" + key] = true
+		save_book()
 		ui.toast("✦ Enchantment written into your spellbook: [b]%s[/b]" % en.name)
 		audio.play("page", player.center())
 		if data.get("source") == "fallback":
@@ -573,6 +622,7 @@ func show_page(i: int, sound := true) -> void:
 	page = i
 	var sp := page_spell()
 	player.show_page(sp, page, n, listen_mode)
+	ux_event.emit("page", {page = page})
 	if not ptt_held and weaving == 0 and ui:
 		ui.ptt_idle()
 	if not sp.is_empty():
@@ -653,6 +703,7 @@ func heard_words(text: String) -> Dictionary:
 	show_page(m.index + 1, m.index + 1 != page)
 	ui.ptt("ok", "» \"%s\" → ✦ [b]%s[/b]" % [text, sp.name])
 	ui.ptt_idle_later(2.5)
+	_cast_via = "voice"
 	cast_spell(sp, slots.find(sp))
 	return sp
 
@@ -661,6 +712,7 @@ func heard_words(text: String) -> Dictionary:
 ## Q or the right mouse button: the spell on the open page, or the selected slot on the Creator page.
 func cast_current() -> void:
 	var sp := page_spell()
+	_cast_via = "key"
 	if not sp.is_empty():
 		cast_spell(sp, slots.find(sp))
 	else:
@@ -682,6 +734,8 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 	if not p.can_act():
 		ui.ptt("bad", "You cannot cast while stunned or frozen!")
 		return false
+	var via := _cast_via
+	_cast_via = ""
 	var cd: float = p.cooldowns.get(spell.name, 0.0)
 	if cd > 0.0:
 		ui.ptt("bad", "[b]%s[/b] is recharging (%.1fs)" % [spell.name, cd])
@@ -696,6 +750,7 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 		slot_used[slot_index] = Time.get_ticks_msec()
 	p.book_flash = 0.8
 	spells.cast(p, spell)
+	ux_event.emit("cast", {spell = spell, via = via})
 	return true
 
 
@@ -718,7 +773,9 @@ func assign_slot(spell: Dictionary) -> int:
 	return i
 
 
-func on_spoken(text: String) -> void:
+## Words from push-to-talk (via "voice") or the typed spell line (via "typed"): cast the spell they
+## name, or forge a new one.
+func on_spoken(text: String, via := "words") -> void:
 	var words := text.strip_edges()
 	var key := normalize_incantation(words)
 	if key == "":
@@ -737,20 +794,31 @@ func on_spoken(text: String) -> void:
 		SpellLook.warm(sp, main)
 		show_page(m.index + 1)
 		ui.ptt("ok", "✦ [b]%s[/b]" % sp.name)
+		_cast_via = via
 		cast_spell(sp, slots.find(sp))
 		ui.ptt_idle_later(2.5)
 		return
 	_weave_begin("✧ Weaving \"%s\" ..." % words, Color("b45cff"))
+	var job := forge_fx.begin(words, Color("b45cff"))
+	ux_event.emit("forging", {words = words})
 	var t0 := Time.get_ticks_msec()
-	var data := await net.post_json("/api/spell", {incantation = words})
+	var data: Dictionary
+	if forge_hook.is_valid():
+		data = await forge_hook.call(words)
+	else:
+		data = await net.post_json("/api/spell", {incantation = words})
 	if data.has("spell") and data.spell is Dictionary:
-		var spell: Dictionary = data.spell
-		spell.createdAt = Time.get_unix_time_from_system() * 1000.0
-		book[key] = spell
-		new_keys["spell:" + key] = true
-		SpellLook.warm(spell, main)
+		var spell := add_spell(data.spell, key)
+		if spell.is_empty():
+			spell = add_spell(presets.emberBolt.duplicate(true), key)   # never: the forge's spells are valid
+		forge_fx.bind(job, spell)
 		var i := assign_slot(spell)
-		rebuild_pages()
+		ux_event.emit("forged", {spell = spell})
+		# the page binds (a flash in the book), then the book turns to it
+		await get_tree().create_timer(0.45).timeout
+		if state == "menu" or state == "lobby" or pages_index(spell) < 0:
+			_weave_end()
+			return
 		show_page(pages_index(spell) + 1, false)
 		audio.play("page", player.center())
 		ui.toast("✦ Written into your spellbook: [b]%s[/b]%s · page %d" % [spell.name,
@@ -761,11 +829,24 @@ func on_spoken(text: String) -> void:
 			ui.feed("[color=#ffc080]Claude unavailable: %s[/color]" % String(data.get("error", "")).left(120))
 		ui.ptt("ok", "✦ [b]%s[/b] → slot %d" % [spell.name, i + 1])
 		if state == "playing":
+			_cast_via = "forge"
 			cast_spell(spell, i)
 	else:
-		ui.ptt("bad", "The weave unravels: %s" % data.get("error", "no answer"))
+		var why := String(data.get("error", "no answer"))
+		forge_fx.fail(job, _short_why(why))
+		ui.ptt("bad", "The weave unravels: %s" % why)
 		audio.play("fizzle", player.hand_pos())
+		ux_event.emit("forge_failed", {why = why})
 	_weave_end()
+
+
+## A forge error in a few plain words, for the page of the book.
+static func _short_why(why: String) -> String:
+	if why.contains("reach"):
+		return "The spell forge cannot be reached."
+	if why.contains("timeout") or why.contains("time"):
+		return "The forge took too long."
+	return why.left(80)
 
 
 func _weave_begin(msg: String, c: Color) -> void:
@@ -817,13 +898,17 @@ func ptt_up() -> void:
 		ui.ptt_idle_later(3.0)
 		return
 	ui.ptt("live", "» %s" % text)
-	on_spoken(text)
+	on_spoken(text, "voice")
 
 
+## Enter: the spell line (typed spells, for players without a microphone or in a noisy room).
+## It works like speaking with V: the name or meaning of a spell in the book casts it (same fuzzy
+## match as the voice), other words forge a new spell. In a network game T opens the chat instead;
+## a chat line that starts with "/" goes to the spell line too.
 func open_typebox() -> void:
 	typing = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	ui.typebox(true)
+	ui.typebox(true, page > 0)
 
 
 func close_typebox(text: String) -> void:
@@ -832,7 +917,7 @@ func close_typebox(text: String) -> void:
 	if state == "playing":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if text.strip_edges() != "":
-		on_spoken(text)
+		on_spoken(text, "typed")
 
 
 ## Network games: T opens a chat line (Enter sends, Esc closes).
@@ -847,7 +932,10 @@ func close_chat(text: String) -> void:
 	ui.chatbox(false)
 	if state == "playing":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if text.strip_edges() != "":
+	var t := text.strip_edges()
+	if t.begins_with("/") and t.length() > 1:
+		on_spoken(t.substr(1), "typed")   # "/a ball of fire": a typed spell, not a chat line
+	elif t != "":
 		mp.say(text)
 
 
@@ -857,6 +945,7 @@ func toggle_book() -> void:
 	map_open = false
 	book_open = not book_open
 	audio.play("page", player.center())
+	ux_event.emit("book", {open = book_open})
 	if book_open:
 		ui.show_screen("book")
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -960,6 +1049,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 		open_typebox()
 	elif ev.is_action_pressed("chat") and not ev.is_echo() and mp.active:
 		open_chat()
+	elif ev.is_action_pressed("offer") and not ev.is_echo() and mp.active:
+		trade.offer_open_page()
+	elif ev.is_action_pressed("answer_yes") and not ev.is_echo() and trade.has_offer():
+		trade.answer(true)
+	elif ev.is_action_pressed("answer_no") and not ev.is_echo() and trade.has_offer():
+		trade.answer(false)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var n: int = ev.physical_keycode - KEY_1
 		if n >= 0 and n < SLOT_COUNT:
@@ -1054,3 +1149,175 @@ func _menu_camera() -> void:
 	var cz: float = TD.CASTLE.z
 	menu_cam.look_at_from_position(Vector3(cx + sin(t) * 75.0, 34.0 + sin(t * 2.0) * 3.0, cz + cos(t) * 75.0),
 		Vector3(cx, TD.CASTLE.ground + 6.0, cz), Vector3.UP)
+
+
+# ================================================================ UX: the saved spellbook
+## Writes a spell into the book as a new last page (forged, traded, from a share code).
+## The spell is cleaned like one read from the book file (so a page is the same before and after a
+## restart). One page per spell name: an older page with the same name is replaced. Saves the book.
+## Returns the page (the clean spell), or {} when it is not a valid spell.
+func add_spell(raw: Dictionary, key := "", from := "") -> Dictionary:
+	var spell := SpellStore.clean_spell(raw, false)
+	if spell.is_empty():
+		return {}
+	if key == "":
+		key = SpellStore.key_of(spell)
+	if key == "":
+		key = "page %d" % Time.get_ticks_msec()
+	for k in book.keys():
+		if k != key and String(book[k].get("name", "")) == String(spell.get("name", "")):
+			_remove_key(k)
+	var last := 0.0
+	for sp in book.values():
+		last = maxf(last, float(sp.get("createdAt", 0.0)))
+	spell.createdAt = maxf(Time.get_unix_time_from_system() * 1000.0, last + 1.0)
+	if from != "":
+		spell.from = from.left(40)
+	book[key] = spell
+	new_keys["spell:" + key] = true
+	SpellLook.warm(spell, main)
+	rebuild_pages()
+	var gone := SpellStore.overflow(pages)
+	if not gone.is_empty():
+		var names: PackedStringArray = []
+		for i in range(gone.size() - 1, -1, -1):
+			var old: Dictionary = pages[gone[i]]
+			names.append(String(old.name))
+			_remove_key(_key_of_page(old))
+		rebuild_pages()
+		ui.feed("[color=#ffc080]Your book is full (%d pages). The oldest page left it: %s. Pin a page in the book (Tab) to keep it.[/color]" % [
+			SpellStore.MAX_SPELLS, ", ".join(names)])
+	save_book()
+	return spell
+
+
+## Saves the book (pages in order and enchantments) when storage is on.
+func save_book() -> void:
+	if not store_on:
+		return
+	var err := SpellStore.save_book(pages, enchants)
+	if err != "":
+		ui.feed("[color=#ff9080]The spellbook was not saved: %s[/color]" % err)
+
+
+func _key_of_page(sp: Dictionary) -> String:
+	for k in book:
+		if book[k] == sp:
+			return k
+	for k in book:
+		if String(book[k].get("name", "")) == String(sp.get("name", "")):
+			return k
+	return ""
+
+
+func _remove_key(k: String) -> void:
+	if not book.has(k):
+		return
+	var sp: Dictionary = book[k]
+	book.erase(k)
+	new_keys.erase("spell:" + k)
+	for i in SLOT_COUNT:
+		if slots[i] != null and String(slots[i].name) == String(sp.name):
+			slots[i] = null
+
+
+## Tears page i (0 = the first spell, not the Creator page) out of the book. The UI asks first.
+func delete_page(i: int) -> bool:
+	if i < 0 or i >= pages.size():
+		return false
+	var sp: Dictionary = pages[i]
+	_remove_key(_key_of_page(sp))
+	rebuild_pages()
+	show_page(mini(page, pages.size()), false)
+	save_book()
+	ui.toast("[b]%s[/b] was torn out of your spellbook" % sp.name)
+	return true
+
+
+## Pinned pages never leave a full book by themselves.
+func toggle_pin(i: int) -> bool:
+	if i < 0 or i >= pages.size():
+		return false
+	var sp: Dictionary = pages[i]
+	if sp.get("pinned", false):
+		sp.erase("pinned")
+	else:
+		sp.pinned = true
+	save_book()
+	return sp.get("pinned", false)
+
+
+func export_code(i: int) -> String:
+	if i < 0 or i >= pages.size():
+		return ""
+	return SpellStore.export_code(pages[i])
+
+
+## A share code from a friend: "" when the spell was added, else why not.
+func import_code(code: String) -> String:
+	var res := SpellStore.import_code(code)
+	if res.has("error"):
+		return res.error
+	var sp: Dictionary = res.spell
+	for p in pages:
+		if String(p.name) == String(sp.name):
+			return "[b]%s[/b] is already in your book." % sp.name
+	add_spell(sp, "", "a share code")
+	ui.toast("✦ Written into your spellbook: [b]%s[/b] (from a share code)" % sp.name)
+	audio.play("page", player.center())
+	return ""
+
+
+# ================================================================ UX: the tutorial
+var _tutorial_starting := false
+const TUTORIAL_KEY := "tutorial"
+
+
+## Main menu "Tutorial": the castle yard with a guided first spell.
+func start_tutorial() -> void:
+	if mp.active:
+		mp.leave()
+	_tutorial_starting = true
+	start("practice")
+	_tutorial_starting = false
+	if tutorial:
+		tutorial.queue_free()
+	tutorial = Tutorial.new()
+	tutorial.name = "Tutorial"
+	add_child(tutorial)
+	tutorial.begin(self)
+	_set_setting(TUTORIAL_KEY, "offered", true)
+
+
+## done: the player finished it (not skipped).
+func stop_tutorial(done: bool) -> void:
+	if tutorial == null:
+		return
+	var t := tutorial
+	tutorial = null
+	t.end()
+	t.queue_free()
+	if done:
+		_set_setting(TUTORIAL_KEY, "done", true)
+	ui.tutorial_panel("", "")
+
+
+## The first time the game starts (with a screen, not in a test), the menu offers the tutorial.
+func _offer_tutorial() -> void:
+	if not store_on or DisplayServer.get_name() == "headless" or state != "menu":
+		return
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	if c.get_value(TUTORIAL_KEY, "offered", false):
+		return
+	_set_setting(TUTORIAL_KEY, "offered", true)
+	ui.offer_tutorial()
+
+
+func _set_setting(section: String, key: String, value) -> void:
+	if SpellStore.path() != SpellStore.DEFAULT_PATH:
+		return   # tests and screenshots leave the player's settings alone
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	c.set_value(section, key, value)
+	c.save(SETTINGS)
