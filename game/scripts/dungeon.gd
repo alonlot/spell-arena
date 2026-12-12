@@ -22,13 +22,13 @@ const ZONE_Y := 150.0
 const ENTER_R := 3.6
 const PARTY_R := 16.0
 const DEFS := {
-	"crypt": {name = "The Crypt of Greywatch", short = "the Crypt", theme = "crypt", y = 200.0, boss = "bone_lord", boss_name = "the Bone Lord",
+	"crypt": {name = "The Crypt of Greywatch", title = "The Crypt", short = "the Crypt", theme = "crypt", y = 200.0, boss = "bone_lord", boss_name = "the Bone Lord",
 		mobs = ["skeleton", "skeleton", "skeleton_archer", "ghoul", "skeleton", "wraith", "skeleton_archer", "ghoul"], elite = ["wraith", "ghoul"], adds = ["skeleton", "skeleton_archer"],
 		color = Color(0.45, 1.0, 0.6)},
-	"caves": {name = "The Spider Caves", short = "the Spider Caves", theme = "caves", y = 250.0, boss = "spider_queen", boss_name = "the Spider Queen",
+	"caves": {name = "The Spider Caves", title = "Spider Caves", short = "the Spider Caves", theme = "caves", y = 250.0, boss = "spider_queen", boss_name = "the Spider Queen",
 		mobs = ["spiderling", "spiderling", "giant_spider", "bat", "spiderling", "slime", "giant_spider", "bat"], elite = ["giant_spider"], adds = ["spiderling", "spiderling"],
 		color = Color(0.75, 0.45, 1.0)},
-	"ruins": {name = "The Sunken Ruins", short = "the Sunken Ruins", theme = "ruins", y = 300.0, boss = "stone_colossus", boss_name = "the Stone Colossus",
+	"ruins": {name = "The Sunken Ruins", title = "Sunken Ruins", short = "the Sunken Ruins", theme = "ruins", y = 300.0, boss = "stone_colossus", boss_name = "the Stone Colossus",
 		mobs = ["slime", "slime", "wraith", "golem", "slime", "treant", "wraith", "golem"], elite = ["golem", "treant"], adds = ["slime", "wraith"],
 		color = Color(0.35, 0.95, 1.0)},
 }
@@ -97,6 +97,7 @@ var _creatures_ok := -1
 var _spawned := 0
 var _party_msg_t := 0.0
 var _wipe_t := 0.0
+var _shot_done := false
 
 
 func _init() -> void:
@@ -407,6 +408,8 @@ func _process(dt: float) -> void:
 	if game == null:
 		return
 	t_now += dt
+	if not _shot_done and game.state == "playing":
+		_shot_setup()
 	_fade_tick(dt)
 	var p := game.player.global_position
 	_set_inside(in_zone(p) and active != "" and game.state != "menu" and game.state != "lobby")
@@ -525,8 +528,9 @@ func _visibility() -> void:
 		var lights: Array = []
 		for l in kit.parts.lights:
 			if is_instance_valid(l) and (l as Light3D).is_visible_in_tree():
-				lights.append(l)
 				(l as Light3D).shadow_enabled = false
+				if not l.has_meta("fill"):
+					lights.append(l)
 		lights.sort_custom(func(a, b): return (a as Node3D).global_position.distance_squared_to(cam) < (b as Node3D).global_position.distance_squared_to(cam))
 		for i in mini(2, lights.size()):
 			(lights[i] as Light3D).shadow_enabled = true
@@ -566,10 +570,10 @@ func _make_env(theme: String) -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var amb := {"crypt": Color(0.42, 0.5, 0.48), "caves": Color(0.42, 0.38, 0.55), "ruins": Color(0.36, 0.52, 0.52)}[theme] as Color
 	e.ambient_light_color = amb
-	e.ambient_light_energy = 0.1
+	e.ambient_light_energy = 0.16
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.25
+	e.tonemap_exposure = 1.4
 	e.tonemap_white = 6.0
 	e.glow_enabled = true
 	e.glow_normalized = true
@@ -764,6 +768,7 @@ func _spawn(kind: String, pos: Vector3, tier: int, lvl: float, elite: bool, is_b
 		if is_boss:
 			opts.erase("knight")
 			opts.kit = ["meteor", "frostShards", "voidOrb", "stoneWall"]
+			opts.name = String(def().boss_name).capitalize()
 	var e := game.spawn_bot(opts)
 	if not _creatures():
 		var f := (1.0 + 0.35 * (_party_size() - 1)) * (1.0 + 0.25 * (cur_level - 1)) * (1.6 if elite else 1.0) * (3.0 if is_boss else 1.0)
@@ -1206,7 +1211,7 @@ func _hud() -> void:
 		bhp = boss.hp / maxf(1.0, boss.max_hp)
 	elif boss_hp > 0.0 and not cleared:
 		bhp = boss_hp
-	game.ui.call("dungeon_hud", {name = def().name, rooms = "%d / %d chambers cleared" % [done, fights], level = cur_level,
+	game.ui.call("dungeon_hud", {name = def().title, rooms = "%d/%d cleared" % [done, fights], level = cur_level,
 		obj = obj, boss = bhp, boss_name = boss_name, phase = boss_phase, hp = int(flasks.hp), mana = int(flasks.mana)})
 
 
@@ -1512,3 +1517,64 @@ func d_open_quiet(id: String, s: int, lvl: int, states: Array, open_list: Array)
 		var ch: Dictionary = kit.parts.chests.get(int(c), {})
 		if not ch.is_empty():
 			(ch.lid as Node3D).rotation.x = -1.9
+
+
+# ================================================================ screenshots
+## Screenshot setup from the command line (tools/shot.sh ... --start dungeon --dungeon crypt
+## --dseed 7 --dview room:3 | boss | start | kind:combat | cor:2 [--dlight 1] [--dmobs 1]):
+## builds the dungeon at once and stands the player in the doorway of the chosen room.
+func _shot_setup() -> void:
+	_shot_done = true
+	var a = game.main.get("args")
+	if not (a is Dictionary) or not (a as Dictionary).has("dungeon"):
+		return
+	var args: Dictionary = a
+	var id: String = args.dungeon
+	if not DEFS.has(id):
+		return
+	_build(id, int(args.get("dseed", "7")), int(args.get("dlevel", "1")))
+	var view: String = args.get("dview", "start")
+	var r: Dictionary = gen.rooms[gen.start_room]
+	if view == "boss":
+		r = gen.rooms[gen.boss_room]
+	elif view.begins_with("room:"):
+		r = gen.rooms[clampi(int(view.substr(5)), 0, gen.rooms.size() - 1)]
+	elif view.begins_with("kind:"):
+		for rr in gen.rooms:
+			if rr.kind == view.substr(5):
+				r = rr
+				break
+	var pos: Vector3
+	var f: Vector3
+	if view.begins_with("cor:"):
+		var c: Dictionary = gen.cors[clampi(int(view.substr(4)), 0, gen.cors.size() - 1)]
+		pos = gen.cor_point(c, 1.2)
+		f = c.dir
+	else:
+		# the doorway we come in by (the one towards the start), looking in
+		var dr: Dictionary = r.doors[0]
+		for d2 in r.doors:
+			if d2.to == r.parent:
+				dr = d2
+		if r.id == gen.start_room:
+			dr = {p = r.exit.p, n = r.exit.n}
+		var n: Vector3 = dr.n
+		pos = (dr.p as Vector3) - n * float(args.get("dback", "1.6"))
+		f = -n
+	game.player.global_position = pos + Vector3(0, 0.05, 0)
+	game.player.velocity = Vector3.ZERO
+	game.player.yaw = atan2(-f.x, -f.z) + deg_to_rad(float(args.get("dyaw", "0")))
+	game.player.pitch = deg_to_rad(float(args.get("dpitch", "6")))
+	cur_room = r.id
+	visited[r.id] = true
+	_set_inside(true)
+	_visibility()
+	if args.has("dlight"):
+		var sp := {name = "Lumen", flavor = "", incantation = "lumen", element = "holy", colors = ["#dfe8ff", "#ffffff"],
+			vfx = {intensity = 1, trail = "auto", sky = "none", sfx = "auto"}, manaCost = 5, cooldown = 0.5, power = 1,
+			effects = [{type = "light", kind = "orb", at = "aim", color = "#dfe8ff", radius = 16.0, energy = 3.0, duration = 60.0, delay = 0}]}
+		game.player.cooldowns.clear()
+		game.cast_spell(sp)
+	if args.has("dmobs") and r.kind != "start":
+		_activate(r)
+	print("dungeon shot: %s seed %s, room %d (%s, %s, light %s) at %s" % [id, args.get("dseed", "7"), r.id, r.kind, r.shape, r.light, pos.snapped(Vector3.ONE * 0.1)])

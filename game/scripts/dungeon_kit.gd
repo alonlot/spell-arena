@@ -1149,15 +1149,17 @@ func _sconce(pos: Vector3, out: Vector3) -> void:
 	geo.lathe("wood", Transform3D(bs * Basis(Vector3.RIGHT, -0.25), pos + Vector3(0, -0.12, 0)), [Vector2(0.035, -0.3), Vector2(0.05, 0.1)], 6)
 	geo.lathe("coal", Transform3D(bs, pos + Vector3(0, 0.02, 0)), [Vector2(0.06, -0.06), Vector2(0.065, 0.0), Vector2(0.0, 0.05)], 6)
 	_fire(pos + Vector3(0, 0.05, 0), 0.7)
-	_light(pos + out * 0.25 + Vector3(0, 0.25, 0), Color(1.0, 0.58, 0.26), 2.0, 9.0)
+	var l := _light(pos + out * 0.25 + Vector3(0, 0.25, 0), Color(1.0, 0.58, 0.26), 2.6, 12.5)
+	l.omni_attenuation = 1.05
 
 
 func _brazier(pos: Vector3, color := Color(1.0, 0.55, 0.22)) -> void:
 	geo.lathe("iron", Transform3D(Basis(), pos), [Vector2(0.3, 0.0), Vector2(0.24, 0.08), Vector2(0.09, 0.2), Vector2(0.07, 0.85), Vector2(0.14, 0.95)], 10)
 	geo.lathe("iron", Transform3D(Basis(), pos + Vector3(0, 0.9, 0)), [Vector2(0.12, 0.0), Vector2(0.42, 0.2), Vector2(0.52, 0.38), Vector2(0.48, 0.4)], 12)
 	geo.disc("coal", Transform3D(Basis(), pos + Vector3(0, 1.22, 0)), 0.46, 0.0, 12, true)
-	_fire(pos + Vector3(0, 1.3, 0), 1.6)
-	var l := _light(pos + Vector3(0, 1.9, 0), color, 3.2, 12.0)
+	_fire(pos + Vector3(0, 1.3, 0), 1.15)
+	var l := _light(pos + Vector3(0, 1.9, 0), color, 3.4, 14.0)
+	l.omni_attenuation = 1.05
 	l.set_meta("brazier", true)
 	_ccyl(pos, 0.45, 1.3)
 
@@ -1200,6 +1202,15 @@ func _rune_circle(pos: Vector3, rad: float) -> MeshInstance3D:
 func _lights(r: Dictionary, pts: Array, gap: Array, style: String) -> void:
 	var y0: float = r.c.y
 	var poly: PackedVector2Array = r.poly
+	# a soft fill high in the room so walls and vault read beyond the pools of firelight
+	if style in ["torch", "brazier", "shaft", "candles", "crystal", "fungus", "boss"]:
+		var warm := style in ["torch", "brazier", "candles"]
+		var fc := Color(1.0, 0.62, 0.34) if warm else ({"crypt": Color(0.5, 0.9, 0.7), "caves": Color(0.6, 0.48, 1.0), "ruins": Color(0.45, 0.85, 0.95)}[theme] as Color)
+		var fill := _light(r.c + Vector3(0, r.H * 0.75, 0), fc, 0.32 if style != "boss" else 0.5, maxf(r.ext.x, r.ext.y) * 1.7 + r.H * 0.5, false)
+		fill.omni_attenuation = 0.6
+		fill.light_specular = 0.15
+		fill.light_volumetric_fog_energy = 0.4
+		fill.set_meta("fill", true)
 	match style:
 		"torch":
 			var n := maxi(3, int(_perimeter(poly) / 9.0))

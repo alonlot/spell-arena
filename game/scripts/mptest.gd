@@ -36,6 +36,10 @@ var rtt_seen := 0
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	role = a[a.find("--mptest") + 1]
+	if role in ["dhost", "dclient"]:   # dungeons: see dungeon_mptest.gd
+		add_child(load("res://scripts/dungeon_mptest.gd").new())
+		set_physics_process(false)
+		return
 	if role == "badver":
 		Game.I.mp.version = "an-old-version"
 

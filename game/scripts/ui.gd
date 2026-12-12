@@ -1283,7 +1283,7 @@ func dungeon_hud(info: Dictionary) -> void:
 func _dungeon_line() -> String:
 	if _dg_info.is_empty():
 		return "Dungeons"
-	return "%s\nLevel %d · %s" % [_dg_info.name, _dg_info.level, _dg_info.rooms]
+	return "%s\nLv %d · %s" % [_dg_info.name, _dg_info.level, _dg_info.rooms]
 
 
 func dungeon_reward(bb: String) -> void:
