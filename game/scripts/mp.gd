@@ -130,6 +130,8 @@ var _sent_sounds := {}      # sound ids whose files this computer already sent
 var _got_sounds := {}       # host: peer -> number of sound sets received
 var _warmed := {}           # spells (by JSON hash) whose look was compiled already
 var _sky_t := 0.0
+## Proximity voice chat (voice_chat.gd); its packets go on their own channel.
+var voice_chat: VoiceChat
 
 
 # ================================================================ Track
@@ -205,6 +207,9 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
 	_snap_clock = Track.new()
+	voice_chat = VoiceChat.new()
+	voice_chat.name = "VoiceChat"
+	add_child(voice_chat)
 
 
 func g() -> Game:
