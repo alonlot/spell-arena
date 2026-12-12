@@ -5,12 +5,26 @@ import { normVfxExt, normSound } from './vfx-ext.js';
 export const EFFECT_TYPES = [
   'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
   'wall', 'summon', 'heal', 'shield', 'blink', 'buff', 'light',
+  'barrier', 'support', 'illusion', 'morph',
 ];
 export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
 export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent', 'bird', 'meteor', 'blade', 'bolt', 'skull'];
 export const PATHS = ['straight', 'wave', 'spiral', 'zigzag', 'boomerang'];
 export const BUFF_STATS = ['speed', 'jump', 'damage', 'regen', 'manaRegen', 'lifesteal'];
-export const SUMMON_KINDS = ['turret', 'orbiter'];
+export const SUMMON_KINDS = ['turret', 'orbiter', 'creature'];
+// creatures a summon can call (they fight for the caster); weight = how strong one is (pricing)
+export const CREATURES = ['skeleton', 'skeleton_archer', 'ghoul', 'wraith', 'giant_spider', 'spiderling', 'wolf', 'golem', 'slime', 'bat', 'treant'];
+const CREATURE_WEIGHT = { golem: 1.5, treant: 1.4, giant_spider: 1.3, wraith: 1.1, skeleton_archer: 1, ghoul: 1, wolf: 0.9, skeleton: 0.8, slime: 0.7, bat: 0.5, spiderling: 0.4 };
+export const CREATURE_BUDGET = 150; // count * level * duration of one summon
+export const BARRIER_SHAPES = ['dome', 'bubble', 'ward'];
+export const BARRIER_AT = ['self', 'aim', 'ally'];
+export const BLOCKS = ['enemy', 'all'];
+export const SUPPORT_KINDS = ['heal', 'haste', 'mana', 'cleanse', 'revive', 'aura'];
+export const SUPPORT_TARGETS = ['allies', 'self', 'ally'];
+export const ILLUSION_KINDS = ['decoy', 'mirror', 'invisible', 'army', 'fakewall'];
+const ILLUSION_COUNT = { decoy: [1, 3, 1], mirror: [2, 4, 3], invisible: [1, 1, 1], army: [3, 12, 8], fakewall: [1, 1, 1] };
+export const MORPH_PARTS = ['wings', 'scorpion_tail', 'claws', 'horns', 'spider_legs', 'tentacles', 'extra_arms'];
+export const MORPH_MATERIALS = ['core', 'solid', 'glass', 'metal', 'stone'];
 export const BLINK_DIRS = ['forward', 'back', 'up', 'aim', 'random'];
 export const WALL_SHAPES = ['line', 'ring'];
 export const AT_VALUES = ['self', 'aim'];
@@ -199,6 +213,21 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
       };
     case 'summon': {
       const kind = pick(e.kind, SUMMON_KINDS, 'turret');
+      if (kind === 'creature') {
+        const out = {
+          ...base,
+          kind,
+          at: pick(e.at, AT_VALUES, 'aim'),
+          creature: pick(typeof e.creature === 'string' ? e.creature.toLowerCase() : e.creature, CREATURES, 'skeleton'),
+          count: int(e.count, 1, 6, 2),
+          duration: num(e.duration, 5, 60, 20),
+          level: num(e.level, 0.5, 2, 1),
+        };
+        // a summon may keep at most CREATURE_BUDGET creature-seconds (times their level)
+        const cost = out.count * out.level * out.duration;
+        if (cost > CREATURE_BUDGET) out.duration = Math.round(Math.max(5, CREATURE_BUDGET / (out.count * out.level)) * 10) / 10;
+        return out;
+      }
       return {
         ...base,
         kind,
@@ -243,6 +272,60 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
         amount: num(e.amount, 0.1, 1.5, 0.5),
         duration: num(e.duration, 1, 15, 6),
       };
+    case 'barrier': {
+      // dome: a half sphere on the ground; bubble: a sphere around one wizard (moves with them); ward: a glowing line.
+      // Friends walk through; it stops projectiles of enemies (blocks "all": every projectile).
+      const shape = pick(e.shape, BARRIER_SHAPES, 'dome');
+      return {
+        ...base,
+        shape,
+        at: pick(e.at, BARRIER_AT, shape === 'ward' ? 'aim' : 'self'),
+        radius: num(e.radius, 1.5, 10, shape === 'bubble' ? 1.6 : 4),
+        length: num(e.length, 2, 20, 8),
+        duration: num(e.duration, 2, 20, 8),
+        hp: num(e.hp, 20, 400, 120),
+        blocks: pick(e.blocks, BLOCKS, 'enemy'),
+        absorb: bool(e.absorb),
+      };
+    }
+    case 'support': {
+      const kind = pick(e.kind, SUPPORT_KINDS, 'heal');
+      const out = {
+        ...base,
+        kind,
+        target: pick(e.target, SUPPORT_TARGETS, kind === 'aura' || kind === 'revive' ? 'allies' : 'self'),
+        radius: num(e.radius, 2, 15, 8),
+        amount: num(e.amount, 1, 60, 25),
+        duration: num(e.duration, 0, 20, { haste: 6, aura: 8 }[kind] || 0),
+      };
+      if (kind === 'aura') out.stat = pick(e.stat, BUFF_STATS, 'regen');
+      return out;
+    }
+    case 'illusion': {
+      const kind = pick(e.kind, ILLUSION_KINDS, 'decoy');
+      const [lo, hi, def] = ILLUSION_COUNT[kind];
+      const out = {
+        ...base,
+        kind,
+        count: int(e.count, lo, hi, def),
+        duration: num(e.duration, 2, 20, 8),
+      };
+      if (kind === 'fakewall') { out.at = pick(e.at, AT_VALUES, 'aim'); out.length = num(e.length, 2, 16, 8); }
+      return out;
+    }
+    case 'morph': {
+      const parts = [];
+      for (const p of Array.isArray(e.parts) ? e.parts.slice(0, 8) : [e.parts]) {
+        const v = pick(typeof p === 'string' ? p.trim().toLowerCase() : p, MORPH_PARTS, null);
+        if (v && !parts.includes(v) && parts.length < 3) parts.push(v);
+      }
+      return {
+        ...base,
+        parts: parts.length ? parts : ['wings'],
+        duration: num(e.duration, 5, 60, 20),
+        material: pick(e.material, MORPH_MATERIALS, 'solid'),
+      };
+    }
   }
   return null;
 }
@@ -268,7 +351,8 @@ export function effectPower(e) {
     case 'rain': p = e.count * (e.damage * 0.55 + statusPower(e.status) * 0.2 + listPower(e.onHit) * 0.4); break;
     case 'wall': p = 6 + e.length * e.height * 0.25 + e.dps * e.duration * 0.3; break;
     case 'summon':
-      p = e.kind === 'turret'
+      if (e.kind === 'creature') p = e.count * e.level * e.duration * 0.7 * (CREATURE_WEIGHT[e.creature] || 1);
+      else p = e.kind === 'turret'
         ? e.count * (e.duration / e.interval) * Math.max(4, listPower(e.fire)) * 0.35
         : e.count * e.damage * e.duration * 0.25;
       break;
@@ -277,6 +361,22 @@ export function effectPower(e) {
     case 'blink': p = 6 + e.distance * 0.3; break;
     case 'buff': p = 6 + e.amount * e.duration * 2; break;
     case 'light': p = 3 + e.radius * 0.1 + e.duration * 0.04 + e.blind * 14; break;
+    case 'barrier':
+      p = 6 + e.hp * 0.12 + e.duration * 0.6 + (e.shape === 'ward' ? e.length * 0.5 : e.radius) * (e.blocks === 'all' ? 0.8 : 1) + (e.absorb ? 14 : 0);
+      break;
+    case 'support': {
+      const many = e.target === 'allies' ? 1.3 : 1;
+      p = { heal: e.amount * 0.9 * many, haste: (6 + e.amount * e.duration * 0.04) * many, mana: e.amount * 0.6 * many,
+        cleanse: 8 * many, revive: 30 + e.amount * 0.3, aura: 8 + e.amount * e.duration * 0.05 }[e.kind] || 0;
+      break;
+    }
+    case 'illusion':
+      p = { decoy: 8 + e.count * e.duration * 0.8, mirror: 12 + e.count * e.duration * 1.5, invisible: 10 + e.duration * 2,
+        army: 10 + e.count * e.duration * 0.35, fakewall: 5 + (e.length || 8) * e.duration * 0.08 }[e.kind] || 0;
+      break;
+    case 'morph':
+      p = 10 + e.parts.reduce((a, k) => a + (k === 'wings' || k === 'scorpion_tail' ? 1.2 : 1), 0) * e.duration * 0.3;
+      break;
   }
   return p * e.repeat;
 }

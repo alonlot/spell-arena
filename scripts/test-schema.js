@@ -104,6 +104,24 @@ test('light effects are clamped', () => {
   assert.deepEqual([b.at, b.kind, b.radius, b.flicker, b.pulse], ['aim', 'orb', 10, 0.2, 0]);
 });
 
+test('barrier, support, illusion and morph are clamped', () => {
+  const s = normalizeSpell({ effects: [
+    { type: 'barrier', shape: 'ward', hp: 1e6, radius: -3, absorb: 'yes', blocks: 'friends' },
+    { type: 'support', kind: 'aura', amount: 900, stat: 'flying' },
+    { type: 'illusion', kind: 'army', count: 99, duration: 0 },
+    { type: 'morph', parts: [' WINGS ', 'claws', 'claws', 'gills', 'horns', 'tentacles'], duration: 999, material: 'jelly' },
+    { type: 'summon', kind: 'creature', creature: 'Dragon', count: 6, level: 2, duration: 60 },
+  ] });
+  const [b, su, il, m, c] = s.effects;
+  assert.deepEqual([b.shape, b.at, b.hp, b.radius, b.absorb, b.blocks], ['ward', 'aim', 400, 1.5, false, 'enemy']);
+  assert.deepEqual([su.kind, su.target, su.amount, su.stat, su.duration], ['aura', 'allies', 60, 'regen', 8]);
+  assert.deepEqual([il.kind, il.count, il.duration], ['army', 12, 2]);
+  assert.deepEqual([m.parts, m.duration, m.material], [['wings', 'claws', 'horns'], 60, 'solid']);
+  assert.deepEqual([c.kind, c.creature, c.count, c.level], ['creature', 'skeleton', 6, 2]);
+  assert.ok(c.count * c.level * c.duration <= 151, 'creature budget');
+  assert.ok(s.manaCost <= 100 && s.power > 100);
+});
+
 test('garbage enchantment gives a safe default', () => {
   for (const raw of [null, 'x', { onHit: 'no' }]) {
     const en = normalizeEnchant(raw, 'enchant it');

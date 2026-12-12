@@ -7,12 +7,25 @@ extends RefCounted
 ## 0 mismatches). Surface formulas are checked with SpellShader's parser (same grammar as vfx-surface.js).
 ## Used with preload (no class_name): const Rules := preload("res://scripts/spell_rules.gd")
 
-const EFFECT_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain", "wall", "summon", "heal", "shield", "blink", "buff", "light"]
+const EFFECT_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain", "wall", "summon", "heal", "shield", "blink", "buff", "light",
+	"barrier", "support", "illusion", "morph"]
 const STATUS_TYPES := ["burn", "poison", "freeze", "slow", "stun", "levitate", "blind", "shrink", "weaken"]
 const SHAPES := ["orb", "shard", "spear", "ring", "cube", "star", "disc", "crescent", "bird", "meteor", "blade", "bolt", "skull"]
 const PATHS := ["straight", "wave", "spiral", "zigzag", "boomerang"]
 const BUFF_STATS := ["speed", "jump", "damage", "regen", "manaRegen", "lifesteal"]
-const SUMMON_KINDS := ["turret", "orbiter"]
+const SUMMON_KINDS := ["turret", "orbiter", "creature"]
+const CREATURES := ["skeleton", "skeleton_archer", "ghoul", "wraith", "giant_spider", "spiderling", "wolf", "golem", "slime", "bat", "treant"]
+const CREATURE_WEIGHT := {"golem": 1.5, "treant": 1.4, "giant_spider": 1.3, "wraith": 1.1, "skeleton_archer": 1.0, "ghoul": 1.0, "wolf": 0.9,
+	"skeleton": 0.8, "slime": 0.7, "bat": 0.5, "spiderling": 0.4}
+const CREATURE_BUDGET := 150.0
+const BARRIER_SHAPES := ["dome", "bubble", "ward"]
+const BARRIER_AT := ["self", "aim", "ally"]
+const BLOCKS := ["enemy", "all"]
+const SUPPORT_KINDS := ["heal", "haste", "mana", "cleanse", "revive", "aura"]
+const SUPPORT_TARGETS := ["allies", "self", "ally"]
+const ILLUSION_KINDS := ["decoy", "mirror", "invisible", "army", "fakewall"]
+const ILLUSION_COUNT := {"decoy": [1, 3, 1], "mirror": [2, 4, 3], "invisible": [1, 1, 1], "army": [3, 12, 8], "fakewall": [1, 1, 1]}
+const MORPH_PARTS := ["wings", "scorpion_tail", "claws", "horns", "spider_legs", "tentacles", "extra_arms"]
 const BLINK_DIRS := ["forward", "back", "up", "aim", "random"]
 const WALL_SHAPES := ["line", "ring"]
 const AT_VALUES := ["self", "aim"]
@@ -445,6 +458,15 @@ static func norm_effect(e, depth := 1, colors := ["#ffffff", "#ffffff"]):
 			})
 		"summon":
 			var kind: String = _pick(e.get("kind"), SUMMON_KINDS, "turret")
+			if kind == "creature":
+				b.merge({
+					"kind": kind, "at": _pick(e.get("at"), AT_VALUES, "aim"), "creature": _pick(_lower(e.get("creature")), CREATURES, "skeleton"),
+					"count": _int(cnt, 1, 6, 2), "duration": _num(e.get("duration"), 5.0, 60.0, 20.0), "level": _num(e.get("level"), 0.5, 2.0, 1.0),
+				}, true)
+				var cost := float(b.count) * float(b.level) * float(b.duration)
+				if cost > CREATURE_BUDGET:
+					b.duration = _round(maxf(5.0, CREATURE_BUDGET / (float(b.count) * float(b.level))) * 10.0) / 10.0
+				return b
 			b.merge({
 				"kind": kind, "at": _pick(e.get("at"), AT_VALUES, "self" if kind == "orbiter" else "aim"),
 				"count": _int(cnt, 1, 8, 3 if kind == "orbiter" else 1), "duration": _num(e.get("duration"), 1.0, 20.0, 8.0),
@@ -466,6 +488,39 @@ static func norm_effect(e, depth := 1, colors := ["#ffffff", "#ffffff"]):
 				"duration": _num(e.get("duration"), 1.0, 120.0, 20.0), "flicker": _num(e.get("flicker"), 0.0, 1.0, 0.2),
 				"pulse": _num(e.get("pulse"), 0.0, 2.0, 0.0), "shadows": _bool(e.get("shadows")), "blind": _num(e.get("blind"), 0.0, 1.0, 0.0),
 			}, true)
+		"barrier":
+			var shape: String = _pick(e.get("shape"), BARRIER_SHAPES, "dome")
+			b.merge({
+				"shape": shape, "at": _pick(e.get("at"), BARRIER_AT, "aim" if shape == "ward" else "self"),
+				"radius": _num(e.get("radius"), 1.5, 10.0, 1.6 if shape == "bubble" else 4.0), "length": _num(e.get("length"), 2.0, 20.0, 8.0),
+				"duration": _num(e.get("duration"), 2.0, 20.0, 8.0), "hp": _num(e.get("hp"), 20.0, 400.0, 120.0),
+				"blocks": _pick(e.get("blocks"), BLOCKS, "enemy"), "absorb": _bool(e.get("absorb")),
+			})
+		"support":
+			var kind: String = _pick(e.get("kind"), SUPPORT_KINDS, "heal")
+			b.merge({
+				"kind": kind, "target": _pick(e.get("target"), SUPPORT_TARGETS, "allies" if kind == "aura" or kind == "revive" else "self"),
+				"radius": _num(e.get("radius"), 2.0, 15.0, 8.0), "amount": _num(e.get("amount"), 1.0, 60.0, 25.0),
+				"duration": _num(e.get("duration"), 0.0, 20.0, {"haste": 6.0, "aura": 8.0}.get(kind, 0.0)),
+			})
+			if kind == "aura":
+				b["stat"] = _pick(e.get("stat"), BUFF_STATS, "regen")
+		"illusion":
+			var kind: String = _pick(e.get("kind"), ILLUSION_KINDS, "decoy")
+			var ic: Array = ILLUSION_COUNT[kind]
+			b.merge({"kind": kind, "count": _int(cnt, ic[0], ic[1], ic[2]), "duration": _num(e.get("duration"), 2.0, 20.0, 8.0)})
+			if kind == "fakewall":
+				b["at"] = _pick(e.get("at"), AT_VALUES, "aim")
+				b["length"] = _num(e.get("length"), 2.0, 16.0, 8.0)
+		"morph":
+			var parts := []
+			var src = e.get("parts")
+			for p in ((src as Array).slice(0, 8) if src is Array else [src]):
+				var v = _xpick(p, MORPH_PARTS, null)
+				if v != null and not parts.has(v) and parts.size() < 3:
+					parts.append(v)
+			b.merge({"parts": parts if not parts.is_empty() else ["wings"], "duration": _num(e.get("duration"), 5.0, 60.0, 20.0),
+				"material": _pick(e.get("material"), PART_MATERIALS, "solid")})
 	return b
 
 
@@ -505,7 +560,9 @@ static func effect_power(e: Dictionary) -> float:
 		"wall":
 			p = 6.0 + g.call("length") * g.call("height") * 0.25 + g.call("dps") * g.call("duration") * 0.3
 		"summon":
-			if e.kind == "turret":
+			if e.kind == "creature":
+				p = g.call("count") * g.call("level") * g.call("duration") * 0.7 * float(CREATURE_WEIGHT.get(e.creature, 1.0))
+			elif e.kind == "turret":
 				p = g.call("count") * (g.call("duration") / g.call("interval")) * maxf(4.0, list_power(e.fire)) * 0.35
 			else:
 				p = g.call("count") * g.call("damage") * g.call("duration") * 0.25
@@ -519,6 +576,30 @@ static func effect_power(e: Dictionary) -> float:
 			p = 6.0 + g.call("amount") * g.call("duration") * 2.0
 		"light":
 			p = 3.0 + g.call("radius") * 0.1 + g.call("duration") * 0.04 + g.call("blind") * 14.0
+		"barrier":
+			p = 6.0 + g.call("hp") * 0.12 + g.call("duration") * 0.6 + (g.call("length") * 0.5 if e.shape == "ward" else g.call("radius")) \
+				* (0.8 if e.blocks == "all" else 1.0) + (14.0 if e.absorb else 0.0)
+		"support":
+			var many := 1.3 if e.target == "allies" else 1.0
+			match e.kind:
+				"heal": p = g.call("amount") * 0.9 * many
+				"haste": p = (6.0 + g.call("amount") * g.call("duration") * 0.04) * many
+				"mana": p = g.call("amount") * 0.6 * many
+				"cleanse": p = 8.0 * many
+				"revive": p = 30.0 + g.call("amount") * 0.3
+				"aura": p = 8.0 + g.call("amount") * g.call("duration") * 0.05
+		"illusion":
+			match e.kind:
+				"decoy": p = 8.0 + g.call("count") * g.call("duration") * 0.8
+				"mirror": p = 12.0 + g.call("count") * g.call("duration") * 1.5
+				"invisible": p = 10.0 + g.call("duration") * 2.0
+				"army": p = 10.0 + g.call("count") * g.call("duration") * 0.35
+				"fakewall": p = 5.0 + float(e.get("length", 8.0)) * g.call("duration") * 0.08
+		"morph":
+			var w := 0.0
+			for k in e.parts:
+				w += 1.2 if k == "wings" or k == "scorpion_tail" else 1.0
+			p = 10.0 + w * g.call("duration") * 0.3
 	return p * g.call("repeat")
 
 
