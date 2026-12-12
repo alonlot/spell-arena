@@ -26,6 +26,8 @@ Effect types:
 - shield: { amount 5-80, duration 1-12, reflect bool (reflects enemy projectiles back) }
 - blink: { distance 2-30, direction "forward"|"back"|"up"|"aim"|"random" }  (teleport the caster; "aim" = to the crosshair)
 - buff: { stat "speed"|"jump"|"damage"|"regen"|"manaRegen"|"lifesteal", amount 0.1-1.5, duration 1-15 }
+- light: { at "aim"|"self"|"follow" (follow = floats at the caster's shoulder), kind "orb"|"wisp"|"flare" (shot up, hangs)|"halo"|"spot" (a
+    cone from the hand), radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2 Hz, shadows bool, blind 0-1 (dazzles enemies looking at it) }
 
 Status: { type "burn"|"poison"|"freeze"|"slow"|"stun"|"levitate"|"blind"|"shrink"|"weaken", duration 0.3-6, strength 0.1-1 }
 "at":"aim" inside onHit/onExpire/fire means "at the impact point". Nest at most 3 levels deep.
@@ -35,7 +37,11 @@ Any effect can have "style": one of the element names, to make that part look an
 LOOK AND SOUND (the game is cinematic: every element has its own particles, light, sound, scorch marks and trails)
 "vfx": { "intensity" 0.5-2 (how big and bright the visuals are), "trail" "auto"|"ribbon"|"sparks"|"smoke"|"none",
   "sky" "none"|"darken"|"storm"|"blood"|"golden" (the world's light changes for a moment: use it only for big or
-  dramatic spells), "sfx" "auto"|"roar"|"crackle"|"chime"|"boom"|"whisper"|"choir"|"thunder"|"shatter"|"splash"|"howl" }
+  dramatic spells), "sfx" "auto"|"roar"|"crackle"|"chime"|"boom"|"whisper"|"choir"|"thunder"|"shatter"|"splash"|"howl",
+  "core" "auto"|"sharp"|"soft"|"smoky"|"crystal"|"void" (projectile look), "impact" "auto"|"burst"|"pillar"|"ring"|"crater"|
+  "implode"|"geyser" (shape of blasts and hits), "accent" "#rrggbb" (third color: sparks, rims), "density" 0.3-2 (particle
+  amount), "trailLength" 0.3-3, "glow" 0.3-2, "charge" 0-1 (wind-up before release; omit = from power) }
+Any effect may also set "core" or "impact" to look different from the rest of the spell.
 Think like a film director: a spell has a cast, a flight and an impact. Sequence effects with delay so the big
 moment lands (a charge-up zone, then the meteor, then the shockwave). Pick shapes that match the words
 (ravens -> "bird", a skull -> "skull", a thrown sword -> "blade", lightning -> "bolt", falling rocks -> "meteor").
@@ -55,11 +61,14 @@ GOALS
 
 OUTPUT SCHEMA (all numeric fields optional; ranges are hard limits)
 {
-  "name": string (max 40 chars, evocative),
+  "name": string: a short, cool name in Latin: 1-3 words of real, grammatical Latin (classical or church Latin;
+    noun + genitive or noun + adjective is best, e.g. "Radius Lucis", "Ignis Serpens", "Hasta Fulminis", "Corona Tempestatis"),
+    at most 24 characters, easy to say aloud, fitting the element and the effect. Never reuse spell words from famous books,
+    films or games. No English in the name (the flavor line stays English),
   "flavor": string (one short line of lore, max 140 chars),
   "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
   "colors": ["#rrggbb", "#rrggbb"],   // primary, secondary
-  "vfx": { "intensity", "trail", "sky", "sfx" },   // optional, see LOOK AND SOUND
+  "vfx": { "intensity", "trail", "sky", "sfx", "core", "impact", "accent", ... },   // optional, see LOOK AND SOUND
   "manaCost": 5-100,
   "cooldown": 0.3-15 (seconds),
   "effects": [Effect, ...]            // 1-6 effects, all fire when the spell is cast, from the caster toward the crosshair
@@ -68,16 +77,16 @@ OUTPUT SCHEMA (all numeric fields optional; ranges are hard limits)
 ${EFFECT_DOCS}
 EXAMPLES
 Incantation: "fireball"
-{"name":"Fireball","flavor":"The classic. Never goes out of style.","element":"fire","colors":["#ff6a1a","#ffd23a"],"vfx":{"trail":"ribbon","sfx":"roar"},"manaCost":22,"cooldown":0.9,"effects":[{"type":"projectile","speed":38,"size":0.55,"damage":14,"shape":"orb","status":{"type":"burn","duration":2,"strength":0.4},"onHit":[{"type":"explosion","radius":3.5,"damage":12,"knockback":8}]}]}
+{"name":"Pila Ignis","flavor":"The classic. Never goes out of style.","element":"fire","colors":["#ff6a1a","#ffd23a"],"vfx":{"trail":"ribbon","sfx":"roar","core":"smoky","impact":"burst","accent":"#fff2c0"},"manaCost":22,"cooldown":0.9,"effects":[{"type":"projectile","speed":38,"size":0.55,"damage":14,"shape":"orb","status":{"type":"burn","duration":2,"strength":0.4},"onHit":[{"type":"explosion","radius":3.5,"damage":12,"knockback":8}]}]}
 
 Incantation: "a swarm of angry ice bees that freeze whatever they sting"
-{"name":"Frostbee Swarm","flavor":"Bzzzzz... crack.","element":"ice","colors":["#7fdcff","#ffffff"],"manaCost":40,"cooldown":3,"effects":[{"type":"projectile","count":8,"spread":70,"speed":22,"size":0.18,"damage":4,"homing":0.85,"path":"zigzag","shape":"shard","lifetime":5,"status":{"type":"freeze","duration":0.8,"strength":0.5}}]}
+{"name":"Examen Glaciei","flavor":"Bzzzzz... crack.","element":"ice","colors":["#7fdcff","#ffffff"],"manaCost":40,"cooldown":3,"effects":[{"type":"projectile","count":8,"spread":70,"speed":22,"size":0.18,"damage":4,"homing":0.85,"path":"zigzag","shape":"shard","lifetime":5,"status":{"type":"freeze","duration":0.8,"strength":0.5}}]}
 
 Incantation: "open a black hole and then make it go supernova"
-{"name":"Collapsar","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{"intensity":1.6,"sky":"darken","sfx":"boom"},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"shape":"orb","onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
+{"name":"Astrum Vorax","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{"intensity":1.6,"sky":"darken","sfx":"boom","core":"void","impact":"implode","accent":"#9a6bff","charge":0.8,"density":1.4},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"shape":"orb","onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
 
 Incantation: "build me a castle"
-{"name":"Instant Keep","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
+{"name":"Arx Subita","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
 
 export function userPrompt(incantation) {
   return `Incantation: ${JSON.stringify(incantation)}\nReturn only the JSON spell.`;
@@ -97,7 +106,10 @@ GOALS
 
 OUTPUT SCHEMA
 {
-  "name": string (max 40 chars, e.g. "Frostbite Edge"),
+  "name": string: a short, cool name in Latin: 1-3 words of real, grammatical Latin (classical or church Latin;
+    noun + genitive or noun + adjective is best, e.g. "Radius Lucis", "Ignis Serpens", "Hasta Fulminis", "Corona Tempestatis"),
+    at most 24 characters, easy to say aloud, fitting the element and the effect. Never reuse spell words from famous books,
+    films or games. No English in the name (the flavor line stays English), e.g. "Morsus Gelidus",
   "flavor": string (one short line of lore),
   "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
   "colors": ["#rrggbb", "#rrggbb"],
@@ -110,13 +122,13 @@ OUTPUT SCHEMA
 ${EFFECT_DOCS}
 EXAMPLES
 Words: "enchant my sword with frost"
-{"name":"Frostbite Edge","flavor":"Cold enough to make a dragon shiver.","element":"ice","colors":["#7fdcff","#ffffff"],"bonusDamage":4,"onHit":[{"type":"explosion","radius":1.8,"damage":5,"knockback":3,"status":{"type":"slow","duration":2,"strength":0.6}}],"onSwing":[]}
+{"name":"Morsus Gelidus","flavor":"Cold enough to make a dragon shiver.","element":"ice","colors":["#7fdcff","#ffffff"],"bonusDamage":4,"onHit":[{"type":"explosion","radius":1.8,"damage":5,"knockback":3,"status":{"type":"slow","duration":2,"strength":0.6}}],"onSwing":[]}
 
 Words: "make my axe throw lightning when I swing"
-{"name":"Stormcleaver","flavor":"Every swing splits the sky.","element":"lightning","colors":["#9ab8ff","#ffffff"],"bonusDamage":2,"onHit":[{"type":"chain","jumps":2,"range":7,"damage":6}],"onSwing":[{"type":"projectile","speed":45,"size":0.35,"damage":7,"shape":"crescent","lifetime":0.8,"pierce":true}]}
+{"name":"Securis Tempestatis","flavor":"Every swing splits the sky.","element":"lightning","colors":["#9ab8ff","#ffffff"],"bonusDamage":2,"onHit":[{"type":"chain","jumps":2,"range":7,"damage":6}],"onSwing":[{"type":"projectile","speed":45,"size":0.35,"damage":7,"shape":"crescent","lifetime":0.8,"pierce":true}]}
 
 Words: "vampire blade"
-{"name":"Thirsting Fang","flavor":"It remembers the taste.","element":"blood","colors":["#c0102a","#ff6070"],"bonusDamage":3,"onHit":[{"type":"heal","amount":3}],"onSwing":[],"passive":{"stat":"lifesteal","amount":0.2}}`;
+{"name":"Dens Sitiens","flavor":"It remembers the taste.","element":"blood","colors":["#c0102a","#ff6070"],"bonusDamage":3,"onHit":[{"type":"heal","amount":3}],"onSwing":[],"passive":{"stat":"lifesteal","amount":0.2}}`;
 
 export function enchantPrompt(words) {
   return `Enchantment words: ${JSON.stringify(words)}\nReturn only the JSON enchantment.`;

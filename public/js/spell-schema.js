@@ -3,7 +3,7 @@
 
 export const EFFECT_TYPES = [
   'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
-  'wall', 'summon', 'heal', 'shield', 'blink', 'buff',
+  'wall', 'summon', 'heal', 'shield', 'blink', 'buff', 'light',
 ];
 export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
 export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent', 'bird', 'meteor', 'blade', 'bolt', 'skull'];
@@ -13,6 +13,8 @@ export const SUMMON_KINDS = ['turret', 'orbiter'];
 export const BLINK_DIRS = ['forward', 'back', 'up', 'aim', 'random'];
 export const WALL_SHAPES = ['line', 'ring'];
 export const AT_VALUES = ['self', 'aim'];
+export const LIGHT_AT = ['aim', 'self', 'follow'];
+export const LIGHT_KINDS = ['orb', 'wisp', 'flare', 'halo', 'spot'];
 export const ELEMENTS = ['fire', 'ice', 'lightning', 'arcane', 'nature', 'shadow', 'holy', 'water', 'earth', 'wind', 'void', 'blood', 'chaos'];
 
 export const ELEMENT_COLORS = {
@@ -28,14 +30,30 @@ export const TRAILS = ['auto', 'ribbon', 'sparks', 'smoke', 'none'];
 export const SKIES = ['none', 'darken', 'storm', 'blood', 'golden'];
 export const SFX = ['auto', 'roar', 'crackle', 'chime', 'boom', 'whisper', 'choir', 'thunder', 'shatter', 'splash', 'howl'];
 
+// Look fields (all optional): core = how projectile cores look, impact = the shape of blasts and hits,
+// accent = a third color for sparks and rims, density = particle amount, trailLength, glow = brightness of
+// cores and halos, charge = wind-up before the release (0 = instant, 1 = long; omitted = from the spell's power).
+export const CORES = ['auto', 'sharp', 'soft', 'smoky', 'crystal', 'void'];
+export const IMPACTS = ['auto', 'burst', 'pillar', 'ring', 'crater', 'implode', 'geyser'];
+
 function normVfx(v) {
   const r = v && typeof v === 'object' ? v : {};
-  return {
+  const out = {
     intensity: num(r.intensity, 0.5, 2, 1),
     trail: pick(r.trail, TRAILS, 'auto'),
     sky: pick(r.sky, SKIES, 'none'),
     sfx: pick(r.sfx, SFX, 'auto'),
+    core: pick(r.core, CORES, 'auto'),
+    impact: pick(r.impact, IMPACTS, 'auto'),
+    density: num(r.density, 0.3, 2, 1),
+    trailLength: num(r.trailLength, 0.3, 3, 1),
+    glow: num(r.glow, 0.3, 2, 1),
   };
+  const accent = color(r.accent, null);
+  if (accent) out.accent = accent;
+  const charge = num(r.charge, 0, 1, null);
+  if (charge !== null) out.charge = charge;
+  return out;
 }
 
 export const MAX_DEPTH = 3;
@@ -78,6 +96,11 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
   // optional: this effect looks like another element (a fire bolt that bursts into ice)
   const style = pick(typeof e.style === 'string' ? e.style.toLowerCase() : e.style, ELEMENTS, null);
   if (style) base.style = style;
+  // optional per-effect look overrides (see normVfx)
+  const core = pick(e.core, CORES, 'auto');
+  if (core !== 'auto') base.core = core;
+  const impact = pick(e.impact, IMPACTS, 'auto');
+  if (impact !== 'auto') base.impact = impact;
   const st = normStatus(e.status);
   switch (type) {
     case 'projectile':
@@ -194,6 +217,19 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
       };
     case 'blink':
       return { ...base, distance: num(e.distance, 2, 30, 10), direction: pick(e.direction, BLINK_DIRS, 'forward') };
+    case 'light':
+      return {
+        ...base,
+        at: pick(e.at, LIGHT_AT, 'aim'),
+        kind: pick(e.kind, LIGHT_KINDS, 'orb'),
+        radius: num(e.radius, 2, 40, 10),
+        energy: num(e.energy, 0.2, 8, 2),
+        duration: num(e.duration, 1, 120, 20),
+        flicker: num(e.flicker, 0, 1, 0.2),
+        pulse: num(e.pulse, 0, 2, 0),
+        shadows: bool(e.shadows),
+        blind: num(e.blind, 0, 1, 0),
+      };
     case 'buff':
       return {
         ...base,
@@ -234,6 +270,7 @@ export function effectPower(e) {
     case 'shield': p = e.amount * 0.5 * (e.reflect ? 1.6 : 1); break;
     case 'blink': p = 6 + e.distance * 0.3; break;
     case 'buff': p = 6 + e.amount * e.duration * 2; break;
+    case 'light': p = 3 + e.radius * 0.1 + e.duration * 0.04 + e.blind * 14; break;
   }
   return p * e.repeat;
 }

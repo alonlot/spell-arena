@@ -76,6 +76,30 @@ test('enchantments are clamped and statuses are short', () => {
   assert.ok(en.swingMana > 0 && en.swingMana <= 25);
 });
 
+test('look fields are clamped and defaulted', () => {
+  const s = normalizeSpell({
+    vfx: { core: 'crystal', impact: 'geyser', accent: '#ABCDEF', density: 9, trailLength: -3, glow: '1.5', charge: 4, sky: 'bogus' },
+    effects: [{ type: 'projectile', core: 'void', impact: 'nope', onHit: [{ type: 'explosion', impact: 'implode' }] }],
+  });
+  assert.deepEqual(s.vfx, { intensity: 1, trail: 'auto', sky: 'none', sfx: 'auto', core: 'crystal', impact: 'geyser',
+    density: 2, trailLength: 0.3, glow: 1.5, accent: '#abcdef', charge: 1 });
+  assert.equal(s.effects[0].core, 'void');
+  assert.equal(s.effects[0].impact, undefined);
+  assert.equal(s.effects[0].onHit[0].impact, 'implode');
+  const d = normalizeSpell({ vfx: { accent: 'red' } });
+  assert.equal(d.vfx.accent, undefined);
+  assert.equal(d.vfx.charge, undefined);
+  assert.equal(d.vfx.core, 'auto');
+});
+
+test('light effects are clamped', () => {
+  const s = normalizeSpell({ effects: [{ type: 'light', at: 'follow', kind: 'spot', radius: 999, energy: -1, duration: 1e5, blind: 3, shadows: 'yes' },
+    { type: 'light', at: 'nowhere', kind: 'sun' }] });
+  const [a, b] = s.effects;
+  assert.deepEqual([a.at, a.kind, a.radius, a.energy, a.duration, a.blind, a.shadows], ['follow', 'spot', 40, 0.2, 120, 1, false]);
+  assert.deepEqual([b.at, b.kind, b.radius, b.flicker, b.pulse], ['aim', 'orb', 10, 0.2, 0]);
+});
+
 test('garbage enchantment gives a safe default', () => {
   for (const raw of [null, 'x', { onHit: 'no' }]) {
     const en = normalizeEnchant(raw, 'enchant it');

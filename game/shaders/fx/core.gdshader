@@ -1,5 +1,5 @@
 // Projectile and summon cores. mode 0: hot (bright centre), 1: dark heart with a burning rim (void, shadow),
-// 2: crystal (ice, holy), 3: turbulent (fire, chaos).
+// 2: crystal (ice, holy), 3: turbulent (fire, chaos), 4: soft (a gentle glow with a pale centre).
 shader_type spatial;
 render_mode blend_add, unshaded, cull_back, depth_draw_never, shadows_disabled;
 
@@ -22,6 +22,8 @@ void fragment() {
 	} else if (mode == 3) {
 		float t = clamp(f * 1.2 + (n - 0.5) * 0.8, 0.0, 1.0);
 		c = mix(color.rgb, color2.rgb, t) * (0.6 + t * 1.6) + vec3(1.0) * pow(t, 6.0);
+	} else if (mode == 4) {
+		c = mix(color2.rgb, mix(color.rgb, vec3(1.0), 0.5), pow(f, 1.5)) * (0.25 + f * 0.9) * (0.85 + n * 0.3);
 	} else {
 		c = mix(color.rgb, vec3(1.0), pow(f, 3.0)) * (0.8 + f) + color2.rgb * n * 0.3;
 	}
