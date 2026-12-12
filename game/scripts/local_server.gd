@@ -54,12 +54,21 @@ static func locate() -> Dictionary:
 	if FileAccess.file_exists(bundled.path_join("app/server.js")):
 		# the game's own Node; without it (a build that ships none) a Node installed on the computer
 		var node := bnode if FileAccess.file_exists(bnode) else _find_on_path("node.exe" if win else "node")
+		if OS.get_name() == "macOS" and not _apple_silicon():
+			node = _find_on_path("node")   # the Mac build ships an Apple-silicon Node only
 		return {node = node, script = bundled.path_join("app/server.js"), bundled = true,
 			data = ProjectSettings.globalize_path("user://server_data")}
 	var repo := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
 	if FileAccess.file_exists(repo.path_join("server.js")):
 		return {node = _find_on_path("node.exe" if win else "node"), script = repo.path_join("server.js"), bundled = false, data = ""}
 	return {node = "", script = "", bundled = false, data = ""}
+
+
+## True on an Apple-silicon Mac, also when the game itself runs with Rosetta (x86_64 build).
+static func _apple_silicon() -> bool:
+	var out := []
+	OS.execute("/usr/sbin/sysctl", ["-n", "hw.optional.arm64"], out)
+	return not out.is_empty() and String(out[0]).strip_edges() == "1"
 
 
 static func _find_on_path(exe: String) -> String:

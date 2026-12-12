@@ -29,7 +29,35 @@ Greywatch Vale is a 260 m × 260 m valley with mountains on all sides:
 
 Weapons stand in pillars of light and show on the map. Press **E** to take one. Your old weapon stays on the ground.
 
-## Run it
+## Install
+
+Download the zip for your computer from the release page, unzip it and run the game. There is nothing else to install to play.
+
+| Computer | Zip | Start |
+|---|---|---|
+| Windows 10/11 (64-bit) | `SpellArena-<version>-windows.zip` | `SpellArena.exe` |
+| Linux (x86_64) | `SpellArena-<version>-linux.zip` | `./SpellArena.x86_64` |
+| macOS 11 or newer | `SpellArena-<version>-macos.zip` | `Spell Arena.app` |
+
+- **To join a friend's game** you need nothing else. Your friend's computer forges your spells and turns your voice into text.
+- **To host a game** (or to play alone with spells forged by Claude), the computer needs [Claude Code](https://claude.com/claude-code) installed and logged in. Open **Setup** in the menu and click **Check hosting**: it starts the spell server that comes with the game and asks Claude for one tiny answer. If it says Claude Code is not installed or did not answer, install it, run `claude` once in a terminal to log in, and click **Check hosting** again.
+- Without Claude Code you can still play and even host: spells are then simple keyword spells, and the game says so.
+- **Setup** opens by itself the first time. It also has your name, a microphone level bar and **Test my voice**.
+- The first time a computer hosts, it downloads the speech model (about 75 MB, Whisper base.en from huggingface.co). Setup and the host box show the progress. After that speech-to-text runs on the host's CPU with no network.
+- **Windows:** when the firewall asks, allow Spell Arena on **private networks** (UDP ports 7777 for the game and 7778 to find games on the network). Without that, friends cannot see or join your game.
+- **macOS:** the app is not signed. The first time, open it, then go to **System Settings > Privacy & Security** and click **Open Anyway**. Or run `xattr -dr com.apple.quarantine "Spell Arena.app"` in Terminal. The game is an Intel (x86_64) build; Apple silicon Macs run it with Rosetta 2 (macOS offers to install it). The zip has a Node.js for Apple silicon Macs. To host on an Intel Mac, install Node.js 18 or newer from nodejs.org (speech-to-text is not available there).
+
+What is in the zip: the game, `README.txt`, `CREDITS.md`, and a `server/` folder (inside the app on macOS) with the spell server (`server/app`) and a portable Node.js (`server/node`). The game starts and stops this server by itself.
+
+### Build the zips
+
+```bash
+game/tools/build_release.sh            # linux windows macos, or name one of them
+```
+
+It needs Godot 4.6.1 with its export templates (set `GODOT` to the binary if `godot` is not on your PATH), npm, curl, xz, zip and unzip. It exports the presets in `game/export_presets.cfg`, installs the server's npm packages for each platform (only the CPU speech runtime of that platform), adds a Node.js 22 checked against nodejs.org's checksums, and writes `build/SpellArena-<version>-<platform>.zip` (the `build/` folder is not in git). The Whisper model is not in the zip; the host downloads it once.
+
+## Run from source
 
 You need Node 18+ and [Claude Code](https://claude.com/claude-code) installed and logged in (`claude` on your PATH).
 
@@ -50,7 +78,7 @@ npm start
 
 The game connects to the server at `http://127.0.0.1:5173`. To use a different address, set the environment variable `SPELL_SERVER` before you start Godot. The game uses your default microphone. If it finds no microphone, press **Enter** and type your spells.
 
-To make a standalone `.exe` or Linux binary, use **Project > Export** in Godot (Godot asks you to download the export templates one time).
+To make the release zips (game plus spell server), see [Build the zips](#build-the-zips).
 
 ### 2b. Play in the browser
 
@@ -67,6 +95,9 @@ Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web S
 | `SPELL_TIMEOUT_MS` | `60000` | Time limit for one forge |
 | `SPELL_PARALLEL` | `3` | Max `claude -p` processes at once |
 | `WHISPER_MODEL` | `Xenova/whisper-base.en` | Speech-to-text model for the native game. `Xenova/whisper-small.en` is more accurate and slower. |
+| `DATA_DIR` | `data/` | Folder for spellbooks and the forge cache |
+| `MODEL_CACHE_DIR` | transformers.js default | Folder for the speech model |
+| `FORGE_PER_MIN_PLAYER`, `FORGE_BURST`, `FORGE_PER_DAY_PLAYER` | `4`, `4`, `150` | Forge limits per player (see [Hosting](#hosting-and-the-spell-server)) |
 | `NO_STT` | | Set to `1` to not load speech-to-text at start |
 | `ELEVENLABS_API_KEY` | | Optional. With a key, every forged spell gets its own generated cast, flight and impact sounds (ElevenLabs sound effects, about 3 short generations per new spell). Without it the built-in element sounds play. |
 | `SPELL_SOUNDS` | | Set to `0` to turn generated spell sounds off even with a key |
@@ -77,11 +108,11 @@ If `claude` fails, the server uses a simple keyword spell or enchantment instead
 
 ## Multiplayer
 
-The native game has LAN and internet multiplayer for 2 or more players (ENet, UDP port **7777**).
+The native game has multiplayer on your local network for 2 to 12 players (8 by default) (ENet, UDP port **7777**; games are found on UDP port **7778**).
 
-1. Every player runs their own spell server (`npm start`) and their own Claude Code login. Each player forges their own spells. The game sends the finished spell to the other players, so they see and hear it the same way.
-2. One player opens the menu, types a name and clicks **Host co-op**, **Host PvP** or **Host practice**.
-3. The other players type the host's IP address and click **Join**.
+1. One player clicks **Host game** in the menu and picks a name, the mode, the most players and an optional password. That computer is the host: it starts its spell server and forges the spells of every player (see [Hosting](#hosting-and-the-spell-server)).
+2. The other players click **Join game**. Games on the network show in a list; click **Join**. Or type the host's IP address (the host box in the lobby shows it) and click **Join**.
+3. Players who do not host need no Claude Code and no server. They speak or type their spells as usual; the host forges them and turns their voice into text.
 4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
 5. A player who joins during a match comes straight into it.
 
@@ -93,11 +124,11 @@ The native game has LAN and internet multiplayer for 2 or more players (ENet, UD
 
 Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold the **backtick** key (`` ` ``, under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
 
-Up to 8 players. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
+Up to 8 players by default; the host can allow 2 to 12. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
 
-From the command line (after `--`): `--host coop|pvp|practice` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
+From the command line (after `--`): `--host coop|pvp|practice|dungeon` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--password <word>`, `--no_server` (host without starting a spell server), `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
 
-For play over the internet, the host must forward UDP port 7777 on the router, or all players use a VPN such as Tailscale or ZeroTier.
+The game is made for one local network. Joining by IP also works through a VPN that puts the computers on one network (for example Tailscale or ZeroTier); the game list only shows games on the same network.
 
 How it works: the host owns the enemies, all damage, status effects, shields and deaths. Each player moves their own wizard. A spell goes over the network as its JSON and every game plays it, but only the host applies the damage.
 
@@ -106,6 +137,30 @@ How it works: the host owns the enemies, all damage, status effects, shields and
 - **Lag compensation.** Your own spells show at once. When the host gets your spell, it plays it as you saw the world: projectiles fly ahead by half your ping (at most 150 ms), and instant hits (explosions at the aim point, chains, the first tick of a beam, weapon blows) are checked against where the targets were on your screen (at most 350 ms back).
 - **Your weapon.** The others see the weapon in your hand and the glow of its enchantment.
 - **Custom looks and sounds.** A spell's particle layers, surface formulas and shape travel inside its JSON (checked and size-limited like everything else). Its generated sound files are sent once per spell (at most 150 KB, checked as mp3, rate limited).
+
+## Hosting and the spell server
+
+The host's computer is the server for its game. When you click **Host game**, the game starts its spell server (`server.js` with the Node.js from the zip, or `node` from your PATH when you run from source) as a child process on `127.0.0.1:5173`. It stops the server when you stop hosting (a few seconds after you leave the lobby) and when the game quits. If a spell server already answers on that port (for example `npm start`), the game uses it and leaves it running. The host box in the lobby shows the host's network addresses, the port, the state of the spell server, and a **Retry** button.
+
+- **Forging.** Only the host needs Claude Code. Every spell and enchantment is forged with `claude -p` on the host (the model is `haiku` unless `SPELL_MODEL` is set). Players who join send their words to the host over the game connection; the host forges them and sends back the spell, which the guest checks with the same rules. If `claude` is missing or fails, the server makes a simple keyword spell and the game says so.
+- **Speech.** A guest's recorded voice goes to the host over the game connection (at most 15 s per spell), and the host's Whisper turns it into text.
+- **Limits per player.** The host forges at most 4 new spells per minute for each guest (bursts of 3) and transcribes at most 40 recordings per minute for each guest. The spell server adds its own limits per player: `FORGE_PER_MIN_PLAYER` (4), `FORGE_BURST` (4), `FORGE_PER_DAY_PLAYER` (150), and caps the size of every request (spell text, audio 30 s, JSON bodies). Words that were forged before come from the cache and do not count.
+- **Spellbooks.** Each player has their own spellbook on the host (`data/players/<id>.json` in the server's data folder; the id is a random number the game makes once). The host's own spells are in the normal spellbook. In the zip builds the data folder is the game's user folder (`server_data`), with the speech model (`speech_model`) and the server log (`spell_server.log`) next to it.
+- **Password.** With a password, a player who gives a wrong one cannot join. The host can kick players from the lobby.
+- **Firewall.** The host must accept UDP 7777 (game) and UDP 7778 (game list). If friends cannot see the game in the list, they can still try joining by IP.
+
+User folder of the game: `%APPDATA%\Godot\app_userdata\Spell Arena` on Windows, `~/.local/share/godot/app_userdata/Spell Arena` on Linux, `~/Library/Application Support/Godot/app_userdata/Spell Arena` on macOS.
+
+### Dedicated server (optional)
+
+A spare computer can run matches with no player of its own:
+
+```bash
+godot --headless --path game -- --dedicated --host coop --port 7777 --quality 1 [--password secret]
+# or with the exported game:  ./SpellArena.x86_64 --headless -- --dedicated --host coop
+```
+
+It starts its spell server and answers on the game list like any host. The match starts when all players are ready, and the server goes back to the lobby when the last player leaves. That computer needs Claude Code logged in.
 
 ## Spell looks and sounds
 
@@ -204,7 +259,11 @@ To change how Claude designs spells or enchantments, edit `server/prompt.js`. To
 ## Project layout
 
 ```
-server.js                    HTTP server, claude -p runner, spellbook and enchantment cache
+server.js                    HTTP server: routes, size limits, speech queue (started by the hosting game)
+server/forge.js              The forge: claude -p with one repair try, keyword spell when it fails, self-test
+server/forge_cli.js          Runs claude -p (model, timeout, parallel limit)
+server/books.js              Spellbooks: the host's, one per guest, and the shared forge cache
+server/guard.js              Rate limits per IP and per player, daily count per player
 server/prompt.js             Spell Forge and Runesmith system prompts (schema + examples)
 server/prompt_vfx.js         The look and sound part of the Spell Forge prompt (custom looks, its full example)
 server/spell_sounds.js       Generated spell sounds (ElevenLabs) and the /api/sounds/ routes
@@ -235,7 +294,15 @@ game/scripts/spell_shader.gd Surface formulas: parser, checker, shader generatio
 game/scripts/spell_shapes.gd Composed projectile bodies (vfx.form)
 game/scripts/spell_sounds.gd Downloads, caches and plays the generated spell sounds
 game/scripts/spell_lights.gd Pool of real lights shared by all spells
-game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation)
+game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation, forging for guests)
+game/scripts/net.gd          Calls to the spell server; a guest's calls go through the host
+game/scripts/offline_forge.gd Keyword spells in the game when no server answers
+game/scripts/lan.gd          Finding games on the network (UDP 7778)
+game/scripts/local_server.gd Starts and stops the spell server for a host
+game/scripts/play_menu.gd    Host game, Join game, the host box in the lobby
+game/scripts/setup_screen.gd First-run setup: name, microphone, voice test, hosting check
+game/scripts/dedicated.gd    Dedicated server mode (--dedicated)
+game/export_presets.cfg      Linux, Windows and macOS exports (used by game/tools/build_release.sh)
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
 game/scripts/voice.gd        Microphone push-to-talk
 game/shaders/                Terrain, water, foliage wind, grass, banners
@@ -277,10 +344,23 @@ node game/tools/speech_heard.mjs D --hints              # from the repository fo
 godot --headless --path . -s tools/speech_test.gd -- --dir D --step match
 ```
 
-Server side: `npm test` (spell schema, custom looks, prompt size).
+Hosting and LAN play (two game processes; the host starts the spell server, the guest finds the host by LAN discovery, speaks a recorded 16 kHz s16 file through it, forges a spell through the host's `claude -p`, and plays):
+
+```bash
+godot --headless --path . -- --host coop --port 7856 --quality 1 --dtest lanhost --name Hostess
+godot --headless --path . -- --quality 1 --dtest lanclient --name Guest --pcm /abs/words.pcm
+# a dungeon party with a listen host: --host dungeon on the host, and on the guest
+godot --headless --path . -- --quality 1 --dtest dclient --join 127.0.0.1 --port 7856
+# dedicated server tests: --dedicated --host coop --dtest server, then --join ... --dtest client
+```
+
+The same commands work with the exported game (`./SpellArena.x86_64 --headless -- ...`).
+
+Server side: `npm test` (spell schema, custom looks, prompt size, `claude -p` forge with a fake `claude`, server limits and per-player spellbooks).
 
 ## Known limits
 
+- Hosting, LAN discovery and the release zips were tested on Linux only, with all game processes on one computer. The Windows and macOS zips are built but not run. A real network with a firewall between two computers was not tested.
 - Multiplayer was tested with up to 4 game processes on one computer, with a proxy that adds 120 ms of ping, jitter and 1% packet loss, not over a real internet connection. The host decides all hits. With lag compensation a hit you see is usually a hit, but when you are the target, a spell can still reach you a moment after you stepped away on your screen.
 - The host checks the numbers, mana and cooldown of every spell, but not how a player moves. A changed game could still move too fast. Play with people you trust.
 - In multiplayer, weapons on the ground are local to each player.

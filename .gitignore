@@ -15,3 +15,6 @@ game/assets/src/sfx_raw/
 game/assets/src/sfx_gen/
 game/assets/src/music_raw/
 .claude/exp/
+
+# release builds (game/tools/build_release.sh)
+/build/
