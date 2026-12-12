@@ -9,11 +9,17 @@ extends Node
 ## ms); the triangles are built and baked on a worker thread, so the game starts as fast as before.
 ## Until a mesh is ready, follow() answers Vector3.INF and the AI keeps its old direct steering.
 ##
+## The valley is baked in 32 m chunks (one region each, edges meeting exactly), so a query searches
+## only the chunks around its two ends (a few hundred µs); when that finds no full way it asks the
+## whole valley once. A dungeon is one region, with its room traps marked to walk around.
+##
 ## Agents ask for paths through follow(): queries are spread over frames (a budget per frame, a
 ## re-path when the goal moves, every second or so while chasing, when the agent strays from its
 ## path or gets stuck), corners are rounded, nearby walkers push apart (separation), and a stuck
-## walker re-paths, jumps (if it can) and side-steps. Only the host runs AI in a network game, so
-## only the host asks for paths; clients never bake a dungeon.
+## walker re-paths, jumps (if it can) and side-steps; after a few side steps it feels its way with
+## the old steering for a moment. Walls raised by spells are not in the mesh: the walker goes
+## around their nearer end. Only the host runs AI in a network game, so only the host asks for
+## paths; clients never bake a dungeon. Flyers (bats, wraiths) do not use it.
 
 ## Recast settings (meters). One mesh for every walker: radius 0.5 fits knights and most monsters;
 ## the big ones slide along the walls with move_and_slide and their stuck recovery.
