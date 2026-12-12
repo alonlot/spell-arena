@@ -28,14 +28,30 @@ export const TRAILS = ['auto', 'ribbon', 'sparks', 'smoke', 'none'];
 export const SKIES = ['none', 'darken', 'storm', 'blood', 'golden'];
 export const SFX = ['auto', 'roar', 'crackle', 'chime', 'boom', 'whisper', 'choir', 'thunder', 'shatter', 'splash', 'howl'];
 
+// Look fields (all optional): core = how projectile cores look, impact = the shape of blasts and hits,
+// accent = a third color for sparks and rims, density = particle amount, trailLength, glow = brightness of
+// cores and halos, charge = wind-up before the release (0 = instant, 1 = long; omitted = from the spell's power).
+export const CORES = ['auto', 'sharp', 'soft', 'smoky', 'crystal', 'void'];
+export const IMPACTS = ['auto', 'burst', 'pillar', 'ring', 'crater', 'implode', 'geyser'];
+
 function normVfx(v) {
   const r = v && typeof v === 'object' ? v : {};
-  return {
+  const out = {
     intensity: num(r.intensity, 0.5, 2, 1),
     trail: pick(r.trail, TRAILS, 'auto'),
     sky: pick(r.sky, SKIES, 'none'),
     sfx: pick(r.sfx, SFX, 'auto'),
+    core: pick(r.core, CORES, 'auto'),
+    impact: pick(r.impact, IMPACTS, 'auto'),
+    density: num(r.density, 0.3, 2, 1),
+    trailLength: num(r.trailLength, 0.3, 3, 1),
+    glow: num(r.glow, 0.3, 2, 1),
   };
+  const accent = color(r.accent, null);
+  if (accent) out.accent = accent;
+  const charge = num(r.charge, 0, 1, null);
+  if (charge !== null) out.charge = charge;
+  return out;
 }
 
 export const MAX_DEPTH = 3;
@@ -78,6 +94,11 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
   // optional: this effect looks like another element (a fire bolt that bursts into ice)
   const style = pick(typeof e.style === 'string' ? e.style.toLowerCase() : e.style, ELEMENTS, null);
   if (style) base.style = style;
+  // optional per-effect look overrides (see normVfx)
+  const core = pick(e.core, CORES, 'auto');
+  if (core !== 'auto') base.core = core;
+  const impact = pick(e.impact, IMPACTS, 'auto');
+  if (impact !== 'auto') base.impact = impact;
   const st = normStatus(e.status);
   switch (type) {
     case 'projectile':

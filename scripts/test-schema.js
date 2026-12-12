@@ -76,6 +76,22 @@ test('enchantments are clamped and statuses are short', () => {
   assert.ok(en.swingMana > 0 && en.swingMana <= 25);
 });
 
+test('look fields are clamped and defaulted', () => {
+  const s = normalizeSpell({
+    vfx: { core: 'crystal', impact: 'geyser', accent: '#ABCDEF', density: 9, trailLength: -3, glow: '1.5', charge: 4, sky: 'bogus' },
+    effects: [{ type: 'projectile', core: 'void', impact: 'nope', onHit: [{ type: 'explosion', impact: 'implode' }] }],
+  });
+  assert.deepEqual(s.vfx, { intensity: 1, trail: 'auto', sky: 'none', sfx: 'auto', core: 'crystal', impact: 'geyser',
+    density: 2, trailLength: 0.3, glow: 1.5, accent: '#abcdef', charge: 1 });
+  assert.equal(s.effects[0].core, 'void');
+  assert.equal(s.effects[0].impact, undefined);
+  assert.equal(s.effects[0].onHit[0].impact, 'implode');
+  const d = normalizeSpell({ vfx: { accent: 'red' } });
+  assert.equal(d.vfx.accent, undefined);
+  assert.equal(d.vfx.charge, undefined);
+  assert.equal(d.vfx.core, 'auto');
+});
+
 test('garbage enchantment gives a safe default', () => {
   for (const raw of [null, 'x', { onHit: 'no' }]) {
     const en = normalizeEnchant(raw, 'enchant it');

@@ -35,7 +35,11 @@ Any effect can have "style": one of the element names, to make that part look an
 LOOK AND SOUND (the game is cinematic: every element has its own particles, light, sound, scorch marks and trails)
 "vfx": { "intensity" 0.5-2 (how big and bright the visuals are), "trail" "auto"|"ribbon"|"sparks"|"smoke"|"none",
   "sky" "none"|"darken"|"storm"|"blood"|"golden" (the world's light changes for a moment: use it only for big or
-  dramatic spells), "sfx" "auto"|"roar"|"crackle"|"chime"|"boom"|"whisper"|"choir"|"thunder"|"shatter"|"splash"|"howl" }
+  dramatic spells), "sfx" "auto"|"roar"|"crackle"|"chime"|"boom"|"whisper"|"choir"|"thunder"|"shatter"|"splash"|"howl",
+  "core" "auto"|"sharp"|"soft"|"smoky"|"crystal"|"void" (projectile look), "impact" "auto"|"burst"|"pillar"|"ring"|"crater"|
+  "implode"|"geyser" (shape of blasts and hits), "accent" "#rrggbb" (third color: sparks, rims), "density" 0.3-2 (particle
+  amount), "trailLength" 0.3-3, "glow" 0.3-2, "charge" 0-1 (wind-up before release; omit = from power) }
+Any effect may also set "core" or "impact" to look different from the rest of the spell.
 Think like a film director: a spell has a cast, a flight and an impact. Sequence effects with delay so the big
 moment lands (a charge-up zone, then the meteor, then the shockwave). Pick shapes that match the words
 (ravens -> "bird", a skull -> "skull", a thrown sword -> "blade", lightning -> "bolt", falling rocks -> "meteor").
@@ -59,7 +63,7 @@ OUTPUT SCHEMA (all numeric fields optional; ranges are hard limits)
   "flavor": string (one short line of lore, max 140 chars),
   "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
   "colors": ["#rrggbb", "#rrggbb"],   // primary, secondary
-  "vfx": { "intensity", "trail", "sky", "sfx" },   // optional, see LOOK AND SOUND
+  "vfx": { "intensity", "trail", "sky", "sfx", "core", "impact", "accent", ... },   // optional, see LOOK AND SOUND
   "manaCost": 5-100,
   "cooldown": 0.3-15 (seconds),
   "effects": [Effect, ...]            // 1-6 effects, all fire when the spell is cast, from the caster toward the crosshair
@@ -68,13 +72,13 @@ OUTPUT SCHEMA (all numeric fields optional; ranges are hard limits)
 ${EFFECT_DOCS}
 EXAMPLES
 Incantation: "fireball"
-{"name":"Fireball","flavor":"The classic. Never goes out of style.","element":"fire","colors":["#ff6a1a","#ffd23a"],"vfx":{"trail":"ribbon","sfx":"roar"},"manaCost":22,"cooldown":0.9,"effects":[{"type":"projectile","speed":38,"size":0.55,"damage":14,"shape":"orb","status":{"type":"burn","duration":2,"strength":0.4},"onHit":[{"type":"explosion","radius":3.5,"damage":12,"knockback":8}]}]}
+{"name":"Fireball","flavor":"The classic. Never goes out of style.","element":"fire","colors":["#ff6a1a","#ffd23a"],"vfx":{"trail":"ribbon","sfx":"roar","core":"smoky","impact":"burst","accent":"#fff2c0"},"manaCost":22,"cooldown":0.9,"effects":[{"type":"projectile","speed":38,"size":0.55,"damage":14,"shape":"orb","status":{"type":"burn","duration":2,"strength":0.4},"onHit":[{"type":"explosion","radius":3.5,"damage":12,"knockback":8}]}]}
 
 Incantation: "a swarm of angry ice bees that freeze whatever they sting"
 {"name":"Frostbee Swarm","flavor":"Bzzzzz... crack.","element":"ice","colors":["#7fdcff","#ffffff"],"manaCost":40,"cooldown":3,"effects":[{"type":"projectile","count":8,"spread":70,"speed":22,"size":0.18,"damage":4,"homing":0.85,"path":"zigzag","shape":"shard","lifetime":5,"status":{"type":"freeze","duration":0.8,"strength":0.5}}]}
 
 Incantation: "open a black hole and then make it go supernova"
-{"name":"Collapsar","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{"intensity":1.6,"sky":"darken","sfx":"boom"},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"shape":"orb","onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
+{"name":"Collapsar","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{"intensity":1.6,"sky":"darken","sfx":"boom","core":"void","impact":"implode","accent":"#9a6bff","charge":0.8,"density":1.4},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"shape":"orb","onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
 
 Incantation: "build me a castle"
 {"name":"Instant Keep","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
