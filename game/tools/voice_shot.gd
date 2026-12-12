@@ -40,7 +40,7 @@ func _wizard(g: Game, id: int, nm: String, side: float, dist: float) -> RemotePl
 
 func _process(_dt: float) -> bool:
 	var g: Game = Game.I
-	if g == null or g.state != "playing":
+	if g == null or (t0 < 0 and g.state != "playing"):
 		return false
 	f += 1
 	var vc: VoiceChat = g.mp.voice_chat
