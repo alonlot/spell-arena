@@ -49,6 +49,8 @@ var lobby_title: Label
 var lobby_sub: RichTextLabel
 var lobby_rows: VBoxContainer
 var lobby_mode: OptionButton
+var lobby_time: OptionButton
+var menu_time: OptionButton
 var lobby_ready: CheckButton
 var lobby_start: Button
 var lobby_force: Button
@@ -446,6 +448,8 @@ func show_screen(sname: String) -> void:
 		lobby_refresh()
 		chat_refresh()
 	if sname == "menu":
+		if menu_time:
+			menu_time.select(maxi(0, Game.TIME_CHOICES.find(Game.I.time_choice)))
 		var b: Button = screens.menu.find_child("Battle", true, false)
 		if b:
 			b.grab_focus.call_deferred()
@@ -752,6 +756,14 @@ func _build_menu() -> void:
 	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
 	b2.custom_minimum_size = Vector2(320, 54)
 	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 12)
+	v.add_child(trow)
+	var tl := _label("Time", 22)
+	tl.custom_minimum_size = Vector2(70, 0)
+	trow.add_child(tl)
+	menu_time = _time_picker()
+	trow.add_child(menu_time)
 	_build_mp_menu(v)
 	var b3 := _button(v, "Quit", func(): get_tree().quit())
 	b3.custom_minimum_size = Vector2(320, 54)
@@ -761,6 +773,17 @@ func _build_menu() -> void:
 	status_label.modulate = Color(1, 1, 1, 0.85)
 	status_label.text = "Connecting to the spell server ..."
 	v.add_child(status_label)
+
+
+## Day, dusk, night or the day/night cycle (24 minutes per day). Shows Game.time_choice.
+func _time_picker() -> OptionButton:
+	var o := OptionButton.new()
+	for k in Game.TIME_CHOICES:
+		o.add_item({"day": "Day", "dusk": "Dusk", "night": "Night", "cycle": "Day and night cycle"}.get(k, k))
+	o.custom_minimum_size = Vector2(240, 40)
+	o.select(maxi(0, Game.TIME_CHOICES.find(Game.I.time_choice if Game.I else "day")))
+	o.item_selected.connect(func(i): Game.I.set_time_choice(Game.TIME_CHOICES[i]))
+	return o
 
 
 ## Host or join a network game. Others join with the host's address (LAN, or the internet
@@ -1024,6 +1047,9 @@ func _build_lobby() -> void:
 	lobby_mode.custom_minimum_size = Vector2(240, 40)
 	lobby_mode.item_selected.connect(func(i): Game.I.mp.set_mode(MP.MODES[i]))
 	mrow.add_child(lobby_mode)
+	mrow.add_child(_label("Time", 20))
+	lobby_time = _time_picker()
+	mrow.add_child(lobby_time)
 	lobby_ready = CheckButton.new()
 	lobby_ready.text = "I am ready"
 	lobby_ready.toggled.connect(func(on): Game.I.mp.set_ready(on))
@@ -1101,6 +1127,10 @@ func lobby_refresh() -> void:
 		lobby_rows.add_child(row)
 	lobby_mode.select(maxi(0, MP.MODES.find(mp.mode)))
 	lobby_mode.disabled = not mp.is_host
+	lobby_time.select(maxi(0, Game.TIME_CHOICES.find(Game.I.time_choice)))
+	lobby_time.disabled = not mp.is_host
+	if menu_time:
+		menu_time.select(maxi(0, Game.TIME_CHOICES.find(Game.I.time_choice)))
 	lobby_ready.visible = not mp.is_host
 	lobby_ready.set_pressed_no_signal(bool(mp.info.get(mp.my_id(), {}).get("ready", false)))
 	lobby_start.visible = mp.is_host

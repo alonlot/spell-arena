@@ -30,6 +30,8 @@ const TRAIL_PTS := 48
 const CORE_MODES := {"sharp": 0, "void": 1, "crystal": 2, "smoky": 3, "soft": 4}
 const IMPACTS := ["burst", "pillar", "ring", "crater", "implode", "geyser"]
 const SLOWMO_COOLDOWN := 6.0
+const LAYERED_DENSITY := 0.4   # element particles left when a spell brings its own particle layers
+const FORM_SCALE := 0.55       # a form part of scale 1 next to the built-in orb of the same size
 
 var _ribbon_mat: ShaderMaterial
 var _trail_mesh: ImmediateMesh
@@ -132,16 +134,44 @@ static func look_of(spell: Dictionary, e: Dictionary = {}) -> Dictionary:
 	var accent := c1.lerp(Color.WHITE, 0.45)
 	if acc is String and acc.begins_with("#") and acc.length() == 7:
 		accent = Color(acc)
+	# the custom look (vfx.layers / surface / form, the effect's own vfx wins): see SpellLook
+	var x := SpellLook.ext(spell, e)
+	var layers: Array = x.layers if x.get("layers") is Array else []
+	var dens := _num(v.get("density"), 0.3, 2.0, 1.0)
+	if not layers.is_empty():
+		# the spell's own particle layers carry the look: fewer element particles, so it is not noisy
+		dens *= LAYERED_DENSITY
 	return {
 		intensity = _num(v.get("intensity"), 0.5, 2.0, 1.0),
-		density = _num(v.get("density"), 0.3, 2.0, 1.0),
+		density = dens,
 		trail_len = _num(v.get("trailLength"), 0.3, 3.0, 1.0),
 		glow = _num(v.get("glow"), 0.3, 2.0, 1.0),
 		core = _pick(e.get("core", v.get("core")), CORE_MODES.keys(), "auto"),
 		impact = _pick(e.get("impact", v.get("impact")), IMPACTS, "auto"),
 		accent = accent,
 		charge = _num(v.get("charge"), 0.0, 1.0, -1.0),
+		layers = layers,
+		surface = x.surface if x.get("surface") is Dictionary else {},
+		form = x.form if x.get("form") is Array else [],
+		pal = SpellLook.palette(spell),
+		seed = SpellLook.seed_of(spell),
 	}
+
+
+## True when the layers of a look have this phase (and, if given, this motion).
+static func has_phase(lk: Dictionary, phase: String, motion := "") -> bool:
+	for l in lk.get("layers", []):
+		if l is Dictionary and str(l.get("phase", "impact")) == phase and (motion == "" or str(l.get("motion", "")) == motion):
+			return true
+	return false
+
+
+## The surface-formula material of a look for one mesh kind (null = the element look).
+static func surface_mat(lk: Dictionary, variant: String, unique := false) -> ShaderMaterial:
+	var sf = lk.get("surface", {})
+	if not (sf is Dictionary) or sf.is_empty():
+		return null
+	return SpellShader.material_for(sf, lk.get("pal", []), variant, int(lk.get("seed", 0)), unique)
 
 
 func clear() -> void:
@@ -246,11 +276,13 @@ func haze_node(radius: float, strength: float, mode := 0) -> MeshInstance3D:
 # ---------------------------------------------------------------- projectile bodies
 ## Builds the visible body of a projectile. Returns {node, mesh, wings, halo}.
 ## lk: look_of() of the spell (core type, glow, accent).
-func build_projectile(shape: String, style: String, color: Color, c2: Color, size: float, shapes: Dictionary, lk: Dictionary = {}) -> Dictionary:
+## smat: a surface-formula material (vfx.surface) for the glowing parts instead of the element core.
+func build_projectile(shape: String, style: String, color: Color, c2: Color, size: float, shapes: Dictionary, lk: Dictionary = {},
+		smat: Material = null) -> Dictionary:
 	var root := Node3D.new()
 	var core: String = lk.get("core", "auto")
 	var mode: int = CORE_MODES.get(core, -1)
-	var mat := core_mat(style, color, c2, 3.0, mode)
+	var mat: Material = smat if smat else core_mat(style, color, c2, 3.0, mode)
 	var out := {node = root, mesh = null, wings = [], halo = null}
 	match shape:
 		"bird":
@@ -296,7 +328,7 @@ func build_projectile(shape: String, style: String, color: Color, c2: Color, siz
 			root.add_child(rock)
 			var glow := MeshInstance3D.new()
 			glow.mesh = shapes.orb
-			glow.material_override = core_mat("fire", color, c2, 2.0)
+			glow.material_override = smat if smat else core_mat("fire", color, c2, 2.0)
 			glow.scale = Vector3.ONE * size * 1.35
 			root.add_child(glow)
 			out.mesh = rock
@@ -315,7 +347,7 @@ func build_projectile(shape: String, style: String, color: Color, c2: Color, siz
 		"bolt":
 			var s := MeshInstance3D.new()
 			s.mesh = shapes.spear
-			s.material_override = core_mat(style, color.lerp(Color.WHITE, 0.4), c2, 4.0)
+			s.material_override = smat if smat else core_mat(style, color.lerp(Color.WHITE, 0.4), c2, 4.0)
 			s.scale = Vector3(0.45, 1.5, 0.45) * size
 			s.rotation.x = -PI / 2.0
 			root.add_child(s)
@@ -323,7 +355,7 @@ func build_projectile(shape: String, style: String, color: Color, c2: Color, siz
 		"skull":
 			var cr := MeshInstance3D.new()
 			cr.mesh = shapes.orb
-			cr.material_override = core_mat("shadow", color, c2, 3.0)
+			cr.material_override = smat if smat else core_mat("shadow", color, c2, 3.0)
 			cr.scale = Vector3(0.9, 0.85, 1.0) * size
 			root.add_child(cr)
 			var jaw := MeshInstance3D.new()
@@ -380,8 +412,25 @@ func build_projectile(shape: String, style: String, color: Color, c2: Color, siz
 	return out
 
 
+## A projectile body composed by the spell (vfx.form, see SpellShapes) with a softer halo around it.
+## form: the node SpellShapes.build() made. -Z of the form points along the flight.
+func build_form(form: Node3D, style: String, color: Color, c2: Color, size: float, lk: Dictionary = {}) -> Dictionary:
+	var root := Node3D.new()
+	form.scale = Vector3.ONE * size * FORM_SCALE
+	root.add_child(form)
+	var glow: float = lk.get("glow", 1.0)
+	var ca := bright(color, c2).lerp(c2, 0.2)
+	var h := halo_node(ca, lk.get("accent", c2), minf(size * 1.4 + 0.15, size * 0.9 + 0.45), glow * 0.7, 0.5, 0, 0.0095)
+	root.add_child(h)
+	if size >= 0.28 and (style == "fire" or lk.get("core", "auto") == "smoky"):
+		root.add_child(haze_node(size * 1.7 + 0.2, 0.025))
+	return {node = root, mesh = form, wings = [], halo = h, form = true}
+
+
 ## Per-frame body animation of the new shapes.
 func animate_projectile(p: Dictionary, dt: float) -> void:
+	if p.get("form", false):
+		return
 	match p.shape:
 		"bird":
 			var f: float = sin(p.t * 16.0 + p.phase) * 0.8

@@ -6,6 +6,8 @@ extends Node
 static var I: Game
 
 const SLOT_COUNT := 6
+const TIME_CHOICES := ["day", "dusk", "night", "cycle"]
+const CYCLE_MINUTES := 24.0   # "cycle": one day takes 24 real minutes
 const ENCHANT_RE := "^(please\\s+)?(enchant|imbue|infuse|bless|curse|empower|enchantment)\\b|\\benchant(ment)?\\b"
 
 var main: Node3D
@@ -47,6 +49,7 @@ var book_open := false
 var map_open := false
 var sens := 1.0
 var time := 0.0
+var time_choice := "day"   # day | dusk | night | cycle (menu and lobby; the host's choice in a network game)
 var respawns: Array = []
 var pickups: Array = []
 var menu_cam: Camera3D
@@ -65,6 +68,7 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	foliage = fo
 	_enchant_re.compile("(?i)" + ENCHANT_RE)
 	_load_presets()
+	time_choice = _time_choice_now()
 	vfx = Vfx.new()
 	main.add_child(vfx)
 	spells = Spells.new()
@@ -76,6 +80,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	music.follow(self)
 	net = Net.new()
 	add_child(net)
+	# generated per-spell sounds (fetched from the spell server, see server/spell_sounds.js)
+	SpellSounds.ensure(self)
+	SpellSounds.I.base = net.base
 	voice = Voice.new()
 	add_child(voice)
 	mp = MP.new()
@@ -108,6 +115,40 @@ func _load_presets() -> void:
 	defensive_names = d.defensive
 	element_colors = d.elementColors
 	enchant_cost = float(d.enchantCost)
+
+
+## The menu choice that matches the world's sky now (it can come from --time / --cycle).
+func _time_choice_now() -> String:
+	var w = main.get("world") if main else null
+	if w == null:
+		return "day"
+	if bool(w.get("_cycle")):
+		return "cycle"
+	var best := "day"
+	var bd := 99.0
+	for k in ["day", "dusk", "night"]:
+		var d := absf(fposmod(float(w.PRESETS[k]) - float(w.time_of_day) + 12.0, 24.0) - 12.0)
+		if d < bd:
+			bd = d
+			best = k
+	return best
+
+
+## Menu and lobby "Time": a fixed time of day (the cycle stops) or the day/night cycle.
+## In a network game only the host decides; everybody else follows its sky.
+func set_time_choice(c: String) -> void:
+	if not c in TIME_CHOICES or (mp and mp.active and not mp.is_host):
+		return
+	time_choice = c
+	var w = main.get("world") if main else null
+	if w:
+		if c == "cycle":
+			w.set_cycle(true, CYCLE_MINUTES)
+		else:
+			w.set_cycle(false)
+			w.set_time_preset(c, false)
+	if mp and mp.active and mp.is_host:
+		mp.call("_send_sky", 0, false)
 
 
 func _setup_input() -> void:
@@ -145,6 +186,8 @@ func load_book() -> void:
 	var recent := list.slice(maxi(0, list.size() - SLOT_COUNT))
 	for i in recent.size():
 		slots[i] = recent[i]
+		# compile its custom look now and fetch its sounds (no stutter at the first cast)
+		SpellLook.warm(recent[i], main)
 	if not list.is_empty():
 		player.write_page(list[-1], list.size())
 	ui.set_status("Spell forge: [code]claude -p --model %s[/code]\n%d spells and %d enchantments in your spellbook.%s" % [
@@ -533,6 +576,7 @@ func on_spoken(text: String) -> void:
 		return
 	if book.has(key):
 		var sp: Dictionary = book[key]
+		SpellLook.warm(sp, main)
 		var i := assign_slot(sp)
 		ui.ptt("ok", "✦ [b]%s[/b]" % sp.name)
 		cast_spell(sp, i)
@@ -546,6 +590,7 @@ func on_spoken(text: String) -> void:
 		spell.createdAt = Time.get_unix_time_from_system() * 1000.0
 		book[key] = spell
 		new_keys["spell:" + key] = true
+		SpellLook.warm(spell, main)
 		var i := assign_slot(spell)
 		player.write_page(spell, book.size())
 		audio.play("page", player.center())

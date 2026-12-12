@@ -16,6 +16,8 @@ extends Node3D
 ## (other players can send anything).
 ## Budgets: <= 300 particles per layer, <= 1500 per attach, <= 24000 live in total (new layers get thinner
 ## when the budget is used up), <= 6 layer lights; distant sets emit fewer particles (LOD).
+## Layer lights go through light_provider (the game's SpellLights pool, shared with every spell light)
+## when it is set; without it (tools, tests) each light is an OmniLight3D of the set.
 
 const PHASES := ["cast", "flight", "impact", "linger"]
 const MOTIONS := ["burst", "spiral", "orbit", "rise", "fall", "swirl", "trail", "swarm", "fountain", "implode", "vortex", "wave"]
@@ -55,6 +57,7 @@ const KINDS := {
 
 static var _inst: VfxLayers
 static var parent_node: Node = null      # optional: where sets live (default: the scene root)
+static var light_provider: Object = null  # optional: SpellLights (request/release); else own OmniLights
 static var _atlas: Texture2D
 static var _noise: NoiseTexture2D
 static var _process_shader: Shader
@@ -622,6 +625,7 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 	var max_life := 0.2
 	var stream := false
 	var nlights := 0
+	var reqs: Array = []
 	var ps: Array = []
 	for l in layers:
 		var kind := str(l.kind)
@@ -655,7 +659,15 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 		max_life = maxf(max_life, life)
 		stream = stream or not burst
 		var li = l.get("light", null)
-		if li is Dictionary and _lights < MAX_LIGHTS:
+		if li is Dictionary and _lights < MAX_LIGHTS and nlights < 2 and is_instance_valid(light_provider):
+			# shared light budget: the pool picks the most important lights of all spells
+			var lc := _color(l.get("colors", ["c1"])[0] if l.get("colors", null) is Array and not l.colors.is_empty() else "c1", palette, palette[0])
+			var req: Dictionary = light_provider.call("request", root, pos, lc, _num(li, "energy", 0.2, 8.0, 2.0),
+				_num(li, "range", 1.0, 20.0, 6.0) * scale, "arcane", life if burst else 0.0, 0.8)
+			reqs.append(req)
+			_lights += 1
+			nlights += 1
+		elif li is Dictionary and _lights < MAX_LIGHTS:
 			var lt := OmniLight3D.new()
 			lt.light_color = _color(l.get("colors", ["c1"])[0] if l.get("colors", null) is Array and not l.colors.is_empty() else "c1", palette, palette[0])
 			lt.light_energy = _num(li, "energy", 0.2, 8.0, 2.0)
@@ -673,7 +685,7 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 	var s := {
 		node = root, target = weakref(tnode) if tnode else null, follow = tnode != null, t = 0.0,
 		stop_at = dur if dur > 0.0 else (INF if stream else 0.0), stopped = not stream, max_life = max_life,
-		expire = (max_life * 1.3 + 0.2) if not stream else INF, total = total, lights = nlights,
+		expire = (max_life * 1.3 + 0.2) if not stream else INF, total = total, lights = nlights, reqs = reqs,
 	}
 	root.set_meta("set", s)
 	_sets.append(s)
@@ -697,10 +709,19 @@ func _stop_set(root: Node3D) -> void:
 	for c in root.get_children():
 		if c is GPUParticles3D:
 			(c as GPUParticles3D).emitting = false
+	_release_lights(s)
 	s.expire = s.t + s.max_life * 1.3 + 0.2
 
 
+func _release_lights(s: Dictionary) -> void:
+	if is_instance_valid(light_provider):
+		for r in s.get("reqs", []):
+			light_provider.call("release", r)
+	s.reqs = []
+
+
 func _free_set(s: Dictionary) -> void:
+	_release_lights(s)
 	_live = maxi(0, _live - int(s.total))
 	_lights = maxi(0, _lights - int(s.lights))
 	if is_instance_valid(s.node):

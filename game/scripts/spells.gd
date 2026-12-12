@@ -24,6 +24,7 @@ var fx: SpellFx
 var lights: SpellLights
 var _cone_shader: Shader
 var charging := {}             # the player's spell while it charges up: {caster, spell, t, dur, st}
+var _snd_t := {}               # generated sounds: "<id><kind>" -> next time (ms) it may play again
 
 
 func _ready() -> void:
@@ -40,6 +41,8 @@ func _ready() -> void:
 	add_child(fx)
 	lights = SpellLights.new()
 	add_child(lights)
+	# the lights of custom particle layers share the spell light budget
+	VfxLayers.light_provider = lights
 	_cone_shader = load("res://shaders/fx/lightcone.gdshader")
 
 
@@ -211,11 +214,50 @@ func _cast_now(caster: Actor, spell: Dictionary) -> void:
 		Game.I.player.cast_anim = 1.0
 		Game.I.player.cast_release(clampf(float(spell.get("power", 20.0)) / 120.0, 0.0, 1.0))
 		Game.I.mp.send_cast(spell, aim)
-	Game.I.audio.cast_sound(spell, aim.origin)
+	if not _custom_sound(spell, "cast", aim.origin):
+		Game.I.audio.cast_sound(spell, aim.origin)
 	fx.cast_flourish(caster, aim.origin, aim.dir, spell)
+	var lk := SpellFx.look_of(spell)
+	if not lk.layers.is_empty():
+		# the spell's own cast particles, a little in front of the hand (for the player: of the camera)
+		var at: Vector3 = aim.origin + aim.dir * (1.1 if caster == Game.I.player else 0.4)
+		VfxLayers.attach("cast", lk.layers, at, lk.pal, lk.seed, {dir = aim.dir, scale = 0.7 if caster == Game.I.player else 1.0})
 	var ctx := {caster = caster, spell = spell, team = caster.team, depth = 1, root = true,
 		pos = aim.origin, dir = aim.dir, point = aim.point, target = aim.target, hit_actor = null}
 	run_list(spell.get("effects", []), ctx)
+
+
+## Plays a generated sound of the spell (SpellSounds), at most every 150 ms per spell and kind.
+## True when the spell has its own sound for this kind (then the element sound is skipped).
+func _custom_sound(spell: Dictionary, kind: String, pos: Vector3, vol := 1.0) -> bool:
+	var id := SpellSounds.id_of(spell)
+	if id == "" or not SpellSounds.has_for(spell, kind):
+		return false
+	var key := id + kind
+	var now := Time.get_ticks_msec()
+	if int(_snd_t.get(key, 0)) > now:
+		return true
+	_snd_t[key] = now + 150
+	if _snd_t.size() > 200:
+		_snd_t.clear()
+	return SpellSounds.play_for(spell, kind, pos, vol)
+
+
+## The spell's "impact" particle layers at a hit or a blast. R: size of the hit (blast radius).
+func _impact_layers(lk: Dictionary, pos: Vector3, normal: Vector3, R: float) -> void:
+	if lk.get("layers", []).is_empty():
+		return
+	VfxLayers.attach("impact", lk.layers, pos, lk.pal, lk.seed, {dir = normal if normal.length_squared() > 0.01 else Vector3.UP,
+		scale = clampf(R / 3.0, 0.4, 3.0)})
+
+
+## Does this list of follow-up effects start with its own blast (which shows the impact layers itself)?
+static func _has_blast(list) -> bool:
+	if list is Array:
+		for x in list:
+			if x is Dictionary and x.get("type", "") == "explosion" and float(x.get("delay", 0.0)) < 0.3:
+				return true
+	return false
 
 
 func run_list(list, ctx: Dictionary) -> void:
@@ -312,10 +354,11 @@ func spawn_projectiles(e: Dictionary, ctx: Dictionary) -> void:
 		if n > 1 and spread > 0.0:
 			d.y += randf_range(-0.03, 0.03)
 			d = d.normalized()
-		add_projectile(e, ctx, ctx.pos, d)
+		add_projectile(e, ctx, ctx.pos, d, i, n)
 
 
-func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) -> Dictionary:
+## idx, n: this projectile's number in a volley of n (only the first ones carry particle layers and sounds).
+func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3, idx := 0, n := 1) -> Dictionary:
 	if projectiles.size() >= LIMITS.projectiles:
 		return {}
 	var size := float(e.get("size", 0.4))
@@ -328,6 +371,8 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 	var node := Node3D.new()
 	var mi: Node3D
 	var wings: Array = []
+	var is_form := false
+	var rain_drop: bool = e.get("_drop", false)
 	if plain:
 		var arrow := MeshInstance3D.new()
 		arrow.mesh = _shapes.spear
@@ -338,18 +383,29 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 		node.add_child(arrow)
 		mi = arrow
 	else:
-		var body := fx.build_projectile(shape, st, color, c2, size, _shapes, lk)
+		# custom look: a composed body (vfx.form) and/or a surface formula instead of the element core
+		var smat := SpellFx.surface_mat(lk, "sphere")
+		var form_node: Node3D = SpellShapes.build(lk.form, lk.pal, smat, lk.seed) if not lk.form.is_empty() else null
+		var body := fx.build_form(form_node, st, color, c2, size, lk) if form_node else fx.build_projectile(shape, st, color, c2, size, _shapes, lk, smat)
 		node.add_child(body.node)
 		mi = body.mesh
 		wings = body.wings
+		is_form = body.get("form", false)
 	var lreq := {}
 	if size >= 0.15 and not plain:
 		lreq = lights.request(node, pos, SpellFx.bright(color, c2), (1.0 + size * 1.6) * float(lk.glow), 3.5 + size * 6.0, st, 0.0,
 			1.0 + size, size >= 0.7)
 	add_child(node)
 	node.global_position = pos
-	if not plain and size >= 0.35:
-		Game.I.audio.flight_loop(st, shape, node)
+	if not plain:
+		var loop: AudioStreamPlayer3D = SpellSounds.flight_for(ctx.spell, node) if idx < 3 and not rain_drop else null
+		if loop == null and size >= 0.35:
+			Game.I.audio.flight_loop(st, shape, node)
+	var flayers: Node3D = null
+	var lead := idx < 6 if not rain_drop else idx % 4 == 0
+	if not plain and lead and not lk.layers.is_empty():
+		flayers = VfxLayers.attach("flight", lk.layers, node, lk.pal, lk.seed, {dir = dir,
+			density = 0.35 if rain_drop else 1.0 / sqrt(maxf(float(n), 1.0)), scale = clampf(size / 0.5, 0.5, 2.5)})
 	var side := dir.cross(Vector3.UP)
 	if side.length_squared() < 1e-4:
 		side = Vector3(1, 0, 0)
@@ -361,11 +417,14 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 		up2 = side.cross(dir).normalized(), phase = randf() * 6.0, dead = false,
 		homing_target = null, homing_t = 0.0, returning = false, color = color, color2 = c2, size = size,
 		shape = shape, style = st, wings = wings, trail_mode = "none", look = lk,
+		form = is_form, layers = flayers, lead = lead,
 	}
 	if not plain and e.get("trail", true):
 		var mode: String = SpellFx.look(ctx.spell).get("trail", "auto")
 		p.trail_mode = "auto" if mode == "ribbon" else mode
 		var want_ribbon: bool = mode == "ribbon" or (mode == "auto" and SpellFx.STYLES[st].ribbon)
+		if flayers != null and mode != "ribbon" and SpellFx.has_phase(lk, "flight", "trail"):
+			want_ribbon = false   # its own trail particles draw the tail
 		if want_ribbon and projectiles.size() < 60:
 			var tl: float = lk.trail_len
 			var wisp := 0.9 if st in ["fire", "shadow", "void", "chaos", "wind"] or lk.core == "smoky" else (0.25 if st in ["ice", "holy", "lightning"] else 0.55)
@@ -446,16 +505,19 @@ func _update_projectile(p: Dictionary, dt: float) -> void:
 		run_list(e.get("onExpire", []), child(p.ctx, p.pos, p.vel))
 		if not e.get("plain", false):
 			fx.impact(p.pos, -p.vel.normalized(), p.color, p.color2, p.style, p.size * 0.7, false, p.look)
+			if p.lead and not _has_blast(e.get("onExpire", [])):
+				_impact_layers(p.look, p.pos, -p.vel.normalized(), p.size * 2.0)
 		_kill_projectile(p)
 		return
 	var node: Node3D = p.node
 	node.global_position = p.pos
 	var shape: String = p.shape
-	if shape in ALIGNED or shape in FACING or e.get("plain", false):
+	var is_form: bool = p.get("form", false)
+	if is_form or shape in ALIGNED or shape in FACING or e.get("plain", false):
 		if p.vel.length() > 0.01:
 			var up := Vector3.UP if absf(p.vel.normalized().y) < 0.99 else Vector3.RIGHT
 			node.look_at(p.pos + p.vel, up)
-		if shape in ALIGNED and not e.get("plain", false):
+		if shape in ALIGNED and not e.get("plain", false) and not is_form:
 			p.mesh.rotation.z = p.t * 8.0
 	elif shape == "disc":
 		p.mesh.rotation.y += dt * 25.0
@@ -529,7 +591,11 @@ func _projectile_hit_actor(p: Dictionary, a: Actor) -> void:
 		Game.I.audio.play("thud", p.pos)
 	if not e.get("plain", false):
 		fx.impact(p.pos, -p.vel.normalized(), p.color, p.color2, p.style, maxf(0.3, p.size), false, p.look)
-		Game.I.audio.impact_sound(p.style, p.pos, p.size)
+		var blast := _has_blast(e.get("onHit", []))
+		if not blast and not _custom_sound(p.ctx.spell, "impact", p.pos, clampf(0.6 + p.size * 0.5, 0.5, 1.2)):
+			Game.I.audio.impact_sound(p.style, p.pos, p.size)
+		if p.lead and not blast:
+			_impact_layers(p.look, p.pos, -p.vel.normalized(), p.size * 2.5)
 	run_list(e.get("onHit", []), child(p.ctx, p.pos, p.vel, a))
 
 
@@ -541,8 +607,11 @@ func _impact(p: Dictionary, normal: Vector3) -> void:
 		Game.I.audio.play("thud", pos)
 	else:
 		fx.impact(pos, normal, p.color, p.color2, p.style, maxf(0.3, p.size), true, p.look)
-		if e.get("onHit", []).is_empty():
+		var blast := _has_blast(e.get("onHit", []))
+		if not blast and not _custom_sound(p.ctx.spell, "impact", pos, clampf(0.6 + p.size * 0.5, 0.5, 1.2)) and e.get("onHit", []).is_empty():
 			Game.I.audio.impact_sound(p.style, pos, p.size)
+		if p.lead and not blast:
+			_impact_layers(p.look, pos, normal, p.size * 2.5)
 	var on_hit: Array = e.get("onHit", [])
 	if not on_hit.is_empty():
 		var v: Vector3 = p.vel
@@ -565,7 +634,9 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	cm.top_radius = 1.0; cm.bottom_radius = 1.0; cm.height = 1.0; cm.radial_segments = 12
 	core.mesh = cm
 	var st := style(e, ctx)
-	var bmat := fx.beam_mat(color, spell_col2(ctx), st)
+	var lk := SpellFx.look_of(ctx.spell, e)
+	var smat := SpellFx.surface_mat(lk, "beam", true)
+	var bmat: ShaderMaterial = smat if smat else fx.beam_mat(color, spell_col2(ctx), st)
 	core.material_override = bmat
 	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var outer := MeshInstance3D.new()
@@ -578,11 +649,17 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 	var light := lights.request(null, ctx.pos, SpellFx.bright(color, spell_col2(ctx)), 2.2 + w0 * 2.0, 8.0 + w0 * 6.0, st, 0.0, 3.0, true)
 	var light2 := lights.request(null, ctx.pos, SpellFx.bright(color, spell_col2(ctx)), 1.2 + w0, 4.0 + w0 * 3.0, st, 0.0, 2.0)
 	add_child(node)
+	var bl: Node3D = null
+	if not lk.layers.is_empty():
+		bl = VfxLayers.attach("flight", lk.layers, ctx.pos, lk.pal, lk.seed, {dir = ctx.dir, line = float(e.get("range", 30.0)),
+			scale = clampf(w0 / 0.3, 0.5, 2.5)})
 	beams.append({e = e, ctx = ctx, t = 0.0, node = node, core = core, outer = outer, tick = 0.0, dir = ctx.dir,
 		root = ctx.root, origin = ctx.pos, light = light, light2 = light2, color = color, style = st, mat = bmat, mark = 0.0,
-		circle = fx.runes(ctx.pos, 0.5, color, spell_col2(ctx), float(e.get("duration", 1.5)), false, ctx.dir, 6.0, 2.5)})
+		circle = fx.runes(ctx.pos, 0.5, color, spell_col2(ctx), float(e.get("duration", 1.5)), false, ctx.dir, 6.0, 2.5),
+		surf = smat != null, layers = bl, look = lk, hit_t = 0.0})
 	ctx.caster.channeling = maxf(ctx.caster.channeling, float(e.get("duration", 1.5)))
-	Game.I.audio.beam_start(st, ctx.pos, float(e.get("duration", 1.5)))
+	if SpellSounds.flight_for(ctx.spell, node) == null:
+		Game.I.audio.beam_start(st, ctx.pos, float(e.get("duration", 1.5)))
 
 
 func _update_beam(b: Dictionary, dt: float) -> bool:
@@ -594,6 +671,7 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 		b.node.queue_free()
 		lights.release(b.light)
 		lights.release(b.light2)
+		VfxLayers.stop(b.layers)
 		if is_instance_valid(b.circle):
 			b.circle.queue_free()
 		return false
@@ -641,8 +719,19 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 	var grow := minf(1.0, b.t * 8.0)
 	b.core.scale = Vector3(w * 1.1 * flick * fade * grow, length, w * 1.1 * flick * fade * grow)
 	b.outer.scale = Vector3(w * 1.6 * flick * grow, length, w * 1.6 * flick * grow)
-	b.mat.set_shader_parameter("length_m", length)
-	b.mat.set_shader_parameter("alpha", fade)
+	if b.surf:
+		# surface formula: uv.y runs along the beam, two meters per unit so patterns do not stretch
+		b.mat.set_shader_parameter("uv_scale", Vector2(1.0, length / 2.0))
+		b.mat.set_shader_parameter("fade", fade)
+	else:
+		b.mat.set_shader_parameter("length_m", length)
+		b.mat.set_shader_parameter("alpha", fade)
+	if b.layers != null:
+		VfxLayers.set_line(b.layers, origin, end)
+	b.hit_t -= dt
+	if b.hit_t <= 0.0 and (target != null or not h.is_empty()) and not b.look.layers.is_empty():
+		b.hit_t = 0.7
+		_impact_layers(b.look, end, -dir, 1.5 + w * 2.0)
 	b.light.pos = end - dir * 0.3
 	b.light2.pos = origin + dir * minf(length * 0.5, 6.0)
 	b.light.energy = (2.2 + w * 4.0) * fade
@@ -699,11 +788,14 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 	var c2 := spell_col2(ctx)
 	var vfx: Vfx = Game.I.vfx
 	var st := style(e, ctx)
-	fx.explosion(pos, R, color, c2, st, intensity(ctx), SpellFx.look_of(ctx.spell, e))
+	var lk := SpellFx.look_of(ctx.spell, e)
+	fx.explosion(pos, R, color, c2, st, intensity(ctx), lk)
+	_impact_layers(lk, pos, Vector3.UP, R)
 	var big := R * intensity(ctx)
 	lights.request(null, pos + Vector3(0, 0.6, 0), SpellFx.bright(color, c2), 3.0 + big * 0.8, R * 3.0 + 4.0, st,
 		(1.6 if st in ["fire", "chaos"] else 0.7) + R * 0.06, 2.0 + big * 0.3, big >= 4.0)
-	Game.I.audio.explosion_sound(st, pos, R * intensity(ctx), SpellFx.look(ctx.spell).get("sfx", "auto"))
+	if not _custom_sound(ctx.spell, "impact", pos, clampf(R / 4.0, 0.6, 1.4)):
+		Game.I.audio.explosion_sound(st, pos, R * intensity(ctx), SpellFx.look(ctx.spell).get("sfx", "auto"))
 	var pd := Game.I.player.center().distance_to(pos)
 	vfx.shake = minf(2.0, vfx.shake + maxf(0.0, 1.0 - pd / (R * 4.0 + 4.0)) * (0.3 + R / 8.0) * intensity(ctx))
 	var dmg := float(e.get("damage", 20.0))
@@ -787,8 +879,28 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 	node.global_position = pos + Vector3(0, 0.12, 0)
 	var circle := fx.runes(pos, R, color, c2, float(e.get("duration", 5.0)), true, Vector3.UP, 5.0 + float(randi() % 4), 2.2)
 	var zl := lights.request(null, pos + Vector3(0, 1.5, 0), SpellFx.bright(color, c2), 1.4, R * 2.5, st, 0.0, 1.5)
+	# custom look: a ground disc painted by the surface formula, and the spell's lingering particles
+	var lk := SpellFx.look_of(ctx.spell, e)
+	var smat := SpellFx.surface_mat(lk, "disc", true)
+	if smat:
+		var sd := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(2, 2)
+		sd.mesh = pm
+		sd.material_override = smat
+		sd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sd.position.y = 0.04
+		smat.set_shader_parameter("uv_scale", Vector2.ONE * maxf(1.0, R / 3.0))
+		smat.set_shader_parameter("fade", 0.0)
+		disc.add_child(sd)
+		dmat.albedo_color.a = 0.0
+	var zlay: Node3D = null
+	if not lk.layers.is_empty():
+		zlay = VfxLayers.attach("linger", lk.layers, pos + Vector3(0, 0.1, 0), lk.pal, lk.seed, {duration = float(e.get("duration", 5.0)),
+			scale = clampf(R / 3.0, 0.4, 3.0), dir = Vector3.UP})
 	zones.append({e = e, ctx = ctx, pos = pos, node = node, disc = disc, dmat = dmat, ring = rg, inner = inner, t = 0.0, tick = 0.0,
-		color = color, R = R, style = st, fog = fm, circle = circle, light = zl})
+		color = color, R = R, style = st, fog = fm, circle = circle, light = zl, smat = smat, layers = zlay,
+		dens = SpellFx.LAYERED_DENSITY if zlay != null else 1.0})
 	fx.decal(pos, SpellFx.STYLES[st].decal, R * 2.0, float(e.get("duration", 5.0)) + 4.0, color)
 	Game.I.audio.zone_sound(st, pos)
 
@@ -796,6 +908,7 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 func _remove_zone(z: Dictionary) -> void:
 	z.node.queue_free()
 	lights.release(z.light)
+	VfxLayers.stop(z.layers)
 	if is_instance_valid(z.circle):
 		z.circle.queue_free()
 	zones.erase(z)
@@ -809,7 +922,10 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 		_remove_zone(z)
 		return
 	var f := minf(1.0, z.t * 4.0) * minf(1.0, (dur - z.t) * 3.0)
-	z.dmat.albedo_color.a = 0.22 * f
+	if z.smat:
+		z.smat.set_shader_parameter("fade", f * 0.8)
+	else:
+		z.dmat.albedo_color.a = 0.22 * f
 	var pull := float(e.get("pull", 0.0))
 	var lift := float(e.get("lift", 0.0))
 	z.inner.rotation.y += dt * (signf(pull) * 2.5 if pull != 0.0 else 0.6)
@@ -821,7 +937,7 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 	var pos: Vector3 = z.pos
 	var vfx: Vfx = Game.I.vfx
 	var c2 := spell_col2(z.ctx)
-	for i in ceili(R * 0.8):
+	for i in ceili(R * 0.8 * float(z.dens)):
 		var a := randf() * TAU
 		var r := sqrt(randf()) * R
 		var v := Vector3(0, randf_range(0.8, 2.5) + lift * 0.3, 0)
@@ -1018,11 +1134,16 @@ func rain(e: Dictionary, ctx: Dictionary) -> void:
 		pierce = false, lifetime = 4.0, knockback = 3.0, path = "straight", shape = e.get("shape", "shard"), trail = true, style = e.get("style"),
 		status = e.get("status"), onHit = e.get("onHit", []), onExpire = [],
 	}
-	for k in ["core", "impact"]:
+	for k in ["core", "impact", "vfx"]:
 		if e.has(k):
 			drop[k] = e[k]
+	drop["_drop"] = true
 	var count := clampi(int(e.get("count", 12)), 1, 40)
 	var dur := float(e.get("duration", 2.0))
+	var lk := SpellFx.look_of(ctx.spell, e)
+	if not lk.layers.is_empty():
+		VfxLayers.attach("linger", lk.layers, c + Vector3(0, 0.1, 0), lk.pal, lk.seed, {duration = dur + 0.5, scale = clampf(R / 3.0, 0.4, 3.0),
+			dir = Vector3.UP})
 	for i in count:
 		var t := (0.0 if count == 1 else float(i) / (count - 1)) * dur + randf() * 0.05
 		timers.append({t = t, fn = func() -> void:
@@ -1030,7 +1151,7 @@ func rain(e: Dictionary, ctx: Dictionary) -> void:
 			var r := sqrt(randf()) * R
 			var start := Vector3(c.x + cos(a) * r + randf_range(-2, 2), c.y + randf_range(16, 22), c.z + sin(a) * r + randf_range(-2, 2))
 			var target := Vector3(c.x + cos(a) * r, c.y, c.z + sin(a) * r)
-			add_projectile(drop, ctx, start, (target - start).normalized())})
+			add_projectile(drop, ctx, start, (target - start).normalized(), i, count)})
 
 
 # ---------------------------------------------------------------- walls
@@ -1062,6 +1183,10 @@ func spawn_wall(e: Dictionary, ctx: Dictionary) -> void:
 		_add_wall_segment(e, ctx, center, atan2(facing.x, facing.z), length)
 	Game.I.audio.wall_sound(style(e, ctx), center)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.25)
+	var lk := SpellFx.look_of(ctx.spell, e)
+	if not lk.layers.is_empty():
+		VfxLayers.attach("linger", lk.layers, center + Vector3(0, 0.2, 0), lk.pal, lk.seed, {duration = float(e.get("duration", 6.0)),
+			scale = clampf(length / 6.0, 0.4, 3.0), dir = Vector3.UP})
 
 
 func _add_wall_segment(e: Dictionary, ctx: Dictionary, pos: Vector3, yaw: float, length: float) -> void:
@@ -1083,7 +1208,15 @@ func _add_wall_segment(e: Dictionary, ctx: Dictionary, pos: Vector3, yaw: float,
 	mat.albedo_color = color.lerp(Color(0.6, 0.58, 0.62), 0.55)
 	mat.emission_enabled = true
 	mat.emission = color * 0.35
-	if look.mat:
+	# an energy or ice wall painted by the spell's surface formula
+	var smat: ShaderMaterial = SpellFx.surface_mat(SpellFx.look_of(ctx.spell, e), "wall", true) if look.kind != "rock" else null
+	if smat:
+		smat.set_shader_parameter("uv_scale", Vector2(length / 2.0, (h + sink) / 2.0))
+		look.mat = smat
+		look.kind = "energy"
+		mi.material_override = smat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	elif look.mat:
 		mi.material_override = look.mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if look.kind == "energy" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		if look.kind == "energy":
@@ -1214,7 +1347,8 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 		var node := Node3D.new()
 		var core := MeshInstance3D.new()
 		core.mesh = _shapes.star if kind == "turret" else _shapes.orb
-		core.material_override = fx.core_mat(style(e, ctx), color, spell_col2(ctx), 3.0)
+		var smat := SpellFx.surface_mat(SpellFx.look_of(ctx.spell, e), "sphere")
+		core.material_override = smat if smat else fx.core_mat(style(e, ctx), color, spell_col2(ctx), 3.0)
 		core.scale = Vector3.ONE * (maxf(0.6, size * 1.6) if kind == "turret" else size)
 		node.add_child(core)
 		var rg: MeshInstance3D = null
@@ -1337,6 +1471,14 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	var reflect: bool = e.get("reflect", false)
 	c.set_shield(float(e.get("amount", 30.0)), float(e.get("duration", 5.0)), reflect, col(e))
+	var lk := SpellFx.look_of(ctx.spell, e)
+	var smat := SpellFx.surface_mat(lk, "sphere", true)
+	var bubble = c.get("_shield_fx")
+	if smat and bubble is MeshInstance3D:
+		smat.set_shader_parameter("energy", 0.7)
+		(bubble as MeshInstance3D).material_override = smat
+	if not lk.layers.is_empty():
+		VfxLayers.attach("linger", lk.layers, c, lk.pal, lk.seed, {duration = float(e.get("duration", 5.0)), dir = Vector3.UP})
 	Game.I.vfx.shell(c.center(), Color("ffe08a") if reflect else col(e), 1.8, 0.5, 0.5)
 	Game.I.vfx.shockwave(c.center(), col(e), 2.5, 0.35, 0.04)
 	Game.I.audio.shield_sound(c.center(), reflect)
@@ -1487,7 +1629,8 @@ func light(e: Dictionary, ctx: Dictionary) -> void:
 			halo = fx.halo_node(cb, acc, (0.45 + energy * 0.06) * glow, glow, 0.9, 0, 0.006)
 			var core := MeshInstance3D.new()
 			core.mesh = _shapes.orb
-			core.material_override = fx.core_mat(st, cb, acc, 3.0, 4)
+			var lsm := SpellFx.surface_mat(lk, "sphere")
+			core.material_override = lsm if lsm else fx.core_mat(st, cb, acc, 3.0, 4)
 			core.scale = Vector3.ONE * (0.18 + energy * 0.02)
 			core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.add_child(core)
@@ -1511,7 +1654,10 @@ func light(e: Dictionary, ctx: Dictionary) -> void:
 		R = R, energy = energy, color = cb, acc = acc, style = st, req = req, pos = pos, start = start, tick = 0.0, trail = trail,
 		blind = clampf(float(e.get("blind", 0.0)), 0.0, 1.0), shadow = want_shadow, phase = randf() * TAU})
 	fx.flare(start, cb, acc, 0.6 + energy * 0.1, 0.3, 1)
-	Game.I.audio.sfx("charge", start, 0.4, 1.4)
+	if not lk.layers.is_empty():
+		VfxLayers.attach("linger", lk.layers, node, lk.pal, lk.seed, {duration = dur, scale = 0.6, dir = Vector3.UP})
+	if not _custom_sound(ctx.spell, "impact", start, 0.7):
+		Game.I.audio.sfx("charge", start, 0.4, 1.4)
 
 
 func _end_glow(g: Dictionary) -> void:

@@ -44,6 +44,12 @@ extends Node
 ##   (POST /api/validate, the same normalize as forged spells), else the GDScript port in
 ##   spell_rules.gd. Then mana and cooldown are checked against the host's copy of that wizard.
 ##   The clean spell is what everybody plays. Results are cached by the JSON text.
+##   Custom looks travel inside the spell (vfx layers/surface/form, checked and size-capped here);
+##   generated sounds travel once per spell as one small blob (rsounds, rate limited).
+##
+## Time of day
+##   The host's sky is everyone's sky: the hour and the cycle go to a player when they join
+##   (instant) and to everybody every SKY_EVERY seconds (clients ease to it).
 
 const Rules := preload("res://scripts/spell_rules.gd")
 
@@ -70,10 +76,14 @@ const MAX_SPELL_JSON := 24000
 const CD_SLACK := 0.25           # network jitter can bunch two casts together
 const MANA_SLACK := 15.0
 const CHAT_MAX := 160
+const SKY_EVERY := 10.0
+const MAX_VFX_JSON := 12000      # a spell's whole look
+const MAX_EFFECT_VFX_JSON := 6000
+const MAX_SOUND_IDS := 30        # generated sound sets one player may send per session
 ## token buckets per peer: [per second, burst]
 const RATES := {
 	"pstate": [30.0, 45.0], "cast": [4.0, 8.0], "strike": [5.0, 8.0], "chat": [1.0, 5.0],
-	"weapon": [2.0, 6.0], "ping": [6.0, 12.0], "lobby": [4.0, 10.0],
+	"weapon": [2.0, 6.0], "ping": [6.0, 12.0], "lobby": [4.0, 10.0], "sounds": [0.5, 3.0],
 }
 const MODES := ["coop", "pvp", "practice"]
 
@@ -115,6 +125,10 @@ var _weapon_sig := ""
 var _was_swinging := false
 var _old_peer: MultiplayerPeer = null   # a closed game's connection, kept a moment for the goodbye
 var _old_peer_t := 0.0
+var _sent_sounds := {}      # sound ids whose files this computer already sent
+var _got_sounds := {}       # host: peer -> number of sound sets received
+var _warmed := {}           # spells (by JSON hash) whose look was compiled already
+var _sky_t := 0.0
 
 
 # ================================================================ Track
@@ -546,6 +560,8 @@ func hello(pname: String, their_version: String) -> void:
 		return
 	var nm := _unique_name(_clean_name(pname))
 	info[id] = _new_info(nm)
+	_send_sky(id, true)
+	_sent_sounds.clear()   # the newcomer has none of the spell sounds yet
 	chat_history.rpc_id(id, chat_log.slice(maxi(0, chat_log.size() - 20)))
 	chat_sys("[b]%s[/b] joined." % nm)
 	_send_roster()
@@ -820,6 +836,9 @@ func _process(dt: float) -> void:
 				elif int(info[id].drops) > 400:
 					_drop_peer(id, "Too many messages.")
 					_remove_peer(id, "was removed (too many messages)")
+		_sky_t -= dt
+		if _sky_t <= 0.0:
+			_send_sky(0, false)
 		_roster_t -= dt
 		if _roster_t <= 0.0:
 			_roster_t = 2.0
@@ -1119,6 +1138,7 @@ func _apply_statuses(a: Actor, st: Dictionary) -> void:
 func send_cast(spell: Dictionary, aim: Dictionary) -> void:
 	if not active or phase != "game":
 		return
+	_send_sounds(spell)
 	var js := JSON.stringify(spell)
 	if is_host:
 		_to_all(&"rcast_show", [1, js, aim.origin, aim.dir, aim.point, 0.0])
@@ -1143,6 +1163,7 @@ func _host_cast(id: int, js: String, origin: Vector3, dir: Vector3, point: Vecto
 	var rp: RemotePlayer = peers.get(id)
 	if spell.is_empty() or rp == null or not is_instance_valid(rp) or not rp.alive or phase != "game":
 		return
+	_warm(js, spell)
 	var why := _charge(id, rp, spell)
 	if why != "":
 		diag.denied = int(diag.get("denied", 0)) + 1
@@ -1178,6 +1199,7 @@ func rcast_show(id: int, js: String, origin: Vector3, dir: Vector3, point: Vecto
 	spell = _sanitize(spell)
 	if spell.is_empty():
 		return
+	_warm(js, spell)
 	_play_cast(rp, spell, {origin = origin, dir = dir.normalized(), point = point}, clampf(ff + rtt * 0.5, 0.0, FF_MAX), {})
 
 
@@ -1334,6 +1356,9 @@ func validate(js: String, kind := "spell") -> Dictionary:
 	if out.is_empty():
 		out = Rules.normalize_enchant(raw) if kind == "enchant" else Rules.normalize_spell(raw)
 	if kind == "spell":
+		# the id of its generated sounds (the files come by rsounds)
+		if SpellSounds.valid_id(raw.get("soundId", "")):
+			out.soundId = raw.soundId
 		out = _sanitize(out)
 	if _vcache.size() > 300:
 		_vcache.clear()
@@ -1490,6 +1515,10 @@ func ecast(id: int, spell_json: String, origin: Vector3, dir: Vector3, point: Ve
 	var spell = JSON.parse_string(spell_json)
 	if e == null or not is_instance_valid(e) or not (spell is Dictionary):
 		return
+	spell = _sanitize(spell)
+	if spell.is_empty():
+		return
+	_warm(spell_json, spell)
 	var sp: Spells = g().spells
 	var n0 := sp.projectiles.size()
 	e.aim_override = {origin = origin, dir = dir, point = point, target = g().player}
@@ -1704,7 +1733,19 @@ static func _sanitize(sp: Dictionary) -> Dictionary:
 	if not (cols is Array) or cols.size() < 2:
 		cols = ["#c080ff", "#ffffff"]
 	out.colors = [str(cols[0]) if str(cols[0]).begins_with("#") else "#ffffff", str(cols[1]) if str(cols[1]).begins_with("#") else "#ffffff"]
-	out.vfx = Rules.norm_vfx(sp.get("vfx", {})) if not (sp.get("vfx") is Dictionary) else sp.vfx
+	# the look: element fields plus the custom layers / surface / form, checked again and size-capped
+	var v = sp.get("vfx", {})
+	out.vfx = Rules.norm_vfx(v)
+	var x := Rules.norm_vfx_ext(v)
+	if not x.is_empty() and JSON.stringify(x).length() <= MAX_VFX_JSON:
+		out.vfx.merge(x, true)
+	out.erase("sound")
+	var snd = Rules.norm_sound(sp.get("sound"))
+	if snd != null:
+		out.sound = snd
+	if not SpellSounds.valid_id(sp.get("soundId", "")):
+		out.erase("soundId")
+	out.erase("soundUrls")
 	out.manaCost = float(sp.get("manaCost", 20))
 	out.cooldown = float(sp.get("cooldown", 1))
 	var budget := [60]
@@ -1731,5 +1772,88 @@ static func _clean_list(list, depth: int, budget: Array) -> Array:
 				c[k] = v
 			elif v is Dictionary and k == "status":
 				c[k] = {type = str(v.get("type", "")), duration = float(v.get("duration", 2)), strength = float(v.get("strength", 0.5))}
+			elif v is Dictionary and k == "vfx":
+				# a per-effect custom look
+				var x := Rules.norm_vfx_ext(v)
+				if not x.is_empty() and JSON.stringify(x).length() <= MAX_EFFECT_VFX_JSON:
+					c[k] = x
 		res.append(c)
 	return res
+
+
+# ================================================================ custom looks and sounds of spells
+## Compiles the look of a spell from another computer once (no stutter at its next casts).
+func _warm(js: String, spell: Dictionary) -> void:
+	var key := js.md5_text()
+	if _warmed.has(key):
+		return
+	if _warmed.size() > 200:
+		_warmed.clear()
+	_warmed[key] = true
+	SpellLook.warm(spell, g().main)
+
+
+## Sends the generated sound files of a spell once (the others cannot reach this spell server).
+func _send_sounds(spell: Dictionary) -> void:
+	var sid := SpellSounds.id_of(spell)
+	if sid == "" or _sent_sounds.has(sid) or SpellSounds.I == null:
+		return
+	var blob: PackedByteArray = SpellSounds.I.pack_bytes(sid)
+	if blob.is_empty():
+		return   # not made or not downloaded yet: try again at the next cast
+	_sent_sounds[sid] = true
+	if is_host:
+		_to_all(&"rsounds", [sid, blob])
+	else:
+		rsounds.rpc_id(1, sid, blob)
+
+
+## The sound files of a spell (blob from SpellSounds.pack_bytes). Clients send to the host, which
+## checks, keeps and forwards them; unpack_bytes validates every file.
+@rpc("any_peer", "call_remote", "reliable")
+func rsounds(sid: String, blob: PackedByteArray) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if SpellSounds.I == null or not SpellSounds.valid_id(sid) or blob.size() > SpellSounds.MAX_PACK + 64:
+		return
+	if is_host:
+		if not info.has(id) or not _allow(id, "sounds") or int(_got_sounds.get(id, 0)) >= MAX_SOUND_IDS:
+			return
+		_got_sounds[id] = int(_got_sounds.get(id, 0)) + 1
+		if SpellSounds.I.unpack_bytes(sid, blob).is_empty():
+			return
+		if not _sent_sounds.has(sid):
+			_sent_sounds[sid] = true
+			_to_all(&"rsounds", [sid, blob], id)
+	elif id == 1:
+		SpellSounds.I.unpack_bytes(sid, blob)
+
+
+# ================================================================ time of day
+## Host: the sky to one player (to = peer) or everybody (to = 0).
+func _send_sky(to: int, instant: bool) -> void:
+	_sky_t = SKY_EVERY
+	var w = g().main.get("world") if g().main else null
+	if not is_host or not active or w == null:
+		return
+	var args := [float(w.time_of_day), bool(w.get("_cycle")), float(w.get("_minutes_per_day")), g().time_choice, instant]
+	if to > 0:
+		callv(&"rpc_id", [to, &"sky"] + args)
+	else:
+		_to_all(&"sky", args)
+
+
+## Host -> clients: the hour and the day/night cycle. instant on join, else the sky eases to it.
+@rpc("authority", "call_remote", "reliable")
+func sky(hour: float, cycle: bool, minutes_per_day: float, choice: String, instant: bool) -> void:
+	_last_host_msg = now()
+	var w = g().main.get("world") if g().main else null
+	if w == null or not is_finite(hour) or not is_finite(minutes_per_day):
+		return
+	hour = fposmod(hour, 24.0)
+	w.set_cycle(cycle, clampf(minutes_per_day, 1.0, 1440.0))
+	var diff := absf(fposmod(hour - float(w.time_of_day) + 12.0, 24.0) - 12.0)
+	if instant or diff > 0.02:
+		w.set_time_of_day(hour, instant)
+	if choice in Game.TIME_CHOICES:
+		g().time_choice = choice
+	g().ui.lobby_refresh()
