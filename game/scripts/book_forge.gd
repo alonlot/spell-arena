@@ -46,10 +46,11 @@ func setup(p: Player, book: Node3D) -> void:
 	_glow_mat.no_depth_test = false
 	_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# a glow at the page's edges; the middle stays clear so the ink can be read
+	# a soft ring: clear in the middle (the ink stays readable), brightest near the page's border,
+	# fading out to nothing at the quad's edge (no hard frame)
 	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 0))
-	g.set_color(1, Color(1, 1, 1, 1))
-	g.add_point(0.62, Color(1, 1, 1, 0))
+	g.offsets = PackedFloat32Array([0.0, 0.5, 0.78, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
 	tex.fill = GradientTexture2D.FILL_RADIAL
@@ -62,7 +63,7 @@ func setup(p: Player, book: Node3D) -> void:
 	for s in [-1.0, 1.0]:
 		var q := MeshInstance3D.new()
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.2, 0.27)
+		qm.size = Vector2(0.23, 0.31)
 		q.mesh = qm
 		q.material_override = _glow_mat
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

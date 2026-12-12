@@ -70,11 +70,14 @@ func _run() -> void:
 	g.tutorial._go(Tutorial.STEPS.find("forge"))
 	await _wait(0.5)
 	g.on_spoken("a ball of fire that burns everything", "typed")
-	await _wait(2.6)
+	await _wait(3.6)
 	await _shot("forge")
 	_release = true
 	await _wait(0.3)
 	await _shot("bind")
+	if OS.get_cmdline_user_args().has("--glow"):
+		quit(0)   # --glow: only the forge and bind shots
+		return
 	await _wait(1.2)
 	g.stop_tutorial(false)
 	g.trade.set_process(false)   # no network game here: keep the offer on screen
