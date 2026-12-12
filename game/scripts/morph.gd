@@ -10,8 +10,9 @@ extends RefCounted
 ##   tentacles      attack: grab the aimed foe and pull it in
 ##   extra_arms     every spell is cast a second time at half strength
 ## The parts are real models (MorphParts) on the character's bones; everybody sees them. The local
-## player has no body, so it gets a shadow-only body with the parts (they show in its shadow) and
-## first-person parts at the edges of the view (wing tips, the striking tail, claws on the fists).
+## player's parts sit on its third-person body (Player.body: every camera but its own draws them, and
+## their shadow shows in first person), plus first-person parts in the own view (wing edges, the
+## striking tail, claws on the fists).
 ## Network: the spell plays on every computer, so every computer grows the same parts. Flight and
 ## climbing are the owner's movement. Charge and grab go to the host (MP.send_ability), which applies
 ## them; the tail and the claws hit on the host (Actor ignores damage elsewhere).
@@ -24,7 +25,6 @@ const STING_EVERY := 1.2
 const STING_RANGE := 5.5
 const CHARGE_TIME := 0.45
 const GRAB_RANGE := 15.0
-const WING_REST := [1.45, 0.2, 2.2, -0.3, 0.8]   # elev, sweep, elbow, wrist, twist (see MorphParts.Wing.pose)
 
 var kinds: SpellKinds
 var actor: Actor
@@ -36,8 +36,8 @@ var dur := 20.0
 var flying := false
 var climbing := false
 var local := false
-var rig: Node3D               # the body the parts sit on (the actor's rig, or the shadow body of the local player)
-var shadow_body: Rig
+var rig: Node3D               # the body the parts sit on (the actor's rig, Player.body for the local player)
+var shadow_body: Rig          # old: always null now (the local player has a real body)
 var root: Node3D              # third-person parts
 var fp: Node3D                # first-person parts (local player)
 var c1 := Color.WHITE
@@ -49,17 +49,21 @@ var mat_chitin: Material
 var mat_horn: Material
 var mat_skin: Material
 var style := "arcane"
-var wings: Array = []         # MorphParts.Wing (third person)
-var fp_wings: Array = []
-var wing_pose := [1.3, 0.0, 1.7, 0.9, 0.9]   # elev, sweep, elbow, wrist, twist
+var wings: Array = []         # MorphParts.Wing (everybody sees them, the player too when they come into view)
+var fp_wings: Array = []      # old: none now (the real wings show in first person when they swing into view)
+var wing_open := 0.0          # 0 folded at rest .. 1 spread for flight
+var wing_beat := 0.0          # flap amplitude (0 = glide)
 var flap := 0.0
+var _reach := 0.0
 var tail: MorphParts.Chain
-var fp_tail: MorphParts.Chain
+var fp_tail: MorphParts.Chain # old: none now (the real tail strikes over the player's head)
+var sting_drop: Node3D
 var sting_t := 1.0
 var strike := -1.0            # time since a sting started (-1 = none)
 var strike_target: Actor
 var strike_hit := false
 var claws: Array = []
+var fp_claws: Array = []      # {mi, side, k, hand}: placed in view space every frame (_tick_fp_claws)
 var horns: Node3D
 var legs: Array = []          # {femur, tibia, hip, foot, plant, lift, from, side, k}
 var tents: Array = []         # MorphParts.Tentacle
@@ -136,13 +140,8 @@ func has(part: String) -> bool:
 # ---------------------------------------------------------------- building
 func _build() -> void:
 	if local:
-		# the local player has no body: a shadow-only one carries the parts (seen in the shadow)
-		var robes: Array = RemotePlayer.ROBES
-		var row: Array = robes[absi(Game.I.mp.my_id()) % robes.size()]
-		shadow_body = Rig.make("wizard", Color(row[0]), Color(row[1]), "staff")
-		actor.add_child(shadow_body)
-		rig = shadow_body
 		var pl: Player = actor
+		rig = pl.body if pl.body else pl
 		fp = Node3D.new()
 		pl.fp_root().add_child(fp)
 	else:
@@ -164,12 +163,10 @@ func _build() -> void:
 			"tentacles": _build_tentacles()
 			"extra_arms": _build_arms()
 	if local:
-		for mi in shadow_body.find_children("*", "MeshInstance3D", true, false):
-			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		for gi in root.find_children("*", "GeometryInstance3D", true, false):
-			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		for gi in fp.find_children("*", "GeometryInstance3D", true, false):
 			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# the parts on the body: drawn by every camera but the player's own; the first-person ones only there
+		(actor as Player).refresh_layers()
 	root.scale = Vector3.ONE * 0.05
 
 
@@ -178,52 +175,62 @@ func _wing_style() -> String:
 
 
 func _build_wings() -> void:
+	var heat := 1.0 if style == "fire" else (0.45 if style in GLOWY else 0.0)
+	var wc1 := c1
+	var wc2 := c2
+	if style == "fire":
+		# a phoenix: crimson at the root, orange, gold toward burning tips
+		wc1 = c1.lerp(Color(0.7, 0.1, 0.04), 0.45)
+		wc2 = c2.lerp(Color(1.0, 0.85, 0.45), 0.25)
 	for s in [1.0, -1.0]:
-		var w := MorphParts.Wing.new(s, _wing_style(), c1, c2, c3, mat_feather, 1.15)
+		var w := MorphParts.Wing.new(s, _wing_style(), wc1, wc2, c3, mat_feather, 1.15)
+		w.set_heat(heat)
 		root.add_child(w.node)
 		wings.append(w)
-		if fp:
-			var fw := MorphParts.Wing.new(s, _wing_style(), c1, c2, c3, mat_feather, 0.8)
-			fp.add_child(fw.node)
-			fp_wings.append(fw)
+		# the wings are drawn in the player's own view too (they come into it as they beat)
+		w.node.set_meta("own_layer", true)
 
 
-const TAIL_LENS := [0.26, 0.25, 0.23, 0.22, 0.21, 0.2, 0.18, 0.17, 0.16, 0.14]
-const TAIL_RAD := [0.1, 0.095, 0.09, 0.085, 0.08, 0.075, 0.07, 0.065, 0.06, 0.055, 0.05]
-const TAIL_IDLE := [105.0, -18.0, -20.0, -22.0, -24.0, -26.0, -26.0, -24.0, -22.0, -20.0]
-const TAIL_STRIKE := [0.0, -16.0, -16.0, -16.0, -16.0, -14.0, -12.0, -10.0, -8.0, -6.0]
+## The scorpion tail: six chitin segments (longer and thicker toward the end, like a real one), then the
+## telson. TAIL_IDLE / TAIL_STRIKE: each joint's bend in degrees (the first from straight up).
+const TAIL_LENS := [0.27, 0.27, 0.28, 0.3, 0.31, 0.33]
+const TAIL_RAD := [0.105, 0.098, 0.092, 0.088, 0.086, 0.085, 0.08]
+const TAIL_IDLE := [98.0, -24.0, -30.0, -33.0, -34.0, -32.0, -36.0]
+const TAIL_COCK := [104.0, -28.0, -36.0, -39.0, -40.0, -38.0, -50.0]
+const TAIL_STRIKE := [18.0, -10.0, -12.0, -12.0, -12.0, -10.0, -18.0]
 
 
 func _tail_chain(scale: float) -> MorphParts.Chain:
 	var lens: Array = TAIL_LENS.map(func(x: float) -> float: return x * scale)
 	var rad: Array = TAIL_RAD.map(func(x: float) -> float: return x * scale)
-	var ch := MorphParts.Chain.new(lens, rad, mat_chitin, c1.darkened(0.15), c2, "plate")
-	# the stinger: a bulb and a curved spike
+	# dark glossy carapace, the underside and the joints in the element's color
+	var shell := c1.darkened(0.82).lerp(Color(0.05, 0.04, 0.035), 0.5)
+	var tint_c := c1.lerp(c2, 0.3)
+	var ch := MorphParts.Chain.new(lens, rad, mat_chitin, shell, tint_c, "scorpion")
 	var last: Node3D = ch.joints[ch.joints.size() - 1]
 	var end := Node3D.new()
-	end.position = Vector3(0, float(lens[lens.size() - 1]), 0)
+	end.position = Vector3(0, float(lens[lens.size() - 1]) * 0.97, 0)
 	last.add_child(end)
-	var bulb := MeshInstance3D.new()
-	var bpts := [Vector3(0, -0.02, 0), Vector3(0, 0.06, 0), Vector3(0, 0.14, 0), Vector3(0, 0.2, 0)]
-	bulb.mesh = MorphParts.tube(bpts.map(func(v: Vector3) -> Vector3: return v * scale), [0.05 * scale, 0.1 * scale, 0.09 * scale, 0.03 * scale], 10, c2, c1)
-	bulb.material_override = mat_chitin
-	end.add_child(bulb)
-	var spike := MeshInstance3D.new()
-	spike.mesh = MorphParts.claw(0.3 * scale, 0.035 * scale, 1.4, c3.lerp(c2, 0.3), c3)
-	spike.material_override = mat_horn
-	spike.position = Vector3(0, 0.18 * scale, 0)
-	spike.rotation.x = -0.3
-	end.add_child(spike)
+	var telson := MorphParts.stinger(scale, shell, tint_c, c3.lerp(c2, 0.3), mat_chitin, mat_horn)
+	end.add_child(telson)
+	ch.joints.append(end)
+	ch.lengths.append(float((telson.get_meta("tip") as Vector3).length()))
+	sting_drop = telson.get_meta("drop")
 	return ch
 
 
 func _build_tail() -> void:
-	tail = _tail_chain(1.0)
+	tail = _tail_chain(1.15)
 	root.add_child(tail.root)
-	if fp:
-		fp_tail = _tail_chain(0.55)
-		fp.add_child(fp_tail.root)
-		fp_tail.root.visible = false
+	# seen by the player too: it arches over the head and strikes past it into the view
+	tail.root.set_meta("own_layer", true)
+	if style in GLOWY or style == "poison":
+		var l := OmniLight3D.new()
+		l.light_color = c3.lerp(c2, 0.3)
+		l.light_energy = 0.6
+		l.omni_range = 1.6
+		l.shadow_enabled = false
+		sting_drop.add_child(l)
 
 
 func _bone_attach(bone: String) -> BoneAttachment3D:
@@ -255,6 +262,21 @@ func _bone_holder(bone: String, off: Vector3) -> Node3D:
 	return h
 
 
+## Claws: dark keratin at the root, pale and sharp at the point, a little flat like blades.
+func _claw_mesh(l: float, r: float, bend: float) -> ArrayMesh:
+	var pts: Array = []
+	var rad: Array = []
+	var n := 12
+	for i in n:
+		var t := float(i) / (n - 1)
+		var a := t * bend
+		pts.append(Vector3(0, sin(a) / maxf(bend, 0.01) * l, -(1.0 - cos(a)) / maxf(bend, 0.01) * l))
+		rad.append(r * pow(1.0 - t, 0.7) + 0.0015)
+	var root_c := Color(0.1, 0.08, 0.07).lerp(c1.darkened(0.6), 0.25)
+	var tip_c := Color(0.86, 0.8, 0.68).lerp(c3, 0.15)
+	return MorphParts.tube(pts, rad, 10, root_c, tip_c, true, 0.55)
+
+
 func _build_claws() -> void:
 	for side in [1.0, -1.0]:
 		var h := _bone_holder("hand_r" if side > 0.0 else "hand_l", Vector3.ZERO)
@@ -263,7 +285,7 @@ func _build_claws() -> void:
 		# in the rest pose (T-pose, palms down) the fingers point out to the side: claws follow them
 		for k in 3:
 			var mi := MeshInstance3D.new()
-			mi.mesh = MorphParts.claw(0.26, 0.022, 0.9, c1.lerp(Color(0.9, 0.88, 0.8), 0.5), c3)
+			mi.mesh = _claw_mesh(0.24, 0.026, 1.1)
 			mi.material_override = mat_horn
 			# body frame: right hand fingers along +X
 			var y := Basis(Vector3(0, 0, 1), -PI / 2.0 * side)          # mesh +Y -> out along the fingers
@@ -276,15 +298,32 @@ func _build_claws() -> void:
 			var hand: Node3D = pl.fp_hand(side > 0.0)
 			for k in 3:
 				var mi := MeshInstance3D.new()
-				mi.mesh = MorphParts.claw(0.17, 0.012, 0.8, c1.lerp(Color(0.9, 0.88, 0.8), 0.5), c3)
+				mi.mesh = _claw_mesh(0.17, 0.018, 1.2)
 				mi.material_override = mat_horn
-				# out of the knuckles, forward and a little up, like blades past the fist
-				var fwd := Vector3(0.12 * side, 0.3, -1.0).normalized()
-				var b := MorphParts._basis_y(fwd)
-				mi.transform = Transform3D(b, Vector3(0.045 * side, 0.03 - k * 0.02, -0.025))
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				hand.add_child(mi)
 				claws.append(mi)
+				fp_claws.append({mi = mi, side = side, k = k, hand = hand})
+
+
+## First-person claws: out of the knuckles of each fist, forward, outward and a little up, curving down
+## like a cat's, so they show beside the staff and the book.
+func _tick_fp_claws(grow: float) -> void:
+	var pl: Player = actor
+	var cb := pl.camera.global_basis.orthonormalized()
+	for e2 in fp_claws:
+		var mi: MeshInstance3D = e2.mi
+		var hand: Node3D = e2.hand
+		if not is_instance_valid(mi) or not is_instance_valid(hand):
+			continue
+		var side: float = e2.side
+		var k: int = e2.k
+		var dir := (cb * Vector3(0.95 * side, 0.65 - k * 0.14, -0.7)).normalized()
+		var up := cb.y
+		var z := (up - dir * up.dot(dir)).normalized()
+		var b := Basis(dir.cross(z), dir, z).scaled_local(Vector3.ONE * maxf(grow, 0.01))
+		var o: Vector3 = hand.global_position + cb * Vector3(0.05 * side, 0.05 - k * 0.022, -0.02)
+		mi.global_transform = Transform3D(b, o)
 
 
 func _build_horns() -> void:
@@ -295,15 +334,29 @@ func _build_horns() -> void:
 	horns = h
 	for side in [1.0, -1.0]:
 		var mi := MeshInstance3D.new()
-		mi.mesh = MorphParts.horn(side, 2.6, 0.55, 0.06, c1.lerp(Color(0.85, 0.8, 0.7), 0.4), c3)
+		# dark at the root, ivory toward the point, a breath of the element's color
+		mi.mesh = MorphParts.horn(side, 2.7, 0.62, 0.07, Color(0.16, 0.12, 0.1).lerp(c1.darkened(0.5), 0.2),
+			Color(0.88, 0.82, 0.7).lerp(c3, 0.12))
 		mi.material_override = mat_horn
 		h.add_child(mi)
 
 
+## A spider leg segment: a chitin plate like the tail's for the thigh, a long tapering shin with a
+## hooked tip. Dark shell, the element's color on the joints and the underside.
 func _leg_mesh(l: float, r0: float, r1: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = MorphParts.tube([Vector3.ZERO, Vector3(0, l * 0.15, 0), Vector3(0, l * 0.6, 0), Vector3(0, l, 0)], [r0, r0 * 1.15, (r0 + r1) * 0.55, r1], 8,
-		c1.darkened(0.2), c2.lerp(c1, 0.5))
+	var shell := c1.darkened(0.82).lerp(Color(0.05, 0.04, 0.035), 0.5)
+	var tint_c := c1.lerp(c2, 0.3)
+	if r1 > 0.02:
+		mi.mesh = MorphParts.tail_segment(l, r0, r1, shell, tint_c, 0.0)
+	else:
+		var pts: Array = []
+		var rad: Array = []
+		for i in 9:
+			var t := i / 8.0
+			pts.append(Vector3(0, t * l, -sin(t * PI) * 0.05 * l - t * t * t * 0.06 * l))
+			rad.append(lerpf(r0, r1, pow(t, 0.8)) * (1.0 + 0.25 * maxf(0.0, sin(t * PI * 5.0)) * (1.0 - t)))
+		mi.mesh = MorphParts.tube(pts, rad, 10, shell, shell.lerp(tint_c, 0.5), true, 0.85)
 	mi.material_override = mat_chitin
 	root.add_child(mi)
 	return mi
@@ -317,12 +370,10 @@ func _build_legs() -> void:
 				plant = Vector3.INF, from = Vector3.ZERO, lift = 1.0, phase = 0.5 * float((k + (1 if side > 0.0 else 0)) % 2),
 				hip = Vector3(side * 0.14, -0.05, 0.1 + k * 0.08), knee = Vector3.ZERO}
 			var joint := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.06
-			sm.height = 0.12
-			sm.radial_segments = 8
-			sm.rings = 4
-			joint.mesh = sm
+			# the knee: a dark knuckle of chitin (a short fat tube, so it carries the palette)
+			var shell := c1.darkened(0.82).lerp(Color(0.05, 0.04, 0.035), 0.5)
+			joint.mesh = MorphParts.tube([Vector3(0, -0.06, 0), Vector3(0, -0.02, 0), Vector3(0, 0.03, 0), Vector3(0, 0.06, 0)],
+				[0.035, 0.062, 0.06, 0.03], 10, shell, shell.lerp(c1, 0.35), true)
 			joint.material_override = mat_chitin
 			root.add_child(joint)
 			leg.joint = joint
@@ -422,15 +473,13 @@ func tick(dt: float) -> bool:
 	var B := body_basis()
 	var sc := grow * actor.size_scale
 	root.global_transform = Transform3D(B.scaled(Vector3.ONE * maxf(sc, 0.01)), actor.global_position)
-	if shadow_body:
-		var pl: Player = actor
-		shadow_body.rotation.y = 0.0
-		shadow_body.animate(dt, Vector2(actor.velocity.x, actor.velocity.z).length(), actor.alive, pl.is_on_floor())
 	if horns:
 		horns.scale = Vector3.ONE * maxf(grow, 0.01)
 	for c in claws:
 		if is_instance_valid(c):
 			c.scale = Vector3.ONE * maxf(grow, 0.01)
+	if not fp_claws.is_empty():
+		_tick_fp_claws(grow)
 	var inv := root.global_transform.affine_inverse()
 	if not wings.is_empty():
 		_tick_wings(dt, inv)
@@ -448,7 +497,30 @@ func tick(dt: float) -> bool:
 		ability_cd[k] -= dt
 	if fp:
 		fp.visible = actor.alive
+		_fp_layers()
 	return true
+
+
+var _fp_seen := -1
+
+
+## The player's own view shows the real wings and tail (they beat and strike into it), except when
+## looking down, where their roots would hang in the air without the body (hidden from that camera).
+func _fp_layers() -> void:
+	var pl: Player = actor
+	var see := 1 if pl.pitch > -0.55 else 0
+	if see == _fp_seen:
+		return
+	_fp_seen = see
+	var mask := 1 if see == 1 else Player.BODY_LAYER
+	var nodes: Array = []
+	for w in wings:
+		nodes.append((w as MorphParts.Wing).node)
+	if tail:
+		nodes.append(tail.root)
+	for n in nodes:
+		for vi in (n as Node).find_children("*", "VisualInstance3D", true, false):
+			(vi as VisualInstance3D).layers = mask
 
 
 # ---- wings
@@ -464,54 +536,55 @@ func _tick_wings(dt: float, inv: Transform3D) -> void:
 	else:
 		on_floor = air_height() < 0.5 and absf(_vel.y) < 1.5
 	var up := _vel.y > 0.6 or (local and climbing)
-	var target: Array
+	var hs := Vector2(_vel.x, _vel.z).length()
+	var open_t := 0.0
+	var beat_t := 0.0
+	var rate := 0.0
 	if on_floor:
 		flying = false
-		var hs := Vector2(_vel.x, _vel.z).length()
-		var b := sin(t * 1.6) * 0.04
-		# held half open, feathers hanging: the wings read from behind and frame the first-person view
-		target = [float(WING_REST[0]) + b, WING_REST[1], float(WING_REST[2]) + hs * 0.02, WING_REST[3], WING_REST[4]]
+		# folded up and back; running lifts them a little
+		open_t = clampf((hs - 3.0) * 0.03, 0.0, 0.15)
+		rate = 0.5
 	elif up:
 		flying = true
-		flap += dt * TAU * 2.3
-		var s := sin(flap)
-		target = [0.3 + 0.75 * s, 0.12 + 0.12 * cos(flap), 0.2 + 0.45 * maxf(0.0, -cos(flap)) , 0.25 + 0.25 * maxf(0.0, -cos(flap)), 0.0]
-		if wing_pose[0] > target[0] + 0.5:
-			target[0] = wing_pose[0] - 0.01
-		if cos(flap) > 0.97 and _sound_t <= 0.0:
-			_sound_t = 0.3
-			Game.I.audio.sfx("whoosh", actor.center(), 0.45, 0.6)
+		open_t = 1.0
+		beat_t = 1.0
+		rate = 2.3
 	else:
+		# gliding: spread, a slow lazy beat now and then
 		flying = true
-		target = [0.1 + sin(t * 2.7) * 0.04, 0.1, 0.12, 0.3, 0.0]
+		open_t = 1.0
+		beat_t = 0.18
+		rate = 0.7
+	wing_open = move_toward(wing_open, open_t, dt * (3.2 if open_t > wing_open else 1.8))
+	wing_beat = lerpf(wing_beat, beat_t, minf(1.0, dt * 5.0))
+	var prev := flap
+	flap += dt * TAU * rate
+	if up and fmod(prev, TAU) < PI * 0.5 and fmod(flap, TAU) >= PI * 0.5 and _sound_t <= 0.0:
+		_sound_t = 0.3
+		Game.I.audio.sfx("whoosh", actor.center(), 0.45, 0.6)
 	_sound_t -= dt
-	var k := minf(1.0, dt * (14.0 if up else 6.0))
-	for i in 5:
-		wing_pose[i] = lerpf(wing_pose[i], target[i], k)
 	var back := _bone_pos("spine_03", Vector3(0, 1.4, 0))
 	var bl := inv * back
+	# in the player's own view the downstroke sweeps further forward: the wing tips flash into the
+	# lower corners with each beat (other cameras see the normal stroke)
+	_reach = move_toward(_reach, 1.0 if local and flying and (actor as Player).fp_view() else 0.0, dt * 3.0)
+	var reach := _reach
 	for w in wings:
 		var ww: MorphParts.Wing = w
-		ww.node.position = bl + Vector3(0.1 * ww.side, 0.02, 0.12)
-		ww.pose(wing_pose[0], wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
+		ww.node.position = bl + Vector3(0.1 * ww.side, 0.04, 0.12)
+		ww.pose_flight(wing_open, wing_beat, flap, t, reach)
 	if style == "fire" and randf() < 0.5 and not wings.is_empty():
 		# burning feathers shed embers
 		var ww: MorphParts.Wing = wings[randi() % 2]
 		if not ww.tips.is_empty():
 			var p: Vector3 = ww.node.global_transform * (ww.tips[randi() % ww.tips.size()] as Vector3)
-			Game.I.vfx.flame(p, Vector3(randf() - 0.5, 1.2, randf() - 0.5), c1.lerp(c3, randf()), randf_range(0.15, 0.3), 0.45, 1.2, 0.3)
+			Game.I.vfx.flame(p, Vector3(randf() - 0.5, 1.2, randf() - 0.5), c1.lerp(c3, randf()), randf_range(0.12, 0.24), 0.45, 1.2, 0.3)
 	elif randf() < 0.15 and not wings.is_empty():
 		var ww: MorphParts.Wing = wings[randi() % 2]
 		if not ww.tips.is_empty():
 			var p: Vector3 = ww.node.global_transform * (ww.tips[randi() % ww.tips.size()] as Vector3)
 			Game.I.vfx.glow(p, Vector3(0, -0.3, 0), c3, 0.05, 0.7, 0.6)
-	if fp:
-		# first person: the wings sit beside and behind the view; the hand feathers sweep in at the edges
-		for w in fp_wings:
-			var fw: MorphParts.Wing = w
-			# turned forward above the shoulders: the arm stays out of view, the outer feathers arch in at the upper edges
-			fw.node.transform = Transform3D(Basis(Vector3.UP, fw.side * 1.6), Vector3(0.35 * fw.side, 0.2, -0.1))
-			fw.pose(wing_pose[0] - 0.4, wing_pose[1], wing_pose[2], wing_pose[3], t, wing_pose[4])
 
 
 ## Player movement with wings or spider legs. Called by Player.tick before it moves. Returns the
@@ -547,26 +620,41 @@ func player_move(dt: float, input_dir: Vector2, jump: bool, accel: float) -> flo
 
 
 # ---- scorpion tail
-func _tail_pose(ch: MorphParts.Chain, k: float, aim_yaw: float, aim_pitch: float) -> void:
-	for i in ch.joints.size():
-		var a := deg_to_rad(lerpf(float(TAIL_IDLE[i]), float(TAIL_STRIKE[i]), k))
+## k: 0 rest .. 1 struck out; cock: 0..1 the curl tightens before the strike; each joint lags a little
+## behind the one before (a whip), and the rest pose sways and breathes.
+func _tail_pose(ch: MorphParts.Chain, st: float, aim_yaw: float, aim_pitch: float) -> void:
+	var hs := Vector2(_vel.x, _vel.z).length()
+	var n := ch.joints.size()
+	for i in n:
+		var k := 0.0
+		var cock := 0.0
+		if st >= 0.0:
+			var ti := st - i * 0.012
+			cock = clampf(ti / 0.05, 0.0, 1.0) * (1.0 - clampf((ti - 0.05) / 0.04, 0.0, 1.0))
+			k = clampf((ti - 0.05) / 0.08, 0.0, 1.0) if ti < 0.24 else maxf(0.0, 1.0 - (ti - 0.24) / 0.35)
+			k = k * k * (3.0 - 2.0 * k)
+		var idle_a := lerpf(float(TAIL_IDLE[i]), float(TAIL_COCK[i]), cock)
+		var a := deg_to_rad(lerpf(idle_a, float(TAIL_STRIKE[i]), k))
+		var rest := 1.0 - k
+		# a slow wave runs up the tail; walking adds a bob
+		var wave := sin(t * 1.9 - i * 0.55) * (0.035 + 0.012 * i) * rest
+		var bob := sin(t * 9.0 - i * 0.7) * 0.02 * clampf(hs / 5.0, 0.0, 1.0) * rest
+		var lat := sin(t * 1.3 - i * 0.6) * 0.045 * rest
 		var j: Node3D = ch.joints[i]
 		if i == 0:
-			j.transform.basis = Basis(Vector3.UP, aim_yaw * k) * Basis(Vector3.RIGHT, a + aim_pitch * k)
+			j.transform.basis = Basis(Vector3.UP, aim_yaw * k + lat * 2.0) * Basis(Vector3.RIGHT, a + aim_pitch * k + wave)
 		else:
-			j.transform.basis = Basis(Vector3.RIGHT, a + sin(t * 2.0 + i * 0.7) * 0.03 * (1.0 - k))
+			j.transform.basis = Basis(Vector3.FORWARD, lat) * Basis(Vector3.RIGHT, a + wave + bob)
 
 
 func _tick_tail(dt: float, inv: Transform3D) -> void:
 	var pel := _bone_pos("pelvis", Vector3(0, 1.0, 0))
-	tail.root.position = inv * pel + Vector3(0, 0.02, 0.16)
+	tail.root.position = inv * pel + Vector3(0, 0.04, 0.17)
 	sting_t -= dt
-	var k := 0.0
 	var aim_yaw := 0.0
 	var aim_pitch := 0.0
 	if strike >= 0.0:
 		strike += dt
-		k = minf(1.0, strike / 0.13) if strike < 0.2 else maxf(0.0, 1.0 - (strike - 0.2) / 0.35)
 		if is_instance_valid(strike_target):
 			var to: Vector3 = body_basis().inverse() * (strike_target.center() - actor.center())
 			aim_yaw = clampf(atan2(-to.x, -to.z), -1.2, 1.2)
@@ -585,12 +673,13 @@ func _tick_tail(dt: float, inv: Transform3D) -> void:
 			strike_target = tg
 			sting_t = STING_EVERY
 			Game.I.audio.sfx("whoosh", actor.center() + Vector3(0, 1, 0), 0.5, 1.6)
-	_tail_pose(tail, k, aim_yaw, aim_pitch)
-	if fp_tail:
-		fp_tail.root.visible = strike >= 0.0
-		if strike >= 0.0:
-			fp_tail.root.transform = Transform3D(Basis(Vector3.UP, aim_yaw * 0.5), Vector3(0.3, -0.5, 0.3))   # from behind the right shoulder into the view
-			_tail_pose(fp_tail, k, 0.0, 0.0)
+	_tail_pose(tail, strike, aim_yaw, aim_pitch)
+	if is_instance_valid(sting_drop):
+		# the venom drop pulses, swells before a sting and now and then drips
+		var pulse := 1.0 + 0.15 * sin(t * 6.0) + (0.6 if strike >= 0.0 and strike < 0.2 else 0.0)
+		sting_drop.scale = Vector3.ONE * pulse
+		if randf() < dt * 1.2:
+			Game.I.vfx.glow(sting_drop.global_position, Vector3(0, -1.2, 0), c3.lerp(c2, 0.3), 0.03, 0.6, 0.9)
 
 
 func _sting_target() -> Actor:
@@ -612,6 +701,8 @@ func _sting_hit() -> void:
 	if not is_instance_valid(a) or not a.alive:
 		return
 	var tip := tail.tip() if tail else actor.center()
+	if is_instance_valid(sting_drop):
+		tip = sting_drop.global_position
 	var p := a.center()
 	kinds.sp.fx.bolt(tip, p, c3, 0.04, 0.15, false)
 	Game.I.vfx.burst(p, 16, c3, c1, 4.0, 0.25, 0.4)
@@ -859,10 +950,11 @@ func run_ability(kind: String, aim: Dictionary) -> void:
 					kinds.stats.grabs = int(kinds.stats.get("grabs", 0)) + 1})
 
 
-## The visible tentacle of the local player's grab (its own body is only a shadow).
+## The tentacle of the local player's grab as seen in its own view (the body's tentacle reaches too).
 func _fp_grab(point: Vector3) -> void:
 	var tn := MorphParts.Tentacle.new(c1, c2.lerp(c3, 0.3), 0.06, mat_skin)
 	tn.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tn.node.layers = Player.FP_LAYER
 	kinds.add_child(tn.node)
 	var pl: Player = actor
 	var life := {t = 0.0}
@@ -949,8 +1041,6 @@ func finish(_instant: bool) -> void:
 		root.queue_free()
 	if is_instance_valid(fp):
 		fp.queue_free()
-	if is_instance_valid(shadow_body):
-		shadow_body.queue_free()
 	for c in claws:
 		if is_instance_valid(c):
 			c.queue_free()

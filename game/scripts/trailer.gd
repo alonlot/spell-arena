@@ -15,8 +15,6 @@ var cam: Camera3D
 var keys: Array = []          # [t, pos, look]
 var events: Array = []        # [t, callable]
 var _ev := 0
-var hero: Rig
-var hero_walk := 0.0
 var spells := {}
 var still_t := -1.0
 var still_out := ""
@@ -63,10 +61,6 @@ func _process(dt: float) -> void:
 	while _ev < events.size() and t >= float(events[_ev][0]):
 		(events[_ev][1] as Callable).call()
 		_ev += 1
-	if hero:
-		hero.global_position = p.global_position
-		hero.global_rotation = Vector3(0, p.yaw + PI, 0)
-		hero.animate(dt, hero_walk, true, true)
 	if ext:
 		_camera()
 	if still_t >= 0.0 and t >= still_t:
@@ -124,6 +118,8 @@ func _look(pos: Vector3, look: Vector3) -> void:
 	cam.current = true
 
 
+## The trailer camera (on) or the player's own eyes (off). The trailer camera draws the player's body
+## (Player.body) and never the first-person arms (Player render layers).
 func _external(on: bool) -> void:
 	var g := Game.I
 	ext = on
@@ -158,15 +154,6 @@ func _aim(at: Vector3) -> void:
 	p.pitch = atan2(d.y, Vector2(d.x, d.z).length())
 
 
-func _hero() -> void:
-	if hero:
-		return
-	hero = Rig.make("wizard", Color("2b3f78"), Color("d8b060"), "staff")
-	Game.I.main.add_child(hero)
-	for gi in hero.find_children("*", "GeometryInstance3D", true, false):
-		(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-
-
 func _spell(k: String) -> Dictionary:
 	if spells.has(k):
 		return (spells[k] as Dictionary).duplicate(true)
@@ -180,8 +167,6 @@ func _cast(k: String, at: Vector3) -> void:
 	var sp := _spell(k)
 	SpellLook.warm(sp, g.main)
 	var ok := g.cast_spell(sp)
-	if hero:
-		hero.play_cast()
 	print("TRAILER t=%.2f cast %s (%s) ok=%s" % [t, sp.name, sp.get("meaning", ""), ok])
 
 
@@ -261,7 +246,6 @@ func _shot_montage() -> void:
 	dur = 15.0
 	_start("practice", "day")
 	_external(true)
-	_hero()
 	var g := Game.I
 	var sp: Array = g.structures.dummy_spots
 	var c := Vector3.ZERO
@@ -299,7 +283,6 @@ func _shot_kinds() -> void:
 	dur = 13.0
 	_start("practice", "day")
 	_external(true)
-	_hero()
 	var g := Game.I
 	var hp := _g(-2.0, -46.0, 0.0, 12.0)
 	var fdir := Vector3(0, 0, -1)
@@ -322,10 +305,7 @@ func _shot_kinds() -> void:
 	_at(0.3, func(): _cast("mirror", hp + fdir * 10.0 + Vector3(0, 1, 0)))
 	_at(3.5, func(): _cast("legion", hp + fdir * 10.0))
 	_at(6.7, func(): _cast("veil", hp + fdir * 10.0))
-	_at(9.8, func():
-		if hero:
-			hero.visible = false   # the morph draws its own body
-		_cast("phoenix", hp + fdir * 12.0 + Vector3(0, 2, 0)))
+	_at(9.8, func(): _cast("phoenix", hp + fdir * 12.0 + Vector3(0, 2, 0)))
 	_at(10.6, func(): Input.action_press("jump"))
 	_at(12.4, func(): Input.action_release("jump"))
 
@@ -335,7 +315,6 @@ func _shot_battle() -> void:
 	dur = 8.0
 	_start("battle", "day")
 	_external(true)
-	_hero()
 	var gate := _g(0.0, -30.0, 0.0, 14.0)
 	_place(gate + Vector3(0, 0, -1.0), gate + Vector3(0, 1.0, 20.0))
 	for i in 9:
@@ -359,7 +338,6 @@ func _shot_night() -> void:
 	dur = 6.0
 	_start("practice", "night")
 	_external(true)
-	_hero()
 	var v := Vector3(TD.VILLAGE.x, 0, TD.VILLAGE.z)
 	var hp := _g(v.x - 6.0, v.z + 4.0)
 	_place(hp, _g(v.x + 4.0, v.z - 4.0, 1.0))
@@ -411,7 +389,6 @@ func _shot_finale() -> void:
 	dur = 7.0
 	_start("practice", "dusk")
 	_external(true)
-	_hero()
 	var hp := _g(-8.0, -22.0, 0.0, 30.0)
 	_place(hp, YARD)
 	keys = [

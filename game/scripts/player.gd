@@ -4,10 +4,19 @@ extends Actor
 ## The arms are built here (robe sleeves, leather gloves, fingers around the grip). Their motion is
 ## keyed poses plus springs: a charge-up pulls the hands back, a release thrusts them forward with
 ## overshoot, swings follow through. The camera gets spring kicks (cast recoil, blasts) and smooth shake.
+## The player also has a full third-person body (`body`, a Rig like the one other players see): it walks,
+## jumps, casts, swings and reacts to hits. Render layers keep the two apart: the first-person arms are
+## on FP_LAYER, which only the player's own camera draws (new cameras leave it out by default); the body
+## is on BODY_LAYER, which every camera draws except the player's own (its shadow still falls there).
 
 const WALK := 6.5
 const SPRINT := 10.0
 const JUMP := 8.2
+## Render layers: the first-person arms (a bit past the 20 editor layers, so cameras made with the
+## default cull mask never draw them) and the third-person body (layer 20, hidden from the own camera).
+const FP_LAYER := 1 << 20
+const BODY_LAYER := 1 << 19
+const DEFAULT_CULL := 0xFFFFF
 
 var camera: Camera3D
 var pitch := 0.0
@@ -55,6 +64,10 @@ var _kick_v := Vector3.ZERO
 var _shake_t := 0.0
 var _book: Node3D
 var _sprinting := false
+## The third-person body (others' cameras, trailer, screenshots). Its shadow shows in first person too.
+var body: Rig
+var _body_key := ""
+var _body_charging := false
 
 
 func _ready() -> void:
@@ -79,7 +92,9 @@ func _ready() -> void:
 	camera.near = 0.03
 	camera.far = 900.0
 	camera.position.y = height * 0.92
+	camera.cull_mask = (DEFAULT_CULL & ~BODY_LAYER) | FP_LAYER
 	add_child(camera)
+	_build_body()
 	_build_fp()
 
 
@@ -99,6 +114,88 @@ func fp_hand(right: bool) -> Node3D:
 func set_cloak(k: float) -> void:
 	for mi in _fp.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).transparency = 0.75 * k
+	if body:
+		for mi in body.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).transparency = 0.94 * k
+
+
+# ---------------------------------------------------------------- third-person body
+## The robe colors: the same ones the other players see for this player (and the hooded wizard in
+## network games, as they see it).
+func _body_look() -> Array:
+	var mp = Game.I.mp if Game.I else null
+	var id: int = mp.my_id() if mp else 1
+	var robes: Array = RemotePlayer.ROBES
+	var row: Array = robes[absi(id) % robes.size()]
+	var hood: bool = mp != null and mp.active
+	return [Color(row[0]), Color(row[1]), "wizard_hood" if hood else "wizard"]
+
+
+func _build_body() -> void:
+	var look := _body_look()
+	_body_key = "%s|%s|%s" % look
+	if body:
+		body.queue_free()
+	body = Rig.make("wizard", look[0], look[1], weapon.type)
+	body.variant = look[2]
+	body.name = "Body"
+	add_child(body)
+	_body_weapon()
+
+
+## Puts every visual under n on a render layer (FP_LAYER or BODY_LAYER). Nodes with the meta
+## "own_layer" keep theirs (morph wings and tail, which the player's own view may show).
+static func set_layer(n: Node, mask: int) -> void:
+	if n.has_meta("own_layer"):
+		return
+	if n is VisualInstance3D:
+		(n as VisualInstance3D).layers = mask
+	for c in n.get_children():
+		set_layer(c, mask)
+
+
+## After parts were added to the body or the arms (weapons, morph parts): puts them on their layers.
+func refresh_layers() -> void:
+	if body:
+		set_layer(body, BODY_LAYER)
+	if _fp:
+		set_layer(_fp, FP_LAYER)
+
+
+func _body_weapon() -> void:
+	if body == null:
+		return
+	var en = weapon.get("enchant")
+	var col := Color(0, 0, 0, 0)
+	if en is Dictionary and (en.get("colors", []) as Array).size() > 0:
+		col = Color(str(en.colors[0]))
+	body.set_weapon(String(weapon.type), col)
+	set_layer(body, BODY_LAYER)
+
+
+## True while the player's own camera draws the view (first person).
+func fp_view() -> bool:
+	return camera != null and camera.current
+
+
+func _tick_body(dt: float) -> void:
+	if body == null:
+		return
+	var key := "%s|%s|%s" % _body_look()
+	if key != _body_key:
+		_build_body()
+	body.scale = Vector3.ONE * maxf(size_scale, 0.05)
+	if not alive:
+		if body.dead_t < 0.0:
+			body.dead_t = 0.0
+	elif body.dead_t >= 0.0:
+		body.dead_t = -1.0
+		body.position = Vector3.ZERO
+		body.rotation = Vector3.ZERO
+	var hs := Vector2(velocity.x, velocity.z).length()
+	body.windup = 1.0 if _body_charging else 0.0
+	body.look_at_point = eye() + forward() * 10.0
+	body.animate(dt, hs, alive, is_on_floor())
 
 
 # ---------------------------------------------------------------- first-person view builders
@@ -115,6 +212,7 @@ func _build_fp() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_book()
 	set_weapon(weapon)
+	set_layer(_fp, FP_LAYER)
 
 
 ## A capsule from a to b (fingers, thumb).
@@ -322,12 +420,15 @@ func set_weapon(w: Dictionary) -> void:
 	_weapon_node.add_child(_weapon_light)
 	for mi in _weapon_node.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	set_layer(_weapon_node, FP_LAYER)
 	_apply_enchant_look()
+	_body_weapon()
 
 
 func set_enchant(en: Dictionary) -> void:
 	weapon.enchant = en
 	_apply_enchant_look()
+	_body_weapon()
 
 
 func _apply_enchant_look() -> void:
@@ -339,11 +440,18 @@ func _apply_enchant_look() -> void:
 		_weapon_light.light_energy = 0.0
 
 
+## The weapon tip: of the first-person weapon in the own view, else of the body's weapon (so a spell
+## seen from outside leaves the staff).
 func tip_pos() -> Vector3:
+	if body and not fp_view() and alive:
+		return body.tip_pos()
 	return _weapon_node.global_transform * Vector3(0, Weapons.tip_len(weapon.type), 0) if _weapon_node else eye()
 
 
+## Where spells leave: the book hand in the own view, the body's staff tip when seen from outside.
 func hand_pos() -> Vector3:
+	if body and not fp_view() and alive:
+		return body.tip_pos()
 	return _l_pivot.global_position + Vector3(0, 0.1, 0) if _l_pivot else eye()
 
 
@@ -358,11 +466,15 @@ func charge_begin(_dur: float, color: Color) -> void:
 	_charging = true
 	charge_k = 0.0
 	_charge_color = color
+	_body_charging = true
+	if body and body.cast_glow:
+		body.cast_glow.light_color = color
 
 
 func charge_cancel() -> void:
 	_charging = false
 	charge_k = 0.0
+	_body_charging = false
 
 
 ## The spell leaves the hand: both hands thrust forward and spring back, the view kicks up.
@@ -370,6 +482,13 @@ func charge_cancel() -> void:
 func cast_release(power: float) -> void:
 	_charging = false
 	charge_k = 0.0
+	# the body: a charged cast is let go by the rig itself (its wind-up ends), a quick one plays the cast
+	if body:
+		if _body_charging:
+			_body_charging = false
+			body.windup = 0.0
+		else:
+			body.play_cast()
 	var p := 0.5 + power
 	_lp_v += Vector3(0.25, 0.2, -1.4) * p
 	_lr_v += Vector3(-2.2, 0.9, 0.0) * p
@@ -436,6 +555,12 @@ func reset(pos: Vector3) -> void:
 	swing_t = -1.0
 	yaw = 0.0
 	pitch = 0.0
+	_body_charging = false
+	if body:
+		body.dead_t = -1.0
+		body.windup = 0.0
+		body.position = Vector3.ZERO
+		body.rotation = Vector3.ZERO
 
 
 # ---------------------------------------------------------------- combat
@@ -455,6 +580,8 @@ func attack() -> void:
 			attack_cd *= 0.6
 	swing_t = 0.0
 	_struck = false
+	if body:
+		body.play_swing()
 	Game.I.audio.play("bow_draw" if d.kind == "bow" else "swing", eye(), 0.7)
 
 
@@ -514,6 +641,7 @@ func tick(dt: float, input_dir: Vector2, sprint: bool, jump: bool) -> void:
 		if swing_t > float(d.windup) + 0.3:
 			swing_t = -1.0
 	_view(dt)
+	_tick_body(dt)
 
 
 func _view(dt: float) -> void:
@@ -657,7 +785,18 @@ func _view(dt: float) -> void:
 		Game.I.vfx.puff(tip_pos() + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.1, Color(en.colors[0 if randf() < 0.6 else 1]), 0.05, 0.4, Vector3(0, 0.2, 0))
 
 
-func _on_hurt(_dealt: float, _source: Actor) -> void:
+func knockback(dir: Vector3, force: float) -> void:
+	if alive and force != 0.0 and body:
+		body.push(dir, absf(force) / (0.6 if statuses.has("shrink") else 1.0))
+	super.knockback(dir, force)
+
+
+func _on_hurt(_dealt: float, source: Actor) -> void:
+	if body:
+		var dir := Vector3.ZERO
+		if source and is_instance_valid(source):
+			dir = global_position - source.global_position
+		body.hit(dir)
 	Game.I.ui.hurt_flash()
 	Game.I.audio.play("hurt", center(), 0.5)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.2)
