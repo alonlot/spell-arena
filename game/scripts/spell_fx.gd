@@ -451,10 +451,11 @@ func _projectile_particles(p: Dictionary, mode: String, lk: Dictionary) -> void:
 	if mode == "sparks":
 		vfx.streak(pos, Vfx.rand_dir() * 4.0 + back, c, size * 0.25, 0.3, 4.0)
 		return
+	# no dark puffs right in front of the camera when the player throws a big one
+	var cam := _cam()
+	var smoky := cam == null or cam.global_position.distance_to(pos) > size * 2.5 + 2.5
 	if mode == "smoke":
-		# no dark puffs right in front of the camera when the player throws a big one
-		var cam := _cam()
-		if cam == null or cam.global_position.distance_to(pos) > size * 2.5 + 2.5:
+		if smoky:
 			vfx.smoke(pos, back + Vector3(0, 0.5, 0), STYLES.get(p.style, STYLES.arcane).smoke, size * 1.2, 1.0, 0.45)
 		return
 	var style: String = p.style
@@ -513,7 +514,8 @@ func _projectile_particles(p: Dictionary, mode: String, lk: Dictionary) -> void:
 			if randf() < 0.12:
 				vfx.debris("leaf", pos, 1, 2.0, 0.35, 1.6, Vector3.UP, 1.0, c.lerp(Color(0.4, 0.7, 0.2), 0.5))
 		"shadow", "void":
-			vfx.smoke(pos + Vfx.rand_dir() * size * 0.3, back + Vfx.rand_dir() * 0.4, STYLES[style].smoke, size * 1.6, 0.7, 0.7, 2.0)
+			if smoky:
+				vfx.smoke(pos + Vfx.rand_dir() * size * 0.3, back + Vfx.rand_dir() * 0.4, STYLES[style].smoke, size * 1.6, 0.7, 0.7, 2.0)
 			if randf() < 0.6:
 				# energy is pulled into the dark heart
 				var d := Vfx.rand_dir()
