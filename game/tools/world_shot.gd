@@ -63,7 +63,7 @@ func _process(_dt: float) -> bool:
 			var path := "%s_%s.png" % [prefix, cur.name]
 			if DisplayServer.get_name() != "headless":
 				root.get_viewport().get_texture().get_image().save_png(path)
-			print("saved ", path, "  burning %d charred %d scorch %d ice %d rocks %d" % [W.fire.count(), W.fire.charred.size(),
+			print("saved %s at %d s " % [path, Time.get_ticks_msec() / 1000],  "  burning %d charred %d scorch %d ice %d rocks %d" % [W.fire.count(), W.fire.charred.size(),
 				W.fire.scorch.size(), W.land.ice.size(), W.land.rocks.size()])
 		si += 1
 		if si >= scenes.size():
@@ -116,8 +116,48 @@ func _scene_fire(g: Game) -> Dictionary:
 	for k in 5:
 		W.fire.ignite_area(c + Vector3(-6.0 + k * 3.0, 0, -7.0), 1.5, 9, {left = 99})
 	g.player.global_position = _ground(c.x, c.z - 30.0)
-	var cp := _ground(c.x + 3.0, c.z - 24.0) + Vector3(0, 3.5, 0)
-	return {cam = cp, look = c + Vector3(0, 4.5, 0), frames = 24}
+	var look := c + Vector3(0, 4.5, 0)
+	# the camera stands north of the row (out of the woods), where nothing tall is in the way
+	var best := _pick(fo, look, [18.0, 22.0, 26.0, 30.0], 0.0, 60, 3.5, row, false)
+	return {cam = best, look = look, frames = 24}
+
+
+## A camera spot looking at `look` from the north side (angle a0 degrees from north, +-spread), `up` m
+## above the ground (or the water), where the fewest tall plants and no hill stand in the way.
+func _pick(fo: Foliage, look: Vector3, dists: Array, a0: float, spread: int, up: float, skip: Array, water: bool) -> Vector3:
+	var best := Vector3.ZERO
+	var best_s := INF
+	for dist in dists:
+		for deg in range(-spread, spread + 1, 10):
+			var a := deg_to_rad(a0 + deg)
+			var cp: Vector3 = _ground(look.x + sin(a) * dist, look.z - cos(a) * dist)
+			if water:
+				cp.y = maxf(cp.y, TD.WATER_Y)
+			cp.y += up
+			var sc: float = _blocked(fo, cp, look, skip) + absf(deg) * 0.01 + float(dist) * 0.02
+			if sc < best_s:
+				best_s = sc
+				best = cp
+	print("WSHOT cam %s look %s blocked %.2f" % [best, look, best_s])
+	return best
+
+
+## How much stands between the camera and what it looks at: tall plants near the sight line (not those
+## in skip) and ground above it.
+func _blocked(fo: Foliage, cp: Vector3, look: Vector3, skip: Array) -> float:
+	var n := 0.0
+	var seen := {}
+	for k in 21:
+		var q := cp.lerp(look, k / 20.0)
+		if TD.height_at(q.x, q.z) > q.y - 0.3:
+			n += 3.0
+		if k > 17:
+			continue
+		for i in fo.plants_near(q, 3.5):
+			if not skip.has(i) and not seen.has(i) and fo.plants[i].h > 1.6 and fo.plants[i].pos.y + fo.plants[i].h > q.y - 1.0:
+				seen[i] = true
+				n += 1.0
+	return n
 
 
 ## Two ice discs on the river; a wizard stands on them; the frost mist around.
@@ -130,7 +170,7 @@ func _scene_ice(g: Game) -> Dictionary:
 	var stand := Vector3(p.x + 1.0, TD.WATER_Y + 0.1, p.z)
 	g.player.global_position = stand + Vector3(0, 0.3, 0)
 	_wizard(g, stand, PI * 0.15)
-	var cp := Vector3(p.x - 9.0, TD.WATER_Y + 3.2, p.z - 8.0)
+	var cp := _pick(g.foliage, stand + Vector3(1.5, 0.8, 0), [10.0, 12.0, 14.0], -45.0, 40, 2.6, [], true)
 	return {cam = cp, look = stand + Vector3(1.5, 0.8, 0), frames = 16}
 
 
@@ -148,7 +188,7 @@ func _scene_shock(g: Game) -> Dictionary:
 		W.set_wet(e, 30.0, false)
 		foes.append(e)
 	g.player.global_position = _ground(p.x, p.z - 14.0)
-	var cp := Vector3(p.x - 2.0, TD.WATER_Y + 4.5, p.z - 11.0)
+	var cp := _pick(g.foliage, p + Vector3(0, 0.3, 0), [11.0, 13.0, 15.0], -10.0, 50, 3.8, [], true)
 	var strike := p + Vector3(0.5, 0, -0.3)
 	var tick := func(k: int) -> void:
 		if k == 10:
