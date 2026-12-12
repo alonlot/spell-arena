@@ -369,7 +369,7 @@ func add_projectile(e: Dictionary, ctx: Dictionary, pos: Vector3, dir: Vector3) 
 		if want_ribbon and projectiles.size() < 60:
 			var tl: float = lk.trail_len
 			var wisp := 0.9 if st in ["fire", "shadow", "void", "chaos", "wind"] or lk.core == "smoky" else (0.25 if st in ["ice", "holy", "lightning"] else 0.55)
-			p.trail_r = fx.trail_new(SpellFx.bright(color, c2).lerp(c2, 0.3), (size * 0.5 + 0.06) * (0.75 + 0.25 * tl),
+			p.trail_r = fx.trail_new(SpellFx.bright(color, c2).lerp(c2, 0.3), (size * 0.6 + 0.09) * (0.75 + 0.25 * tl),
 				(0.2 + size * 0.2) * tl, wisp)
 	projectiles.append(p)
 	return p
@@ -1471,7 +1471,7 @@ func light(e: Dictionary, ctx: Dictionary) -> void:
 			m.shader = _cone_shader
 			m.set_shader_parameter("noise_tex", Vfx.noise())
 			m.set_shader_parameter("color", cb)
-			m.set_shader_parameter("energy", 0.35 + energy * 0.08)
+			m.set_shader_parameter("energy", 0.16 + energy * 0.04)
 			cone.material_override = m
 			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(cone)

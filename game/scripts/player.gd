@@ -305,13 +305,13 @@ func cast_release(power: float) -> void:
 	_charging = false
 	charge_k = 0.0
 	var p := 0.5 + power
-	_lp_v += Vector3(0.35, 0.25, -1.9) * p
-	_lr_v += Vector3(-3.5, 1.5, 0.0) * p
-	_rp_v += Vector3(-0.15, 0.1, -0.9) * p
-	_rr_v += Vector3(-2.5, 0.0, 1.0) * p
-	_kick_v += Vector3(0.6 + power * 1.6, randf_range(-0.3, 0.3) * p, randf_range(-0.4, 0.4) * p)
-	fov_kick = maxf(fov_kick, 1.5 + power * 6.0)
-	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.05 + power * 0.35)
+	_lp_v += Vector3(0.25, 0.2, -1.4) * p
+	_lr_v += Vector3(-2.2, 0.9, 0.0) * p
+	_rp_v += Vector3(-0.1, 0.08, -0.6) * p
+	_rr_v += Vector3(-1.2, 0.0, 0.5) * p
+	_kick_v += Vector3(0.25 + power * 0.6, randf_range(-0.12, 0.12) * p, randf_range(-0.15, 0.15) * p)
+	fov_kick = maxf(fov_kick, 1.0 + power * 4.0)
+	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.03 + power * 0.2)
 
 
 ## A blast near the player: the view is pushed away from it and the field of view punches.
@@ -321,7 +321,7 @@ func blast_kick(from: Vector3, power: float) -> void:
 		away = Vector3.UP
 	var local := camera.global_transform.basis.inverse() * away.normalized()
 	var p := minf(power, 2.5)
-	_kick_v += Vector3(p * (0.8 + maxf(0.0, local.y) * 1.2), -local.x * p * 1.0, -local.x * p * 2.2)
+	_kick_v += Vector3(p * (0.4 + maxf(0.0, local.y) * 0.6), -local.x * p * 0.5, -local.x * p * 1.0)
 	fov_kick = maxf(fov_kick, p * 5.0)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + p * 0.35)
 	_rp_v += Vector3(local.x, 0.4, local.z) * p * 0.6
@@ -449,10 +449,10 @@ func _view(dt: float) -> void:
 	var sdt := minf(dt, 0.05)
 	_kick_v += (-_kick * 140.0 - _kick_v * 13.0) * sdt
 	_kick += _kick_v * sdt
-	_kick = _kick.clamp(Vector3(-0.25, -0.2, -0.2), Vector3(0.25, 0.2, 0.2))
+	_kick = _kick.clamp(Vector3(-0.12, -0.08, -0.08), Vector3(0.12, 0.08, 0.08))
 	var ch := ease(charge_k, 1.6)
-	var rp_t := Vector3(0.02, 0.04, 0.07) * ch
-	var rr_t := Vector3(0.35, -0.1, 0.12) * ch
+	var rp_t := Vector3(0.04, 0.02, 0.025) * ch
+	var rr_t := Vector3(0.18, -0.08, 0.14) * ch
 	var lp_t := Vector3(0.1, 0.07, 0.03) * ch
 	var lr_t := Vector3(0.45, 0.35, 0.0) * ch
 	_rp_v += ((rp_t - _rp) * 170.0 - _rp_v * 15.0) * sdt
@@ -555,7 +555,7 @@ func _view(dt: float) -> void:
 	_l_pivot.rotation = Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25) + _lr
 	if _charging:
 		_book_light.light_color = _charge_color
-		_book_light.light_energy = 0.6 + ch * 3.5 + sin(Time.get_ticks_msec() * 0.03) * 0.3 * ch
+		_book_light.light_energy = 0.25 + ch * 0.9 + sin(Time.get_ticks_msec() * 0.03) * 0.12 * ch
 		_book_light.omni_range = 1.2 + ch * 1.5
 	elif weave_color.a > 0.0:
 		_book_light.light_color = weave_color

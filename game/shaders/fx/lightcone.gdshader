@@ -14,7 +14,7 @@ void fragment() {
 	float along = UV.y;
 	float facing = abs(dot(NORMAL, VIEW));
 	float n = texture(noise_tex, vec2(UV.x * 3.0 + TIME * 0.03, along * 1.5 - TIME * 0.05)).r;
-	float body = pow(facing, 1.5) * pow(1.0 - along, 1.6) * (0.6 + 0.8 * n);
+	float body = pow(facing, 2.5) * pow(1.0 - along, 1.8) * (0.6 + 0.8 * n);
 	float d = texture(depth_tex, SCREEN_UV).r;
 	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
 	float soft = clamp((-v.z / v.w + VERTEX.z) / 1.0, 0.0, 1.0);

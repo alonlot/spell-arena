@@ -21,9 +21,12 @@ void fragment() {
 		float body = smoothstep(1.0, 0.1, across + fray);
 		float line = smoothstep(mix(0.45, 0.08, tail), 0.0, across);
 		float head = smoothstep(0.4, 0.0, tail);
-		vec3 col = mix(COLOR.rgb, vec3(1.0, 0.97, 0.9), head * 0.55);
+		// the tail cools into a deeper, more saturated color and dims, so it never washes out to white
+		vec3 deep = COLOR.rgb * COLOR.rgb * 1.4;
+		vec3 col = mix(mix(COLOR.rgb, deep, smoothstep(0.2, 0.8, tail)), vec3(1.0, 0.97, 0.9), head * 0.55);
 		float fade = COLOR.a * pow(clamp(1.0 - tail, 0.0, 1.0), 1.2);
-		ALBEDO = (col * body * (0.55 + 0.45 * n2) + vec3(1.0, 0.97, 0.92) * line * (0.35 + head * 0.9)) * energy * fade;
+		float e = energy * mix(1.0, 0.5, tail);
+		ALBEDO = (col * body * (0.55 + 0.45 * n2) + vec3(1.0, 0.97, 0.92) * line * (0.12 + head * 1.0)) * e * fade;
 	} else {
 		float body = smoothstep(1.0, 0.2, across + (n - 0.5) * wisps);
 		float hot = smoothstep(core, 0.0, across);

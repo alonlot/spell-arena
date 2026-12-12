@@ -46,10 +46,10 @@ void fragment() {
 	vec3 c = vec3(0.0);
 	float flick = 0.92 + 0.08 * sin(TIME * 37.0 + seed * 41.0) * sin(TIME * 23.0 + seed * 13.0);
 	if (vmode < 0.5) {
-		float core = exp(-r * r * 70.0);
-		float halo = exp(-r * r * 10.0);
-		float outer = exp(-r * 3.2) * (1.0 - r);
-		c = vec3(1.0, 0.97, 0.92) * core * 2.4 * hot + col_a.rgb * halo * 1.1 * flick + col_b.rgb * outer * 0.45;
+		float core = exp(-r * r * 60.0);
+		float halo = exp(-r * r * 9.0);
+		float outer = exp(-r * 3.0) * (1.0 - r);
+		c = vec3(1.0, 0.97, 0.92) * core * 3.0 * hot + col_a.rgb * halo * 1.8 * flick + col_b.rgb * outer * 0.7;
 	} else if (vmode < 1.5) {
 		float core = exp(-r * r * 30.0);
 		float halo = exp(-r * r * 6.0);

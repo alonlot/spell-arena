@@ -362,10 +362,13 @@ func build_projectile(shape: String, style: String, color: Color, c2: Color, siz
 	var cb: Color = lk.get("accent", c2)
 	if dark:
 		ca = bright(c2, color)
-	var hr := size * 1.45 + 0.14
+	var hr := minf(size * 1.8 + 0.2, size * 1.1 + 0.55)
 	if shape == "meteor":
 		hr = size * 1.9
-	var h := halo_node(ca, cb, hr, glow, hot, 0, 0.0075)
+	if dark:
+		hr *= 0.75
+		glow *= 0.7
+	var h := halo_node(ca, cb, hr, glow, hot, 0, 0.0095)
 	root.add_child(h)
 	out.halo = h
 	# heat shimmer around fire, a lens pull around void
@@ -449,7 +452,10 @@ func _projectile_particles(p: Dictionary, mode: String, lk: Dictionary) -> void:
 		vfx.streak(pos, Vfx.rand_dir() * 4.0 + back, c, size * 0.25, 0.3, 4.0)
 		return
 	if mode == "smoke":
-		vfx.smoke(pos, back + Vector3(0, 0.5, 0), STYLES.get(p.style, STYLES.arcane).smoke, size * 1.2, 1.0, 0.45)
+		# no dark puffs right in front of the camera when the player throws a big one
+		var cam := _cam()
+		if cam == null or cam.global_position.distance_to(pos) > size * 2.5 + 2.5:
+			vfx.smoke(pos, back + Vector3(0, 0.5, 0), STYLES.get(p.style, STYLES.arcane).smoke, size * 1.2, 1.0, 0.45)
 		return
 	var style: String = p.style
 	if style == "chaos":
@@ -575,7 +581,7 @@ func _strip(pts: PackedVector3Array, widths: PackedFloat32Array, alphas: PackedF
 		if side.length_squared() < 1e-8:
 			side = Vector3.UP
 		# never thinner than a couple of pixels, so far trails still read
-		side = side.normalized() * maxf(widths[i], p.distance_to(cam) * 0.0028)
+		side = side.normalized() * maxf(widths[i], p.distance_to(cam) * 0.0038)
 		var l := p - side
 		var r := p + side
 		if i > 0:
@@ -871,8 +877,8 @@ func slow_mo(scale: float, dur: float) -> void:
 	_slowmo_cd = SLOWMO_COOLDOWN
 	_stop_t = dur
 	Engine.time_scale = scale
-	_chroma = maxf(_chroma, 0.018)
-	_blur = maxf(_blur, 0.09)
+	_chroma = maxf(_chroma, 0.008)
+	_blur = maxf(_blur, 0.04)
 
 
 ## The first-person camera feels a blast: shake, a kick away from it and a FOV punch, by distance.
@@ -952,7 +958,7 @@ func cast_flourish(caster: Actor, origin: Vector3, dir: Vector3, spell: Dictiona
 	var pw := clampf(float(spell.get("power", 20.0)) / 120.0, 0.0, 1.0)
 	var at := origin + dir * (0.5 if is_player else 0.3)
 	var cb := bright(c0, c1)
-	runes(at, (0.45 if is_player else 0.6) * (1.0 + pw * 0.4), c0, c1, 0.45, false, dir, 5.0 + float(randi() % 3), 2.5)
+	runes(at, 0.36 * (1.0 + pw * 0.3) if is_player else 0.6 * (1.0 + pw * 0.4), c0, c1, 0.4, false, dir, 5.0 + float(randi() % 3), 2.0 if is_player else 2.5)
 	vfx.flash(at, cb, 8.0 + pw * 10.0, 6.0 + pw * 4.0, 0.25)
 	# muzzle flash: a hot flare, a shock ring across the aim, a cone of sparks
 	var fr := (0.2 if is_player else 0.5) * (1.0 + pw) * float(lk.glow)
@@ -964,13 +970,16 @@ func cast_flourish(caster: Actor, origin: Vector3, dir: Vector3, spell: Dictiona
 	side = side.normalized()
 	var up := side.cross(dir).normalized()
 	var dens: float = lk.density
+	# close to the first-person camera everything looks bigger: smaller sparks, a little farther out
+	var near := 0.45 if is_player else 1.0
+	var sp := at + dir * (0.35 if is_player else 0.0)
 	for i in int(14 * dens):
 		var a := float(i) / 14.0 * TAU
 		var o := (side * cos(a) + up * sin(a))
-		vfx.glow(at + o * 0.15, o * 3.0 + dir * 2.0, c1, 0.18, 0.35, 3.0)
+		vfx.glow(sp + o * 0.15, o * 3.0 * near + dir * 2.0, c1, 0.18 * near, 0.35, 3.0)
 	for i in int((6 + pw * 10) * dens):
-		var v := (dir + Vfx.rand_dir() * 0.45).normalized() * randf_range(5.0, 12.0)
-		vfx.streak(at, v, acc if i % 2 == 0 else cb, 0.05 + pw * 0.04, randf_range(0.12, 0.25), 3.0, 4.0)
+		var v := (dir + Vfx.rand_dir() * 0.45 * near).normalized() * randf_range(5.0, 12.0)
+		vfx.streak(sp, v, acc if i % 2 == 0 else cb, (0.05 + pw * 0.04) * near, randf_range(0.12, 0.25), 3.0, 4.0)
 	if is_player:
 		var tip: Vector3 = Game.I.player.tip_pos()
 		flare(tip, cb, acc, 0.16 + pw * 0.15, 0.18, 1, Vector3.ZERO, 0.9)
@@ -1111,7 +1120,7 @@ func charge_begin(spell: Dictionary, dur: float) -> Dictionary:
 	var c0 := Color(spell.colors[0]) if spell.has("colors") else Color.WHITE
 	var c1 := Color(spell.colors[1]) if spell.has("colors") and spell.colors.size() > 1 else Color.WHITE
 	var lk := look_of(spell)
-	var circle := runes(Vector3.ZERO, 0.32, c0, c1, dur + 0.2, false, Vector3.FORWARD, 5.0 + float(randi() % 3), 3.0)
+	var circle := runes(Vector3.ZERO, 0.24, c0, c1, dur + 0.2, false, Vector3.FORWARD, 5.0 + float(randi() % 3), 2.2)
 	var orb := halo_node(bright(c0, c1), lk.accent, 0.05, lk.glow, 0.8, 0, 0.0)
 	add_child(orb)
 	return {circle = circle, orb = orb, c0 = c0, c1 = c1, acc = lk.accent, dens = lk.density, style = style_of({}, spell)}
@@ -1126,17 +1135,18 @@ func charge_tick(st: Dictionary, pos: Vector3, dir: Vector3, k: float) -> void:
 		st.circle.global_transform = Transform3D(Basis.looking_at(-dir, up).scaled(Vector3.ONE * s), pos + dir * 0.3)
 	if is_instance_valid(st.orb):
 		st.orb.global_position = pos + dir * 0.05
-		st.orb.scale = Vector3.ONE * (0.05 + 0.22 * k * k)
+		st.orb.scale = Vector3.ONE * (0.04 + 0.12 * k * k)
 	var n := int((2.0 + k * 3.0) * float(st.dens))
 	for i in n:
-		var d := Vfx.rand_dir()
-		var r := randf_range(0.45, 0.9) * (1.1 - k * 0.4)
-		var life := randf_range(0.14, 0.22)
+		# motes come from in front of the hand (the first-person camera is right behind it)
+		var d := (Vfx.rand_dir() + dir * 0.9).normalized()
+		var r := randf_range(0.18, 0.4) * (1.1 - k * 0.4)
+		var life := randf_range(0.12, 0.2)
 		var col: Color = st.acc if i % 3 == 0 else (cb if i % 3 == 1 else st.c1)
 		if i % 2 == 0:
-			vfx.streak(pos + d * r, -d * r / life, col, 0.03 + k * 0.02, life, 0.0, 0.0)
+			vfx.streak(pos + d * r, -d * r / life, col, 0.012 + k * 0.01, life, 0.0, 0.0)
 		else:
-			vfx.glow(pos + d * r, -d * r / life, col, 0.05 + k * 0.05, life, 0.0)
+			vfx.glow(pos + d * r, -d * r / life, col, 0.02 + k * 0.025, life, 0.0)
 	match st.style:
 		"lightning":
 			if randf() < 0.25 + k * 0.4:
@@ -1172,7 +1182,7 @@ func explosion(pos: Vector3, R: float, color: Color, c2: Color, style: String, i
 		style = ["fire", "lightning", "arcane", "void"][randi() % 4]
 	vfx.flash(pos, bright(color, c2).lerp(Color.WHITE, 0.3), 25.0 + big * 8.0, R * 4.5, 0.5, big >= 4.0)
 	# the first frame: a white-hot flare and a shock ring
-	flare(pos, bright(color, c2), acc, R * 1.1 * float(lk.get("glow", 1.0)), 0.22 + R * 0.02, 1, Vector3.ZERO, 1.3)
+	flare(pos, bright(color, c2), acc, R * 1.1 * float(lk.get("glow", 1.0)), 0.22 + R * 0.02, 1, Vector3.ZERO, 0.9)
 	if near_ground:
 		flare(gpos + Vector3(0, 0.15, 0), bright(color, c2), acc, R * 1.6, 0.45, 2, Vector3.UP, 1.0)
 	if kind != "auto":
@@ -1188,9 +1198,13 @@ func explosion(pos: Vector3, R: float, color: Color, c2: Color, style: String, i
 		vfx.streak(pos, d * randf_range(R * 2.0, R * 5.0), c2 if randf() < 0.5 else color, 0.08 + R * 0.015, randf_range(0.4, 0.9), 12.0, 1.2)
 	match style:
 		"fire":
+			# hot flames inside, darker red ones outside, so the fireball has depth instead of one white blob
 			for i in int(10 + big * 5):
 				var d2 := Vfx.rand_dir()
-				vfx.flame(pos + d2 * R * 0.2, d2 * R * randf_range(1.2, 2.6) + Vector3(0, R * 0.5, 0), color, R * randf_range(0.45, 0.75), randf_range(0.5, 0.9), 3.0, 0.7)
+				var outer := i % 2 == 1
+				var fc := color.darkened(0.45) if outer else color
+				vfx.flame(pos + d2 * R * 0.2, d2 * R * randf_range(1.2, 2.6) * (1.25 if outer else 0.8) + Vector3(0, R * 0.5, 0), fc,
+					R * randf_range(0.45, 0.75), randf_range(0.5, 0.9), 3.0, 0.7)
 			for i in int(4 + big * 2):
 				vfx.smoke(pos + Vfx.rand_dir() * R * 0.4, Vector3(randf_range(-1, 1), randf_range(2.0, 4.0), randf_range(-1, 1)), s.smoke, R * 0.5, randf_range(2.2, 3.5), 0.6, 0.8)
 			vfx.debris("ember", pos, int(6 + big * 2), R * 2.5, 0.25, 2.0, Vector3.UP, 1.0)
@@ -1398,9 +1412,10 @@ func _process(dt: float) -> void:
 		node.albedo_mix = f
 		if d.ember:
 			node.emission_energy = 4.0 * maxf(0.0, 1.0 - d.t / 3.0)
-	_chroma = maxf(0.0, _chroma - dt * 0.05)
-	_blur = maxf(0.0, _blur - dt * 0.25)
-	_flash.a = maxf(0.0, _flash.a - dt * 0.6)
+	# screen effects fade in real time, so a slow motion does not stretch them
+	_chroma = maxf(0.0, _chroma - real_dt * 0.05)
+	_blur = maxf(0.0, _blur - real_dt * 0.25)
+	_flash.a = maxf(0.0, _flash.a - real_dt * 0.6)
 	var on := _chroma > 0.0005 or _blur > 0.002 or _flash.a > 0.005
 	_post.visible = on
 	if on:
