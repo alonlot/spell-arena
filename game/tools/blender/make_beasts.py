@@ -555,6 +555,7 @@ def build_spider():
         d = Vector((math.sin(b) * math.cos(a), math.sin(b) * math.sin(a), math.cos(b)))
         p = Vector((d.x * 0.2, d.y * 0.27, d.z * 0.13))
         _merge(ceph, cone('hair', p, p + d * 0.05 + Vector((0, 0.03, 0.01)), 0.005, 'c_spider_hair', n=3))
+    ceph.v = [v * 1.2 for v in ceph.v]
     objs.append(ceph.build(None))
     # abdomen: a big egg with a pedicel in front, spinnerets behind, scattered hairs
     def push2(p, d):
@@ -573,10 +574,11 @@ def build_spider():
         d = Vector((math.sin(b) * math.cos(a), math.sin(b) * math.sin(a), math.cos(b)))
         p = Vector((d.x * 0.3, d.y * 0.42, d.z * 0.28))
         _merge(abd, cone('hair', p, p + d * rnd.uniform(0.03, 0.06) + Vector((0, 0.04, 0)), 0.0055, 'c_spider_hair', n=3))
+    abd.v = [v * 1.25 for v in abd.v]
     objs.append(abd.build(None))
-    objs.append(spider_leg('femur', 0.8, 0.055, 0.042, 26, 1).build(None))
-    objs.append(spider_leg('tibia', 0.85, 0.042, 0.03, 22, 2).build(None))
-    objs.append(spider_leg('tarsus', 0.6, 0.03, 0.016, 12, 3, claw=True).build(None))
+    objs.append(spider_leg('femur', 0.8, 0.075, 0.058, 26, 1).build(None))
+    objs.append(spider_leg('tibia', 0.85, 0.058, 0.042, 22, 2).build(None))
+    objs.append(spider_leg('tarsus', 0.6, 0.042, 0.022, 12, 3, claw=True).build(None))
     for o in objs:
         M.metric_uv(o)
         print('TRIS', o.name, sum(len(p.vertices) - 2 for p in o.data.polygons))

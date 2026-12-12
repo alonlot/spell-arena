@@ -40,7 +40,9 @@ func _process(_dt: float) -> bool:
 		for a in g.actors.duplicate():
 			if a is Enemy:
 				a.global_position += Vector3(0, -60, 0)
-		base = g.structures.spawn_points.castle + Vector3(0, 0, 6.0)
+		g.player.global_position += Vector3(0, 0, 40)
+		g.player.visible = false
+		base = g.structures.spawn_points.castle + Vector3(0, 0, float(args.get("dz", "-6")))
 		if args.has("lineup"):
 			_lineup(String(args.lineup))
 		else:
@@ -113,7 +115,7 @@ func _lineup(which: String) -> void:
 		var ex := {variant = "green"} if list[i][0] == "slime" else {}
 		_pose(list[i][0], base + Vector3(xs2[i], 0, z), face + (0.6 if list[i][0] in ["giant_spider", "wolf"] else 0.15), list[i][1], 0, 0.0, ex)
 	var c2 := _ground(base + Vector3(0.4, 0, 0))
-	_cam(c2 + Vector3(0, 2.0, 8.6), c2 + Vector3(0, 0.95, -0.5), 55.0)
+	_cam(c2 + Vector3(0, 1.7, 6.6), c2 + Vector3(0, 0.85, -0.5), 62.0)
 
 
 func _fight(kind: String, at: Vector3, team: int, extra := {}) -> Enemy:

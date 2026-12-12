@@ -86,7 +86,7 @@ func _sk() -> String:
 
 # ---------------------------------------------------------------- spider
 ## Leg layout (body space, front +Z): hip on the carapace rim and the angle of its resting foot.
-const SPIDER_HIPS := [[0.12, 0.31, 0.55], [0.18, 0.22, 1.15], [0.19, 0.1, 1.95], [0.15, -0.01, 2.55]]
+const SPIDER_HIPS := [[0.14, 0.38, 0.55], [0.21, 0.27, 1.15], [0.23, 0.14, 1.95], [0.18, 0.0, 2.55]]
 const FEMUR := 0.8
 const TIBIA := 0.85
 const TARSUS := 0.6
@@ -103,12 +103,12 @@ func _build_spider() -> void:
 	_body.position.y = BODY_Y
 	model.add_child(_body)
 	_ceph = _mesh_node(meshes.get("ceph"), _body)
-	_ceph.position = Vector3(0, 0.04, 0.15)
+	_ceph.position = Vector3(0, 0.05, 0.17)
 	_abd = _mesh_node(meshes.get("abd"), _body)
-	_abd.position = Vector3(0, 0.16, -0.5)
+	_abd.position = Vector3(0, 0.2, -0.6)
 	_abd.rotation.x = -0.12
 	_mouth = Node3D.new()
-	_mouth.position = Vector3(0, -0.12, 0.42)
+	_mouth.position = Vector3(0, -0.14, 0.5)
 	_ceph.add_child(_mouth)
 	for i in 4:
 		for s in [1.0, -1.0]:

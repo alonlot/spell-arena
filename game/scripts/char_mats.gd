@@ -108,8 +108,8 @@ static func _make(mat_name: String) -> Material:
 		"c_lich_robe": return pbr("wool", 0.4, Color(0.17, 0.1, 0.24))
 		"c_lich_trim": return pbr("linen", 0.3, Color(0.6, 0.45, 0.2))
 		"c_gold": return plain(Color(0.88, 0.66, 0.3), 0.3, 1.0)
-		"c_flesh": return pbr("leather", 0.22, Color(0.68, 0.72, 0.6), 0.55)
-		"c_flesh_dark": return pbr("leather", 0.22, Color(0.42, 0.44, 0.36), 0.6)
+		"c_flesh": return pbr("white_plaster_rough_01", 0.3, Color(0.6, 0.63, 0.52), 0.6, 0.0, true)
+		"c_flesh_dark": return pbr("white_plaster_rough_01", 0.3, Color(0.36, 0.38, 0.3), 0.65, 0.0, true)
 		"c_claw": return plain(Color(0.1, 0.08, 0.07), 0.3)
 		"c_hood": return pbr("wool", 0.35, Color(0.32, 0.28, 0.22))
 		"c_wraith": return wraith_cloth(Color(0.05, 0.06, 0.09), Color(0.35, 0.75, 1.0))
@@ -119,8 +119,8 @@ static func _make(mat_name: String) -> Material:
 		"c_moss": return pbr("mossy_rock", 0.6, Color(0.55, 0.85, 0.4), 0.95, 0.0, true)
 		"c_wood_eye": return plain(Color(0.9, 1.0, 0.45), 0.3, 0.0, Color(0.85, 1.0, 0.35), 5.0)
 		# beasts (tools/blender/make_beasts.py)
-		"c_wolf_fur": return fur(Color(0.34, 0.31, 0.27), Color(0.72, 0.66, 0.56), false)
-		"c_wolf_tuft": return fur(Color(0.34, 0.31, 0.27), Color(0.72, 0.66, 0.56), true)
+		"c_wolf_fur": return fur(Color(0.2, 0.18, 0.16), Color(0.5, 0.45, 0.38), false)
+		"c_wolf_tuft": return fur(Color(0.2, 0.18, 0.16), Color(0.5, 0.45, 0.38), true)
 		"c_wolf_eye": return plain(Color(0.95, 0.62, 0.15), 0.15, 0.0, Color(1.0, 0.55, 0.1), 1.6)
 		"c_nose": return plain(Color(0.03, 0.028, 0.026), 0.3)
 		"c_gum": return plain(Color(0.4, 0.09, 0.09), 0.45)
@@ -255,7 +255,7 @@ void fragment() {
 	float f = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.0);
 	ALBEDO = base.rgb * (0.55 + 0.6 * n);
 	ROUGHNESS = 0.9;
-	EMISSION = glow.rgb * (f * 1.1 + 0.12 * n + 0.6 * smoothstep(0.75, 0.2, ly) * n);
+	EMISSION = glow.rgb * (f * f * 0.7 + 0.03 * n + 0.22 * (1.0 - smoothstep(0.15, 0.6, ly)) * n * n);
 	ALPHA = clamp((0.6 + 0.5 * n) * smoothstep(0.05, 0.55, ly + n * 0.35), 0.0, 1.0) * fade;
 }
 """
@@ -338,7 +338,7 @@ float vn(vec3 p) {
 }
 void vertex() { mp = VERTEX; mn = NORMAL; }
 void fragment() {
-	vec3 p = mp / vec3(0.3, 0.28, 0.42);
+	vec3 p = mp / vec3(0.375, 0.35, 0.525);
 	float dorsal = smoothstep(0.05, 0.45, mn.y);
 	float ch = fract(-p.z * 2.6 + abs(p.x) * 2.4 + 0.3);
 	float stripe = smoothstep(0.0, 0.07, ch) * (1.0 - smoothstep(0.2, 0.3, ch));

@@ -136,7 +136,7 @@ func _status() -> void:
 	for e in _enemies():
 		var key := "%s/t%d" % [e.creature, e.team]
 		by[key] = by.get(key, 0) + (1 if e.alive else 0)
-	print("frame %d enemies %d projectiles %d specials %d" % [f, _enemies().size(), Game.I.spells.projectiles.size(),
+	print("frame %d t=%dms enemies %d projectiles %d specials %d" % [f, Time.get_ticks_msec(), _enemies().size(), Game.I.spells.projectiles.size(),
 		CreatureAI.specials_seen.size()])
 
 

@@ -342,10 +342,11 @@ func _behave(dt: float, t: Actor) -> Vector3:
 	var r := reach + t.radius * t.size_scale + e.radius * (e.scale_base - 1.0) * 0.5
 	match ai:
 		"melee":
-			if dist < r and _ready(0, 1.1):
-				_start(0, 0.45, "sword_a" if randf() < 0.5 else "sword_b", 0.95)
-			elif dist < r + 0.6 and _ready(1, 6.0) and randf() < 0.02:
+			if dist < r + 0.4 and float(cds.get(1, 0.0)) <= 0.0 and float(cds.get(0, 0.0)) <= 0.0 and randf() < 0.3 and _ready(1, 6.0):
+				cds[0] = 1.0
 				_start(1, 0.35, "shield_bash", 0.8)
+			elif dist < r and _ready(0, 1.1):
+				_start(0, 0.45, "sword_a" if randf() < 0.5 else "sword_b", 0.95)
 			return _approach(t, dist, r * 0.75, speed)
 		"archer":
 			var los := Game.I.spells.line_of_sight(e.eye(), t.center())
@@ -370,7 +371,7 @@ func _behave(dt: float, t: Actor) -> Vector3:
 			var blind := e.statuses.has("blind")
 			if dist < 6.5 and _ready(2, 9.0) and not blind:
 				_start(2, 0.6, "roar", 1.2)
-			elif dist < 22.0 and _ready(1, 2.6) and Game.I.spells.line_of_sight(e.eye(), t.center()):
+			elif dist < 22.0 and float(cds.get(1, 0.0)) <= 0.0 and Game.I.spells.line_of_sight(e.eye(), t.center()) and _ready(1, 2.6):
 				_start(1, 0.55, "cast_shoot", 0.8)
 			elif dist < r and _ready(0, 1.0):
 				_start(0, 0.35, "hook", 0.8)
@@ -391,8 +392,8 @@ func _behave(dt: float, t: Actor) -> Vector3:
 					_start(2, 0.6, "web", 0.8)
 				elif dist > 5.0 and dist < 22.0 and _ready(4, 6.0):
 					_start(4, 0.6, "spit", 0.8)
-			if not d.get("small", false) and not queen and dist > 7.0 and dist < 22.0 and _ready(2, 5.5) \
-					and Game.I.spells.line_of_sight(e.eye(), t.center()):
+			if not d.get("small", false) and not queen and dist > 7.0 and dist < 22.0 and float(cds.get(2, 0.0)) <= 0.0 \
+					and Game.I.spells.line_of_sight(e.eye(), t.center()) and _ready(2, 5.5):
 				_start(2, 0.5, "web", 0.7)
 			elif dist > 3.5 and dist < (6.0 if d.get("small", false) else 11.0) and _ready(1, 5.0) and e.is_on_floor() and not queen:
 				_start(1, 0.3, "leap_start", 0.5)
@@ -418,7 +419,7 @@ func _behave(dt: float, t: Actor) -> Vector3:
 		"bat":
 			return _bat(dt, t, dist, dir, r)
 		"treant":
-			if dist > 5.0 and dist < 20.0 and _ready(1, 7.0) and Game.I.spells.line_of_sight(e.eye(), t.center()):
+			if dist > 5.0 and dist < 20.0 and float(cds.get(1, 0.0)) <= 0.0 and Game.I.spells.line_of_sight(e.eye(), t.center()) and _ready(1, 7.0):
 				_start(1, 0.7, "cast_shoot", 1.2)
 			elif dist < r and _ready(0, 1.8):
 				_start(0, 0.6, "slam" if randf() < 0.4 else "hook", 1.4)
