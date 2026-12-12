@@ -178,9 +178,10 @@ func _go(limit: float, perf := false) -> void:
 				if OS.get_cmdline_user_args().has("--trace"):
 					for qi in range(maxi(0, w.trail.size() - 150), w.trail.size(), 3):
 						print("   ", w.trail[qi])
-					print("   route ", e.route.pts if e.route else "-")
+					print("   route ", e.get("route").pts if e.get("route") else "-")
 			w.last = p
-			w.trail.append([snappedf(t, 0.01), p.snapped(Vector3.ONE * 0.01), e.velocity.snapped(Vector3.ONE * 0.1), e.is_on_floor(), e.route.pts.size() if e.route else -1, e.route.i if e.route else -1])
+			var rt = e.get("route")
+			w.trail.append([snappedf(t, 0.01), p.snapped(Vector3.ONE * 0.01), e.velocity.snapped(Vector3.ONE * 0.1), e.is_on_floor(), rt.pts.size() if rt else -1, rt.i if rt else -1])
 			if w.trail.size() > 1200:
 				w.trail.pop_front()
 			# moving slower than 0.4 m/s over the last half second = stuck
