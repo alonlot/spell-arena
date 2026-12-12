@@ -955,7 +955,7 @@ func _ally_look(bot: Actor) -> void:
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rm.albedo_color = Color(col.r, col.g, col.b, 0.32)
+	rm.albedo_color = Color(col.r, col.g, col.b, 0.2)
 	rm.no_depth_test = false
 	ring.material_override = rm
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1308,7 +1308,7 @@ func _update_mirror(m: Dictionary, dt: float) -> bool:
 			if m.flick[i] < -0.2:
 				m.flick[i] = randf_range(2.0, 4.5)
 		fl = maxf(fl, f)
-		var tr := maxf(0.12 + (1.0 - fade_in) * 0.88, f * 0.5)
+		var tr := maxf(1.0 - fade_in, f * 0.4)
 		for mi in rg._meshes:
 			if is_instance_valid(mi):
 				(mi as GeometryInstance3D).transparency = tr

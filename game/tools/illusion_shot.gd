@@ -169,8 +169,8 @@ func _begin(g: Game, s: Dictionary) -> void:
 	var look: Vector3
 	match s.cam:
 		"front34":
-			cp = P + F * 6.5 + S * 3.0 + Vector3(0, 1.7, 0)
-			look = P + F * 1.5 + Vector3(0, 1.0, 0)
+			cp = P + F * 10.0 + S * 6.0 + Vector3(0, 2.4, 0)
+			look = P + F * 3.0 + Vector3(0, 0.9, 0)
 		"front":
 			cp = P + F * 5.5 + S * 1.0 + Vector3(0, 1.6, 0)
 			look = P + Vector3(0, 1.0, 0)
@@ -181,8 +181,8 @@ func _begin(g: Game, s: Dictionary) -> void:
 			cp = P - F * 3.0 + S * 5.0 + Vector3(0, 3.0, 0)
 			look = P + F * 5.0 + Vector3(0, 0.8, 0)
 		"barrier":
-			cp = P - F * 6.0 + S * 6.0 + Vector3(0, 3.2, 0)
-			look = P + F * 1.5 + Vector3(0, 1.2, 0)
+			cp = P + F * 1.0 - S * 10.0 + Vector3(0, 3.0, 0)
+			look = P + F * 2.5 + Vector3(0, 1.2, 0)
 	cp.y = maxf(cp.y, TD.height_at(cp.x, cp.z) + 1.0)
 	cam.look_at_from_position(cp, look, Vector3.UP)
 	var sp: Dictionary = Rules.normalize_spell(s.spell)

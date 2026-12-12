@@ -92,7 +92,7 @@ void fragment() {
 	float band_y = fract(TIME * 0.21 + seed) * 5.0 - 1.2;
 	float band = smoothstep(0.16, 0.0, abs(oy - band_y));
 	float fine = 0.8 + 0.2 * sin(oy * 70.0 - TIME * 2.5);
-	float a = (f * 0.42 * fine + band * (0.07 + 0.3 * f)) * strength;
+	float a = (f * 0.2 * fine + band * (0.035 + 0.18 * f)) * strength;
 	a += flicker * (0.12 + f * 0.9) * (0.6 + 0.4 * sin(oy * 90.0 + TIME * 40.0));
 	ALBEDO = color.rgb * a;
 }
@@ -116,9 +116,9 @@ uniform vec4 color : source_color = vec4(0.5, 1.0, 0.7, 1.0);
 uniform float strength = 1.0;
 void vertex() { VERTEX += NORMAL * 0.004; }
 void fragment() {
-	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5);
+	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	float pulse = 0.85 + 0.15 * sin(TIME * 2.2);
-	ALBEDO = color.rgb * f * 0.55 * strength * pulse;
+	ALBEDO = color.rgb * f * 0.3 * strength * pulse;
 }
 """
 	var m := ShaderMaterial.new()
@@ -169,7 +169,7 @@ static func shatter(at: Vector3, height: float, look: Dictionary, color: Color, 
 	var g := Game.I
 	var cols: Array = [look.get("tint", Color.GRAY), (look.get("tint", Color.GRAY) as Color).lightened(0.25), look.get("trim", Color.WHITE),
 		(look.get("tint", Color.GRAY) as Color).darkened(0.35), Color(0.82, 0.66, 0.55), color.lerp(Color.WHITE, 0.4)]
-	Shards.spawn(g.main, at, height, cols, color, int(34 * power) + 8, hit_dir, power)
+	Shards.spawn(g.main, at, height, cols, color, int(48 * power) + 10, hit_dir, power)
 	var mid := at + Vector3(0, height * 0.55, 0)
 	var vfx: Vfx = g.vfx
 	for i in int(22 * power) + 6:
@@ -180,9 +180,7 @@ static func shatter(at: Vector3, height: float, look: Dictionary, color: Color, 
 		var p := at + Vector3(randf_range(-0.35, 0.35), randf() * height, randf_range(-0.35, 0.35))
 		vfx.smoke(p, Vector3(randf_range(-0.4, 0.4), randf_range(0.5, 1.3), randf_range(-0.4, 0.4)), color.darkened(0.25).lerp(Color(0.6, 0.6, 0.66), 0.4),
 			randf_range(0.35, 0.7), randf_range(1.1, 1.9), 0.28)
-	vfx.flash(mid, color.lerp(Color.WHITE, 0.4), 2.5 * power + 0.5, 5.0, 0.25)
-	if power >= 0.9:
-		vfx.shockwave(mid, color, 1.6, 0.25, 0.025)
+	vfx.flash(mid, color.lerp(Color.WHITE, 0.4), 1.8 * power + 0.4, 4.0, 0.2)
 	g.audio.sfx("shatter", mid, 0.45 + 0.35 * power, randf_range(1.15, 1.4))
 	g.audio.sfx("whisper", mid, 0.3, 1.3)
 

@@ -79,7 +79,7 @@ func _fill(height: float, colors: Array, glow: Color, count: int, hit_dir: Vecto
 		var a := randf() * TAU
 		var off := Vector3(cos(a) * w * sqrt(randf()), y, sin(a) * w * sqrt(randf()))
 		mi.position = off
-		var s := randf_range(0.07, 0.2) * (1.0 if randf() < 0.8 else 1.6)
+		var s := randf_range(0.05, 0.13) * (1.0 if randf() < 0.85 else 1.6)
 		mi.scale = Vector3(s, s * randf_range(0.8, 1.6), s)
 		mi.basis = Basis(Vfx.rand_dir(), randf() * TAU).scaled(mi.scale)
 		var out := Vector3(off.x, 0, off.z).normalized() if Vector2(off.x, off.z).length() > 0.01 else Vfx.rand_dir()
