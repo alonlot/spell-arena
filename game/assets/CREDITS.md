@@ -88,6 +88,11 @@ loudness-matches the takes). Generated categories:
 - Dungeons: ambience loops `amb_cave`, `amb_crypt`, `amb_flood`; `drip`, `growl`, `stone_grind` (coffin lids),
   traps `spikes`, `pendulum`, `firejet`, `rockfall`; `chest`; the portal loop `beam_portal`
 
+- Creatures (prompts in `game/tools/gen_creature_sfx.py`): `bone_rattle`, `bone_collapse`, `bone_rise`, `ghoul_snarl`,
+  `wraith_wail`, `spider_hiss`, `spider_skitter`, `web_shot`, `acid_spit`, `queen_screech`, `wolf_growl`, `wolf_bite`,
+  `wolf_howl`, `golem_rumble`, `golem_slam`, `slime_squelch`, `bat_screech`, `bat_flap`, `treant_creak`, `boss_roar`,
+  `lich_laugh`
+
 ## Sound effects (CC0), https://opengameart.org
 
 The CC0 files `sfx/<category>_<n>.ogg` play as extra variations next to the generated ones (`imp_*`,
@@ -139,3 +144,15 @@ Generated for this game with the ElevenLabs sound generation API (the prompts ar
 - Character textures in `textures/chars/` are made by `game/tools/make_char_textures.py` from: ambientCG Chainmail004 (CC0, https://ambientcg.com); Poly Haven poly_wool_herringbone, rough_linen, velour_velvet, brown_leather, hessian_230 (CC0, https://polyhaven.com); steel and dark steel are procedural.
 - Dungeons (scripts/dungeon_gen.gd, dungeon_kit.gd, structures.gd entrances): all geometry, the cobweb and rune
   textures and the barrier and portal shaders are made in code; they reuse the textures and models listed above.
+
+
+## Creatures
+
+- Humanoid creatures (skeleton warrior and archer, bone lord, lich, wraith, ghoul, golem, treant, bone pile) are built
+  on the same Quaternius UAL2 body and skeleton (CC0) by `game/tools/blender/make_creatures.py`; extra clips (crawl,
+  prowl, leap, hover, bow, slam, roar, hook) are made from the Quaternius clips by `make_char_anims.py`.
+- Beasts (dire wolf, cave bat, spider parts) are modelled in code by `game/tools/blender/make_beasts.py`; no third-party
+  meshes. Slimes are drawn in code (`game/scripts/creature_rig.gd`).
+- Creature materials use the Poly Haven (CC0) textures listed above (white_plaster_rough_01 for bone, metal_plate for
+  rust, rock_face and mossy_rock for stone, bark_brown_02 for bark) and the character textures; fur, chitin patterns,
+  stone cracks, wraith cloth and slime jelly are shaders in `game/scripts/char_mats.gd` and `creature_rig.gd`.

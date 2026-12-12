@@ -1,7 +1,8 @@
 class_name Enemy
 extends Actor
-## Knights (melee), wizards (cast preset spells), the boss Archmage and training dummies.
-## Same behavior as the web bots (public/js/bot.js).
+## Knights (melee), wizards (cast preset spells), the boss Archmage, training dummies and monsters
+## (opts.creature: see Creatures for the kinds and the spawn options; CreatureAI is their brain).
+## Same behavior as the web bots (public/js/bot.js) for knights and wizards.
 
 const TABARDS := [["8c2f3a", "e8d070"], ["2f3f8c", "e0e0e0"], ["2f6b3a", "ffcc40"], ["4a2a5a", "ff7040"], ["6b5a2f", "d02030"]]
 const ROBES := [["5a1d24", "ff5040"], ["1d4a24", "60ff70"], ["1d245a", "60a0ff"], ["3d1d5a", "d060ff"], ["5a3d1d", "ffc040"], ["16161f", "ff2bd6"]]
@@ -58,6 +59,10 @@ var _last_hit_dir := Vector3.ZERO
 var _panic := false
 var _panic_t := 0.0
 var _panic_dir := Vector3.FORWARD
+## Monsters: the kind (Creatures.KINDS) and its brain; null for knights, wizards and dummies.
+var creature := ""
+var elite := false
+var ai: CreatureAI
 
 
 static func rname(a: Array) -> String:
@@ -65,7 +70,14 @@ static func rname(a: Array) -> String:
 
 
 func setup(opts: Dictionary) -> void:
-	team = 1
+	var ck := String(opts.get("creature", ""))
+	if ck != "":
+		if Creatures.has(ck):
+			_setup_creature(opts)
+			return
+		opts.erase("creature")     # unknown kinds fall back to a knight
+		opts.knight = true
+	team = int(opts.get("team", 1))
 	collision_layer = 2
 	collision_mask = 1
 	dummy = opts.get("dummy", false)
@@ -120,6 +132,75 @@ func setup(opts: Dictionary) -> void:
 	_make_plate()
 
 
+## A monster: body, stats and brain from Creatures.DATA (see Creatures for the options).
+func _setup_creature(opts: Dictionary) -> void:
+	creature = opts.creature
+	var d := Creatures.info(creature)
+	team = int(opts.get("team", 1))
+	collision_layer = 2
+	collision_mask = 1
+	tier = int(opts.get("tier", 0))
+	elite = opts.get("elite", false)
+	var big: bool = opts.get("boss", false) and not d.get("boss", false)
+	boss = d.get("boss", false) or big
+	var extra := (1.22 if elite else 1.0) * (1.45 if big else 1.0)
+	if creature == "slime":
+		if not opts.has("variant") or not Creatures.SLIME.has(opts.variant):
+			opts.variant = Creatures.SLIME.keys()[randi() % Creatures.SLIME.size()]
+		extra *= [1.0, 0.66, 0.44][clampi(int(opts.get("size", 0)), 0, 2)]
+	scale_base = float(d.get("scale", 1.0)) * extra
+	radius = float(d.get("radius", 0.42)) * extra
+	height = float(d.get("height", 1.8)) * scale_base
+	# below the terrain (a dungeon) there is no terrain floor, water or play-area limit
+	var p: Vector3 = opts.pos
+	outdoor = not opts.get("indoor", false) and p.y > TD.height_at(p.x, p.z) - 4.0
+	opts.indoor = not outdoor
+	var cap := CapsuleShape3D.new()
+	cap.radius = radius
+	cap.height = maxf(height, radius * 2.0 + 0.02)
+	var cs := CollisionShape3D.new()
+	cs.shape = cap
+	cs.position.y = cap.height / 2.0
+	add_child(cs)
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(50.0)
+	var tint := Color.WHITE
+	var trim := Color.WHITE
+	if creature == "slime":
+		var sc: Array = Creatures.SLIME[opts.variant]
+		tint = sc[0]
+		trim = sc[1]
+	elif elite or boss:
+		trim = Color("ff5030")
+	if CreatureRig.BODIES.has(d.body):
+		rig = CreatureRig.make_body(d.body, tint, trim)
+		(rig as CreatureRig).spec = {kind = creature, elite = elite, boss = boss}
+	else:
+		rig = Rig.make(d.body, tint, trim, String(d.get("weapon", "")))
+	rig.loco_scale = scale_base
+	orb_color = Color(Creatures.ORB.get(creature, "c8c0b0"))
+	var nm := String(d.name)
+	if elite:
+		nm = "Dread " + nm
+	if big:
+		nm = "Elder " + nm
+	if creature == "slime":
+		nm = {"green": "Bog", "blue": "Frost", "red": "Ember", "purple": "Hex"}.get(opts.variant, "") + " " + nm
+	display_name = String(opts.get("name", nm))
+	opts.name = display_name
+	net_opts = opts.duplicate()
+	rig.scale = Vector3.ONE * scale_base
+	add_child(rig)
+	ai = CreatureAI.new()
+	ai.setup(self, opts)
+	avoid_side = 1.0 if randf() < 0.5 else -1.0
+	_make_plate()
+	if team != 1:
+		plate.modulate = Color("a0ffa0")
+	elif elite:
+		plate.modulate = Color("ffd070")
+
+
 func _make_plate() -> void:
 	plate = Label3D.new()
 	plate.text = display_name
@@ -159,14 +240,20 @@ func hand_pos() -> Vector3:
 	return rig.tip_pos() if rig else center()
 
 
-## The nearest living player (there can be several in a network game).
+## The nearest living foe: players first (there can be several in a network game), then monsters of
+## other teams (allied summons) that are clearly closer.
 func pick_target() -> Actor:
+	if ai:
+		return ai.pick_target()
 	var best: Actor = Game.I.player
 	var bd := INF
 	for a in Game.I.actors:
-		if not a.alive or not (a is Player or a is RemotePlayer):
+		if not a.alive or a == self or a.team == team:
 			continue
-		var d: float = a.global_position.distance_squared_to(global_position)
+		var pl: bool = a is Player or a is RemotePlayer
+		if not pl and not (a is Enemy and not (a as Enemy).dummy):
+			continue
+		var d: float = a.global_position.distance_squared_to(global_position) * (1.0 if pl else 2.5)
 		if d < bd:
 			bd = d
 			best = a
@@ -225,17 +312,25 @@ func _pick_spell() -> Dictionary:
 ## Is the way 1.6 m ahead blocked by a wall, a cliff or deep water?
 func _blocked_at(d: Vector3) -> bool:
 	var p := global_position
-	var x := p.x + d.x * 1.6
-	var z := p.z + d.z * 1.6
+	var ahead := 1.6 + maxf(0.0, radius - 0.45)
+	var x := p.x + d.x * ahead
+	var z := p.z + d.z * ahead
+	var sp: Spells = Game.I.spells
+	var eye_h := clampf(height * 0.5, 0.3, 0.9)
+	if not outdoor:
+		# dungeons: walls and pits
+		var gi := sp.ground_at(x, z, p.y + eye_h)
+		if gi - p.y > 0.9 or gi < p.y - 2.5:
+			return true
+		return not sp.ray(p + Vector3(0, eye_h, 0), Vector3(x, p.y + eye_h, z) + d * radius).is_empty()
 	if absf(x) > TD.PLAY_HALF - 3.0 or absf(z) > TD.PLAY_HALF - 3.0:
 		return true
-	var sp: Spells = Game.I.spells
 	var gh := sp.ground_at(x, z, p.y + 0.9)
 	if gh - p.y > 0.9:
 		return true
 	if TD.height_at(x, z) < TD.WATER_Y - 0.6 and not swimming and gh < TD.WATER_Y:
 		return true
-	var h := sp.ray(p + Vector3(0, 0.9, 0), Vector3(x, p.y + 0.9, z) + d * radius)
+	var h := sp.ray(p + Vector3(0, eye_h, 0), Vector3(x, p.y + eye_h, z) + d * radius)
 	return not h.is_empty()
 
 
@@ -298,6 +393,9 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 
 
 func tick(dt: float) -> void:
+	if ai:
+		ai.tick(dt)
+		return
 	if not alive:
 		dead_t += dt
 		if not _landed and dead_t > (0.6 if dummy else 0.95):
@@ -329,7 +427,7 @@ func tick(dt: float) -> void:
 	to_p = to_p / maxf(dist, 0.001)
 	var wish := Vector3.ZERO
 	var down := rig.is_down()
-	var active := not dummy and player.alive and can_act() and not down and not _panic
+	var active := not dummy and player.alive and player.team != team and can_act() and not down and not _panic
 	if _panic and can_act() and not down:
 		# on fire: run about wildly until the flames die
 		_panic_t -= dt
@@ -501,7 +599,26 @@ func _animate(dt: float) -> void:
 	bar_fg.position.y = bar_bg.position.y
 
 
+## Health bar, name plate (shield and statuses) and their height (monsters call this every frame).
+func _update_bars() -> void:
+	var f := clampf(hp / max_hp, 0.0, 1.0)
+	bar_fg.scale.x = maxf(0.001, f)
+	(bar_fg.mesh as QuadMesh).center_offset = Vector3(-(1.0 - f) * 0.5 / maxf(f, 0.001), 0, 0)
+	var txt := display_name + ("  ◈%d" % int(shield) if shield > 0.0 else "")
+	for k in statuses:
+		txt += " " + k
+	if plate.text != txt:
+		plate.text = txt
+	var top := height * size_scale
+	plate.position.y = top + 0.75
+	bar_bg.position.y = top + 0.5
+	bar_fg.position.y = bar_bg.position.y
+
+
 func _on_status(t: String) -> void:
+	if ai:
+		ai.on_status(t)
+		return
 	if t == "freeze":
 		Game.I.audio.play("freeze", center())
 	if t == "burn" and not boss and not dummy and randf() < 0.65:
@@ -523,6 +640,9 @@ func _on_status_end(t: String) -> void:
 
 
 func _on_hurt(_dealt: float, source: Actor) -> void:
+	if ai:
+		ai.on_hurt(_dealt, source)
+		return
 	Game.I.audio.play("hurt", center(), 0.6)
 	var dir := Vector3.ZERO
 	if source and is_instance_valid(source):
@@ -531,6 +651,15 @@ func _on_hurt(_dealt: float, source: Actor) -> void:
 
 
 func _on_death(_source: Actor) -> void:
+	if ai:
+		rig.dead_t = 0.0
+		plate.visible = false
+		bar_bg.visible = false
+		bar_fg.visible = false
+		collision_layer = 0
+		if ai.on_death(_source):
+			Game.I.on_enemy_death(self)
+		return
 	Game.I.audio.voice("death", center())
 	rig.dead_t = 0.0
 	plate.visible = false

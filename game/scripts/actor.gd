@@ -32,6 +32,16 @@ var swimming := false
 var yaw := 0.0
 var _dot_acc := 0.0
 var _shield_fx: MeshInstance3D
+## Creatures: damage multiplier per element ("physical", "fire", "holy", ...; 1 = normal, 0 = immune).
+var resist := {}
+## The element of the last blow taken (for death effects: a skeleton burnt or blessed stays down).
+var last_element := ""
+## false for actors in a dungeon below the terrain: no terrain floor, no water, no play-area clamp.
+var outdoor := true
+## Statuses that do not take hold (a skeleton cannot be poisoned).
+var status_immune: Array = []
+## Set by a caller right before take_damage to name the element of a blow (else it is read from the color).
+static var hint_element := ""
 
 
 func center() -> Vector3:
@@ -78,10 +88,17 @@ func damage_mul() -> float:
 
 ## Returns the damage dealt.
 func take_damage(amount: float, source: Actor = null, color := Color.WHITE, silent := false) -> float:
+	var el_hint := hint_element
+	hint_element = ""
 	if not alive or amount <= 0.0 or invuln > 0.0 or Game.I.mp.puppet():
 		return 0.0
 	if source and source != self:
 		amount *= source.damage_mul()
+	last_element = el_hint if el_hint != "" else Creatures.element_of(color)
+	if not resist.is_empty():
+		amount *= float(resist.get(last_element, 1.0))
+		if amount <= 0.0:
+			return 0.0
 	if statuses.has("shrink"):
 		amount *= 1.0 + 0.3 * statuses.shrink.strength
 	var dealt := amount
@@ -121,7 +138,7 @@ func apply_status(s: Dictionary, source: Actor) -> void:
 	if s.is_empty() or not alive or Game.I.mp.puppet():
 		return
 	var type: String = s.get("type", "")
-	if not STATUS_COLORS.has(type):
+	if not STATUS_COLORS.has(type) or status_immune.has(type):
 		return
 	var dur := float(s.get("duration", 2.0))
 	if type == "freeze" or type == "stun":
@@ -236,6 +253,9 @@ func update_common(dt: float) -> void:
 
 ## Gravity, steering toward wish_vel, collisions (move_and_slide), water.
 func integrate(dt: float, wish_vel := Vector3.INF, accel := 50.0) -> void:
+	if not outdoor:
+		_integrate_indoor(dt, wish_vel, accel)
+		return
 	var g := GRAVITY * (0.15 if statuses.has("levitate") else 1.0)
 	if wish_vel != Vector3.INF:
 		var k := minf(1.0, (accel if is_on_floor() else accel * 0.25) * dt / 10.0)
@@ -266,6 +286,20 @@ func integrate(dt: float, wish_vel := Vector3.INF, accel := 50.0) -> void:
 	if global_position.y > 60.0 and global_position.y < 150.0:   # dungeons live above y = 150
 		global_position.y = 60.0
 		velocity.y = minf(0.0, velocity.y)
+
+
+## Below the terrain (dungeons): plain gravity and collisions, no terrain floor, water or play-area limit.
+func _integrate_indoor(dt: float, wish_vel: Vector3, accel: float) -> void:
+	swimming = false
+	if wish_vel != Vector3.INF:
+		var k := minf(1.0, (accel if is_on_floor() else accel * 0.25) * dt / 10.0)
+		velocity.x += (wish_vel.x - velocity.x) * k
+		velocity.z += (wish_vel.z - velocity.z) * k
+	elif is_on_floor():
+		velocity.x *= maxf(0.0, 1.0 - 8.0 * dt)
+		velocity.z *= maxf(0.0, 1.0 - 8.0 * dt)
+	velocity.y -= GRAVITY * (0.15 if statuses.has("levitate") else 1.0) * dt
+	move_and_slide()
 
 
 func die(source: Actor) -> void:
