@@ -55,7 +55,7 @@ GOALS
 - Stay balanced: 100 HP, 100 mana (regen 14/s). The engine clamps numbers and re-prices strong spells.
 - Words may be misheard ("fire bowl" -> fireball): use the likely meaning.
 - Use the kind that matches the words: protect = barrier, help friends = support, raise or call beasts = summon creature,
-  trick or hide = illusion, grow wings, a tail, claws ... = morph.
+  trick or hide = illusion (a ghost or phantom army = illusion "army"), grow wings, a tail, claws ... = morph.
 
 OUTPUT SCHEMA (numbers optional; ranges are hard limits)
 {"name": short real Latin, 1-3 words, max 24 chars, grammatical (noun + genitive or noun + adjective: "Radius Lucis",

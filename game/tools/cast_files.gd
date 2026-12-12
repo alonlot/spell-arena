@@ -9,7 +9,8 @@ extends SceneTree
 ##       -s tools/cast_files.gd -- --spells DIR --out /tmp/shots/cf --times 0.4,1.2 --start practice [--only 2,5]
 ## A file may also hold a "test" block that sets up a little scene for the newer spell kinds:
 ##   {"spell": {...}, "test": {"foes": [{"dist": 14, "knight": false, "tier": 1, "side": 2}], "run": 8,
-##     "free": true, "press": {"jump": 2.5}, "attack": 0.5, "hurt": 50, "view": "back"|"front"|"side"}}
+##     "free": true, "press": {"jump": 2.5}, "attack": 0.5, "hurt": 50, "view": "back"|"front"|"wide"|"fp",
+##     "show_body": true}}   (show_body: draw the player's morph body as others see it; fp: the player's own view)
 ## and the report then adds the SpellKinds numbers (blocked, healed, summoned, decoy targets, flight ...).
 
 const Rules := preload("res://scripts/spell_rules.gd")
@@ -180,6 +181,9 @@ func _begin(k: int) -> void:
 		"front":
 			cp = spot.pos + fwd * 5.0 + spot.side * 1.4 + Vector3(0, 1.6, 0)
 			mid = spot.pos + Vector3(0, 1.0, 0)
+		"high":
+			cp = spot.pos - fwd * 7.0 + spot.side * 4.0 + Vector3(0, 3.0, 0)
+			mid = spot.pos + Vector3(0, 3.5, 0)
 		"wide":
 			cp = spot.pos - fwd * 6.0 + spot.side * 7.0 + Vector3(0, 4.5, 0)
 			mid = spot.pos + fwd * 6.0
@@ -203,7 +207,17 @@ func _begin(k: int) -> void:
 	spot.charge = g.spells.charge_time(sp)
 	t = 0.0
 	shot_i = 0
+	cam.current = ts.get("view", "") != "fp"
+	g.player.camera.current = not cam.current
 	var ok := g.cast_spell(sp)
+	g.player.fp_root().visible = not ts.get("show_body", false)
+	if ts.get("show_body", false):
+		var m := g.spells.kinds.morph_of(g.player)
+		if m:
+			for n in [m.shadow_body, m.root]:
+				if n:
+					for gi in n.find_children("*", "GeometryInstance3D", true, false):
+						(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	print("CAST %d %s (%s): cast=%s charge=%.2f effects=%s" % [k + 1, sp.name, names[k], ok, spot.charge,
 		sp.effects.map(func(e: Dictionary) -> String: return e.type)])
 	if not ok:

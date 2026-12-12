@@ -1,7 +1,21 @@
 // Offline fallback: builds a spell from keywords when `claude -p` is not available.
 // It is intentionally simple. The real magic is the Claude forge.
 
+const MORPH_WORDS = { wings: 'wings', wing: 'wings', tail: 'scorpion_tail', sting: 'scorpion_tail', claw: 'claws', horn: 'horns',
+  'spider leg': 'spider_legs', tentacle: 'tentacles', arms: 'extra_arms' };
+const CREATURE_WORDS = { wolf: 'wolf', wolves: 'wolf', skeleton: 'skeleton', archer: 'skeleton_archer', ghoul: 'ghoul', wraith: 'wraith',
+  ghost: 'wraith', spider: 'giant_spider', golem: 'golem', slime: 'slime', bat: 'bat', tree: 'treant' };
+const pickWords = (text, map) => [...new Set(Object.keys(map).filter((k) => text.includes(k)).map((k) => map[k]))];
+
 const RULES = [
+  { k: ['wings', 'wing', ' tail', 'claws', 'horns', 'tentacle', 'spider legs', 'extra arms'], element: 'chaos',
+    fx: (text) => ({ type: 'morph', parts: pickWords(text, MORPH_WORDS).slice(0, 3), duration: 20 }) },
+  { k: ['summon', 'raise', 'skeleton', 'wolves', 'undead', 'minion', 'golem'], element: 'shadow',
+    fx: (text) => ({ type: 'summon', kind: 'creature', creature: pickWords(text, CREATURE_WORDS)[0] || 'skeleton', count: 3, duration: 15 }) },
+  { k: ['invisible', 'decoy', 'illusion', 'mirror image', 'clone', 'phantom'], element: 'arcane',
+    fx: (text) => ({ type: 'illusion', kind: text.includes('invisib') ? 'invisible' : text.includes('mirror') || text.includes('clone') ? 'mirror' : 'decoy', duration: 8 }) },
+  { k: ['dome', 'barrier'], element: 'holy',
+    fx: () => ({ type: 'barrier', shape: 'dome', at: 'self', radius: 4, duration: 8, hp: 150 }) },
   { k: ['fire', 'flame', 'burn', 'inferno', 'blaze', 'ember', 'lava', 'magma'], element: 'fire',
     fx: () => ({ type: 'projectile', speed: 36, size: 0.5, damage: 14, status: { type: 'burn', duration: 2 },
       onHit: [{ type: 'explosion', radius: 3.5, damage: 12, knockback: 8 }] }) },
@@ -12,7 +26,7 @@ const RULES = [
     fx: () => ({ type: 'chain', jumps: 4, range: 12, damage: 16, status: { type: 'stun', duration: 0.5 } }) },
   { k: ['heal', 'cure', 'mend', 'restore', 'life'], element: 'holy',
     fx: () => ({ type: 'heal', amount: 30, duration: 2 }) },
-  { k: ['shield', 'protect', 'barrier', 'ward', 'armor'], element: 'arcane',
+  { k: ['shield', 'protect', 'ward', 'armor'], element: 'arcane',
     fx: () => ({ type: 'shield', amount: 35, duration: 6 }) },
   { k: ['wall', 'castle', 'fort', 'rock', 'stone', 'earth'], element: 'earth',
     fx: () => ({ type: 'wall', length: 8, height: 3.5, duration: 7 }) },
@@ -39,6 +53,7 @@ const ELEMENT_GENITIVE = {
 const EFFECT_NOUN = {
   projectile: 'Pila', beam: 'Radius', explosion: 'Ictus', zone: 'Circulus', chain: 'Catena', rain: 'Imber',
   wall: 'Murus', summon: 'Custos', heal: 'Medela', shield: 'Scutum', blink: 'Saltus', buff: 'Vigor', light: 'Lumen',
+  barrier: 'Tholus', support: 'Auxilium', illusion: 'Imago', morph: 'Forma',
 };
 
 export function latinName(element, effect) {
@@ -52,7 +67,7 @@ export function fallbackSpell(incantation) {
   const text = incantation.toLowerCase();
   const hits = RULES.filter((r) => r.k.some((k) => text.includes(k)));
   const chosen = hits.length ? hits.slice(0, 3) : [{ element: 'arcane', fx: () => ({ type: 'projectile', count: 3, spread: 10, speed: 40, damage: 8, homing: 0.4 }) }];
-  const effects = chosen.map((r) => r.fx());
+  const effects = chosen.map((r) => r.fx(text));
   return {
     name: latinName(chosen[0].element, effects[0]),
     flavor: 'Forged offline from raw keywords. Start claude to unlock real spellcraft.',
