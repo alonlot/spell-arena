@@ -8,8 +8,13 @@
     "start": "node server.js",
     "test": "node scripts/test-schema.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "three": "^0.170.0"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
   }
 }

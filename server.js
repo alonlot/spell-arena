@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYSTEM_PROMPT, ENCHANT_PROMPT, userPrompt, enchantPrompt } from './server/prompt.js';
 import { fallbackSpell } from './server/fallback.js';
+import { transcribe, warmup } from './server/transcribe.js';
 import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +182,16 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, result);
       return;
     }
+    if (url.pathname === '/api/transcribe' && req.method === 'POST') {
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) { size += c.length; if (size > 4e6) throw new Error('recording too long'); chunks.push(c); }
+      const t0 = Date.now();
+      const text = await transcribe(Buffer.concat(chunks));
+      console.log(`[voice] "${text}" (${Date.now() - t0} ms)`);
+      sendJson(res, 200, { text });
+      return;
+    }
     if (url.pathname === '/api/spellbook' && req.method === 'GET') {
       sendJson(res, 200, { spells: books.spell, enchantments: books.enchant });
       return;
@@ -210,6 +221,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  if (process.env.NO_STT !== '1') warmup();
   console.log(`\n  Spell Arena is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
   console.log(`  Spell forge: ${CLAUDE_BIN} -p --model ${MODEL}   (set SPELL_MODEL=sonnet for richer spells)`);
   console.log(`  Spellbook:   ${DATA} (${Object.keys(books.spell).length} spells, ${Object.keys(books.enchant).length} enchantments)\n`);

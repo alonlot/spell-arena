@@ -1,0 +1,262 @@
+class_name Foliage
+extends Node3D
+## Trees, bushes, ferns, rocks and grass. Instances go into MultiMesh chunks so the
+## renderer can cull and fade them by distance.
+
+const GRASS_SHADER := preload("res://shaders/grass.gdshader")
+const MODELS := "res://assets/models/%s.glb"
+const CHUNK := 32.0
+
+var rng := RandomNumberGenerator.new()
+var trees: Array = []       # {x, z, kind} for the minimap and AI
+var macro_noise: Texture2D
+var quality := 2
+var _body: StaticBody3D
+
+
+func build(noise: Texture2D, q: int) -> void:
+	rng.seed = 4242
+	macro_noise = noise
+	quality = q
+	_body = StaticBody3D.new()
+	_body.name = "FoliageColliders"
+	add_child(_body)
+	_trees()
+	_ground_cover()
+	_grass()
+
+
+# ---------------------------------------------------------------- helpers
+func R(a: float, b: float) -> float:
+	return rng.randf_range(a, b)
+
+
+func _chunk_key(x: float, z: float) -> Vector2i:
+	return Vector2i(floori(x / CHUNK), floori(z / CHUNK))
+
+
+## lists: chunk key -> Array[Transform3D]. Makes one MultiMeshInstance3D per chunk.
+func _emit(mesh: Mesh, lists: Dictionary, vis_end: float, shadows := true, name_prefix := "mm") -> void:
+	for key in lists:
+		var xfs: Array = lists[key]
+		if xfs.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xfs.size()
+		for i in xfs.size():
+			mm.set_instance_transform(i, xfs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.name = "%s_%d_%d" % [name_prefix, key.x, key.y]
+		mmi.visibility_range_end = vis_end
+		mmi.visibility_range_end_margin = vis_end * 0.12
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+
+
+func _push(lists: Dictionary, xf: Transform3D) -> void:
+	var k := _chunk_key(xf.origin.x, xf.origin.z)
+	if not lists.has(k):
+		lists[k] = []
+	lists[k].append(xf)
+
+
+func _collider_cyl(x: float, y: float, z: float, r: float, h: float) -> void:
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = r
+	sh.height = h
+	cs.shape = sh
+	cs.position = Vector3(x, y + h / 2.0, z)
+	_body.add_child(cs)
+
+
+# ---------------------------------------------------------------- trees
+func _trees() -> void:
+	var kinds := ["oak_a", "oak_b", "oak_c", "pine_a", "pine_b", "pine_c"]
+	var lists := {}
+	for k in kinds:
+		lists[k] = {}
+	var step := 4.2
+	var x := -TD.PLAY_HALF - 16.0
+	while x < TD.PLAY_HALF + 16.0:
+		var z := -TD.PLAY_HALF - 16.0
+		while z < TD.PLAY_HALF + 16.0:
+			var px := x + R(-1.6, 1.6)
+			var pz := z + R(-1.6, 1.6)
+			z += step
+			var fm := TD.forest_mask(px, pz)
+			var edge := maxf(absf(px), absf(pz)) > 98.0
+			var p := fm * 0.8 + 0.02 + (0.3 if edge else 0.0)
+			if rng.randf() > p:
+				continue
+			var h := TD.height_at(px, pz)
+			if h < TD.WATER_Y + 0.5 or h > 34.0 or TD.slope_at(px, pz) > 0.35:
+				continue
+			if TD.road_dist(px, pz) < 4.0 or TD.lake_dist(px, pz) < 1.15 or Structures.blocked(px, pz):
+				continue
+			var pine := h > 14.0 or (fm > 0.6 and rng.randf() < 0.6)
+			var kind: String = kinds[3 + rng.randi() % 3] if pine else kinds[rng.randi() % 3]
+			var s := R(0.65, 1.05)
+			var b := Basis(Vector3.UP, R(0.0, TAU)).scaled(Vector3(s, s * R(0.9, 1.12), s))
+			b = Basis(Vector3(1, 0, 0), R(-0.04, 0.04)) * b
+			_push(lists[kind], Transform3D(b, Vector3(px, h - 0.25, pz)))
+			trees.append({x = px, z = pz, kind = "pine" if pine else "oak"})
+			if maxf(absf(px), absf(pz)) < TD.PLAY_HALF + 1.0:
+				_collider_cyl(px, h - 1.0, pz, 0.45 * s, 8.0 * s)
+		x += step
+	for k in kinds:
+		var mesh := Mats.mesh_of(MODELS % k)
+		_emit(mesh, lists[k], 260.0, true, k)
+
+
+# ---------------------------------------------------------------- rocks, bushes, ferns, logs
+func _ground_cover() -> void:
+	var rock_kinds := ["boulder_01", "namaqualand_boulder_02", "rock_07"]
+	var rocks := {}
+	for k in rock_kinds:
+		rocks[k] = {}
+	var bushes := {}
+	var ferns := {}
+	var logs := {}
+	for tries in 14000:
+		var x := R(-TD.MAP_HALF + 2.0, TD.MAP_HALF - 2.0)
+		var z := R(-TD.MAP_HALF + 2.0, TD.MAP_HALF - 2.0)
+		var h := TD.height_at(x, z)
+		if h < TD.WATER_Y - 0.5 or h > 30.0 or TD.road_dist(x, z) < 3.0 or Structures.blocked(x, z):
+			continue
+		var sl := TD.slope_at(x, z)
+		var fm := TD.forest_mask(x, z)
+		var nrm := TD.normal_at(x, z)
+		var r := rng.randf()
+		if r < 0.22 and (sl > 0.12 or h > 12.0 or TD.lake_dist(x, z) < 1.4 or rng.randf() < 0.25):
+			var k: String = rock_kinds[rng.randi() % 3]
+			var s := R(0.5, 1.4) if k != "rock_07" else R(3.0, 9.0)
+			if rng.randf() < 0.1 and k != "rock_07":
+				s = R(1.8, 3.2)
+			# align to the slope a bit and sink so they do not float
+			var up := Vector3.UP.lerp(nrm, 0.6).normalized()
+			var b := Basis(Vector3.UP, R(0.0, TAU))
+			b = Basis(Vector3.UP.cross(up).normalized() if up.y < 0.999 else Vector3.RIGHT, Vector3.UP.angle_to(up)) * b
+			b = b.scaled(Vector3(s * R(0.9, 1.3), s * R(0.7, 1.1), s * R(0.9, 1.3)))
+			_push(rocks[k], Transform3D(b, Vector3(x, h - 0.12 * s - sl * s, z)))
+			var size := s * (1.0 if k != "rock_07" else 0.12)
+			if size > 1.3 and maxf(absf(x), absf(z)) < TD.PLAY_HALF + 1.0:
+				_collider_cyl(x, h - 1.0, z, size * 0.7, 1.0 + size * 0.8)
+		elif r < 0.55 and fm > 0.2 and sl < 0.25 and h > TD.WATER_Y + 0.5:
+			var s := R(0.35, 0.7)
+			_push(bushes, Transform3D(Basis(Vector3.UP, R(0.0, TAU)).scaled(Vector3(s, s * R(0.8, 1.1), s)), Vector3(x, h - 0.1, z)))
+		elif r < 0.9 and fm > 0.15 and sl < 0.3 and h > TD.WATER_Y + 0.4:
+			var s := R(0.8, 1.5)
+			_push(ferns, Transform3D(Basis(Vector3.UP, R(0.0, TAU)).scaled(Vector3.ONE * s), Vector3(x, h - 0.05, z)))
+		elif fm > 0.4 and sl < 0.15 and rng.randf() < 0.15:
+			_push(logs, Transform3D(Basis(Vector3.UP, R(0.0, TAU)).scaled(Vector3.ONE * R(0.8, 1.2)), Vector3(x, h - 0.05, z)))
+	for k in rock_kinds:
+		_emit(_model_mesh(k), rocks[k], 200.0, true, k)
+	_emit(Mats.mesh_of(MODELS % "bush_a"), bushes, 110.0, true, "bush")
+	_emit(_model_mesh("fern_02"), ferns, 60.0, false, "fern")
+	_emit(_model_mesh("dead_tree_trunk"), logs, 90.0, true, "log")
+
+
+## Mesh of a Poly Haven model with its own materials (all meshes merged, node transforms applied).
+func _model_mesh(name: String) -> Mesh:
+	var n: Node3D = (load(MODELS % name) as PackedScene).instantiate()
+	var st_by_mat := {}
+	var out := ArrayMesh.new()
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D()
+		var p: Node = mi
+		while p is Node3D:
+			xf = (p as Node3D).transform * xf
+			p = p.get_parent()
+		var mesh: Mesh = mi.mesh
+		for s in mesh.get_surface_count():
+			var mat := mesh.surface_get_material(s)
+			if not st_by_mat.has(mat):
+				var st := SurfaceTool.new()
+				st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				st_by_mat[mat] = st
+			(st_by_mat[mat] as SurfaceTool).append_from(mesh, s, xf)
+	for mat in st_by_mat:
+		var st: SurfaceTool = st_by_mat[mat]
+		st.set_material(mat)
+		st.commit(out)
+	n.free()
+	return out
+
+
+# ---------------------------------------------------------------- grass
+func _grass() -> void:
+	if quality < 1:
+		return
+	var mesh := _grass_clump()
+	var mat := ShaderMaterial.new()
+	mat.shader = GRASS_SHADER
+	mat.set_shader_parameter("blade_tex", load("res://assets/textures/grass_blades.png"))
+	mat.set_shader_parameter("macro_noise", macro_noise)
+	var fade := 48.0 if quality >= 2 else 30.0
+	mat.set_shader_parameter("fade_start", fade * 0.7)
+	mat.set_shader_parameter("fade_end", fade)
+	mesh.surface_set_material(0, mat)
+	var lists := {}
+	var density := 14.0 if quality >= 2 else 6.0    # clumps per 10 m2
+	var spacing := sqrt(10.0 / density)
+	var x := -TD.PLAY_HALF
+	while x < TD.PLAY_HALF:
+		var z := -TD.PLAY_HALF
+		while z < TD.PLAY_HALF:
+			var px := x + R(0.0, spacing)
+			var pz := z + R(0.0, spacing)
+			z += spacing
+			var h := TD.height_at(px, pz)
+			if h < TD.WATER_Y + 0.35 or h > 24.0:
+				continue
+			if TD.slope_at(px, pz) > 0.28:
+				continue
+			if TD.road_dist(px, pz) < 2.2 + rng.randf():
+				continue
+			if TD.rect_dist(px, pz, TD.CASTLE.x, TD.CASTLE.z, TD.CASTLE.hw + 1.5, TD.CASTLE.hd + 1.5) < 0.1:
+				continue
+			if Vector2(px - TD.VILLAGE.x, pz - TD.VILLAGE.z).length() < 10.0:
+				continue
+			var fm := TD.forest_mask(px, pz)
+			if fm > 0.5 and rng.randf() < 0.6:
+				continue
+			var s := R(0.6, 1.05)
+			var b := Basis(Vector3.UP, R(0.0, TAU)).scaled(Vector3(s, s * R(0.8, 1.3), s))
+			_push(lists, Transform3D(b, Vector3(px, h - 0.04, pz)))
+		x += spacing
+	# grass uses 16 m chunks so far chunks are culled early
+	var small := {}
+	for k in lists:
+		for xf in lists[k]:
+			var kk := Vector2i(floori(xf.origin.x / 16.0), floori(xf.origin.z / 16.0))
+			if not small.has(kk):
+				small[kk] = []
+			small[kk].append(xf)
+	_emit(mesh, small, fade + 6.0, false, "grass")
+
+
+## Three crossed quads, about 1.1 m wide and 0.55 m tall. COLOR.r = height (0 at the root).
+func _grass_clump() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 3:
+		var a := float(i) / 3.0 * PI + 0.3
+		var d := Vector3(cos(a), 0, sin(a)) * 0.55
+		var n := Vector3(-d.z, 0, d.x).normalized()
+		var hgt := 0.6
+		var lean := Vector3(n.x, 0, n.z) * 0.08
+		var p := [-d, d, d + Vector3(0, hgt, 0) + lean, -d + Vector3(0, hgt, 0) + lean]
+		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+		var col := [0.0, 0.0, 1.0, 1.0]
+		for t in [[0, 1, 2], [0, 2, 3]]:
+			for k in t:
+				st.set_color(Color(col[k], 0, 0, 1))
+				st.set_normal(n)
+				st.set_uv(uv[k])
+				st.add_vertex(p[k])
+	return st.commit()

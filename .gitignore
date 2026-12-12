@@ -1,3 +1,10 @@
 node_modules/
-data/
+/data/
 .DS_Store
+
+# Godot
+game/.godot/
+game/assets/src/models/
+game/assets/src/ambientcg/
+game/export/
+__pycache__/

@@ -1,0 +1,722 @@
+{
+ "presets": {
+  "emberBolt": {
+   "name": "Ember Bolt",
+   "flavor": "",
+   "incantation": "ember bolt",
+   "element": "fire",
+   "colors": [
+    "#ff6a1a",
+    "#ffd23a"
+   ],
+   "manaCost": 15,
+   "cooldown": 0.6,
+   "power": 18,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#ff6a1a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 1,
+     "spread": 0,
+     "speed": 30,
+     "size": 0.4,
+     "damage": 9,
+     "gravity": 0,
+     "homing": 0,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 3,
+     "path": "straight",
+     "shape": "orb",
+     "trail": true,
+     "status": {
+      "type": "burn",
+      "duration": 1.5,
+      "strength": 0.3
+     },
+     "onHit": [
+      {
+       "type": "explosion",
+       "color": "#ff6a1a",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "at": "aim",
+       "radius": 2,
+       "damage": 4,
+       "knockback": 5,
+       "status": null
+      }
+     ],
+     "onExpire": []
+    }
+   ]
+  },
+  "frostShards": {
+   "name": "Frost Shards",
+   "flavor": "",
+   "incantation": "frost shards",
+   "element": "ice",
+   "colors": [
+    "#7fdcff",
+    "#ffffff"
+   ],
+   "manaCost": 18,
+   "cooldown": 0.7,
+   "power": 26,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#7fdcff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 3,
+     "spread": 14,
+     "speed": 38,
+     "size": 0.22,
+     "damage": 5,
+     "gravity": 0,
+     "homing": 0,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 3,
+     "path": "straight",
+     "shape": "shard",
+     "trail": true,
+     "status": {
+      "type": "slow",
+      "duration": 1.5,
+      "strength": 0.5
+     },
+     "onHit": [],
+     "onExpire": []
+    }
+   ]
+  },
+  "arcMissiles": {
+   "name": "Arcane Missiles",
+   "flavor": "",
+   "incantation": "arcane missiles",
+   "element": "arcane",
+   "colors": [
+    "#b45cff",
+    "#ff9cf5"
+   ],
+   "manaCost": 14,
+   "cooldown": 0.5,
+   "power": 15,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#b45cff",
+     "delay": 0,
+     "repeat": 3,
+     "interval": 0.18,
+     "count": 1,
+     "spread": 0,
+     "speed": 26,
+     "size": 0.25,
+     "damage": 4,
+     "gravity": 0,
+     "homing": 0.55,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 3,
+     "path": "wave",
+     "shape": "star",
+     "trail": true,
+     "status": null,
+     "onHit": [],
+     "onExpire": []
+    }
+   ]
+  },
+  "zap": {
+   "name": "Zap",
+   "flavor": "",
+   "incantation": "zap",
+   "element": "lightning",
+   "colors": [
+    "#9ab8ff",
+    "#ffffff"
+   ],
+   "manaCost": 16,
+   "cooldown": 0.6,
+   "power": 21,
+   "effects": [
+    {
+     "type": "chain",
+     "color": "#9ab8ff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "jumps": 2,
+     "range": 8,
+     "damage": 9,
+     "status": {
+      "type": "stun",
+      "duration": 0.3,
+      "strength": 0.4
+     },
+     "onHit": []
+    }
+   ]
+  },
+  "boulder": {
+   "name": "Boulder Toss",
+   "flavor": "",
+   "incantation": "boulder toss",
+   "element": "earth",
+   "colors": [
+    "#a8743a",
+    "#e0c080"
+   ],
+   "manaCost": 14,
+   "cooldown": 0.5,
+   "power": 16,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#a8743a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 1,
+     "spread": 0,
+     "speed": 24,
+     "size": 0.9,
+     "damage": 14,
+     "gravity": 0.8,
+     "homing": 0,
+     "bounces": 1,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 14,
+     "path": "straight",
+     "shape": "cube",
+     "trail": true,
+     "status": null,
+     "onHit": [],
+     "onExpire": []
+    }
+   ]
+  },
+  "meteor": {
+   "name": "Meteor Call",
+   "flavor": "",
+   "incantation": "meteor",
+   "element": "fire",
+   "colors": [
+    "#ff6a1a",
+    "#ffd23a"
+   ],
+   "manaCost": 26,
+   "cooldown": 1,
+   "power": 46,
+   "effects": [
+    {
+     "type": "rain",
+     "color": "#ff6a1a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "at": "aim",
+     "count": 5,
+     "radius": 3.5,
+     "duration": 1.2,
+     "damage": 6,
+     "size": 0.7,
+     "speed": 32,
+     "shape": "orb",
+     "status": null,
+     "onHit": [
+      {
+       "type": "explosion",
+       "color": "#ff6a1a",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "at": "aim",
+       "radius": 2.2,
+       "damage": 5,
+       "knockback": 6,
+       "status": {
+        "type": "burn",
+        "duration": 1.5,
+        "strength": 0.3
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "stoneWall": {
+   "name": "Stone Wall",
+   "flavor": "",
+   "incantation": "stone wall",
+   "element": "earth",
+   "colors": [
+    "#a8743a",
+    "#e0c080"
+   ],
+   "manaCost": 12,
+   "cooldown": 0.4,
+   "power": 10,
+   "effects": [
+    {
+     "type": "wall",
+     "color": "#a8743a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "at": "self",
+     "shape": "line",
+     "length": 6,
+     "height": 2.6,
+     "thickness": 0.8,
+     "duration": 5,
+     "hp": 60,
+     "dps": 0,
+     "status": null
+    }
+   ]
+  },
+  "ward": {
+   "name": "Ward",
+   "flavor": "",
+   "incantation": "ward",
+   "element": "holy",
+   "colors": [
+    "#ffe9a0",
+    "#ffffff"
+   ],
+   "manaCost": 16,
+   "cooldown": 0.6,
+   "power": 22,
+   "effects": [
+    {
+     "type": "shield",
+     "color": "#ffe9a0",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "amount": 25,
+     "duration": 5,
+     "reflect": false
+    },
+    {
+     "type": "heal",
+     "color": "#ffe9a0",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "amount": 10,
+     "duration": 2
+    }
+   ]
+  },
+  "blinkAway": {
+   "name": "Blink",
+   "flavor": "",
+   "incantation": "blink",
+   "element": "arcane",
+   "colors": [
+    "#b45cff",
+    "#ff9cf5"
+   ],
+   "manaCost": 11,
+   "cooldown": 0.4,
+   "power": 9,
+   "effects": [
+    {
+     "type": "blink",
+     "color": "#b45cff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "distance": 9,
+     "direction": "random"
+    }
+   ]
+  },
+  "voidOrb": {
+   "name": "Void Orb",
+   "flavor": "",
+   "incantation": "void orb",
+   "element": "void",
+   "colors": [
+    "#3a0066",
+    "#ff2bd6"
+   ],
+   "manaCost": 16,
+   "cooldown": 0.6,
+   "power": 21,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#3a0066",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 1,
+     "spread": 0,
+     "speed": 14,
+     "size": 0.8,
+     "damage": 6,
+     "gravity": 0,
+     "homing": 0,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 2.2,
+     "knockback": 3,
+     "path": "straight",
+     "shape": "orb",
+     "trail": true,
+     "status": null,
+     "onHit": [
+      {
+       "type": "zone",
+       "color": "#3a0066",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "at": "aim",
+       "radius": 4,
+       "duration": 2,
+       "dps": 6,
+       "heal": 0,
+       "pull": 18,
+       "lift": 0,
+       "status": null
+      }
+     ],
+     "onExpire": [
+      {
+       "type": "zone",
+       "color": "#3a0066",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "at": "aim",
+       "radius": 4,
+       "duration": 2,
+       "dps": 6,
+       "heal": 0,
+       "pull": 18,
+       "lift": 0,
+       "status": null
+      }
+     ]
+    }
+   ]
+  },
+  "toxicCloud": {
+   "name": "Toxic Cloud",
+   "flavor": "",
+   "incantation": "toxic cloud",
+   "element": "nature",
+   "colors": [
+    "#5fe04a",
+    "#d8ff7a"
+   ],
+   "manaCost": 14,
+   "cooldown": 0.5,
+   "power": 17,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#5fe04a",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 1,
+     "spread": 0,
+     "speed": 20,
+     "size": 0.5,
+     "damage": 3,
+     "gravity": 0.6,
+     "homing": 0,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 3,
+     "path": "straight",
+     "shape": "orb",
+     "trail": true,
+     "status": null,
+     "onHit": [
+      {
+       "type": "zone",
+       "color": "#5fe04a",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "at": "aim",
+       "radius": 3.5,
+       "duration": 4,
+       "dps": 4,
+       "heal": 0,
+       "pull": 0,
+       "lift": 0,
+       "status": {
+        "type": "poison",
+        "duration": 2,
+        "strength": 0.4
+       }
+      }
+     ],
+     "onExpire": []
+    }
+   ]
+  },
+  "sunLance": {
+   "name": "Sun Lance",
+   "flavor": "",
+   "incantation": "sun lance",
+   "element": "holy",
+   "colors": [
+    "#ffe9a0",
+    "#ffffff"
+   ],
+   "manaCost": 13,
+   "cooldown": 0.5,
+   "power": 13,
+   "effects": [
+    {
+     "type": "beam",
+     "color": "#ffe9a0",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "duration": 1.2,
+     "range": 35,
+     "width": 0.2,
+     "dps": 14,
+     "knockback": 0,
+     "status": null
+    }
+   ]
+  },
+  "bubble": {
+   "name": "Bubble Trap",
+   "flavor": "",
+   "incantation": "bubble trap",
+   "element": "water",
+   "colors": [
+    "#2f8cff",
+    "#9fe6ff"
+   ],
+   "manaCost": 12,
+   "cooldown": 0.4,
+   "power": 10,
+   "effects": [
+    {
+     "type": "projectile",
+     "color": "#2f8cff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 0.25,
+     "count": 1,
+     "spread": 0,
+     "speed": 16,
+     "size": 0.6,
+     "damage": 3,
+     "gravity": 0,
+     "homing": 0.3,
+     "bounces": 0,
+     "pierce": false,
+     "lifetime": 3,
+     "knockback": 3,
+     "path": "straight",
+     "shape": "orb",
+     "trail": true,
+     "status": {
+      "type": "levitate",
+      "duration": 1.5,
+      "strength": 0.6
+     },
+     "onHit": [],
+     "onExpire": []
+    }
+   ]
+  },
+  "stormCrown": {
+   "name": "Storm Crown",
+   "flavor": "",
+   "incantation": "storm crown",
+   "element": "lightning",
+   "colors": [
+    "#9ab8ff",
+    "#ffffff"
+   ],
+   "manaCost": 13,
+   "cooldown": 0.5,
+   "power": 13,
+   "effects": [
+    {
+     "type": "summon",
+     "color": "#9ab8ff",
+     "delay": 0,
+     "repeat": 1,
+     "interval": 1.4,
+     "kind": "turret",
+     "at": "self",
+     "count": 1,
+     "duration": 6,
+     "damage": 8,
+     "size": 0.4,
+     "status": null,
+     "fire": [
+      {
+       "type": "chain",
+       "color": "#9ab8ff",
+       "delay": 0,
+       "repeat": 1,
+       "interval": 0.25,
+       "jumps": 1,
+       "range": 6,
+       "damage": 6,
+       "status": null,
+       "onHit": []
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "kits": [
+  [
+   [
+    "emberBolt",
+    "frostShards"
+   ],
+   [
+    "arcMissiles",
+    "zap"
+   ],
+   [
+    "boulder",
+    "emberBolt"
+   ],
+   [
+    "frostShards",
+    "bubble"
+   ]
+  ],
+  [
+   [
+    "emberBolt",
+    "meteor",
+    "ward"
+   ],
+   [
+    "zap",
+    "stoneWall",
+    "frostShards"
+   ],
+   [
+    "arcMissiles",
+    "toxicCloud",
+    "blinkAway"
+   ],
+   [
+    "boulder",
+    "sunLance",
+    "ward"
+   ]
+  ],
+  [
+   [
+    "meteor",
+    "voidOrb",
+    "ward",
+    "emberBolt"
+   ],
+   [
+    "stormCrown",
+    "zap",
+    "blinkAway",
+    "frostShards"
+   ],
+   [
+    "sunLance",
+    "toxicCloud",
+    "stoneWall",
+    "arcMissiles"
+   ],
+   [
+    "voidOrb",
+    "bubble",
+    "boulder",
+    "ward"
+   ]
+  ]
+ ],
+ "defensive": [
+  "ward",
+  "stoneWall",
+  "blinkAway"
+ ],
+ "elementColors": {
+  "fire": [
+   "#ff6a1a",
+   "#ffd23a"
+  ],
+  "ice": [
+   "#7fdcff",
+   "#ffffff"
+  ],
+  "lightning": [
+   "#9ab8ff",
+   "#ffffff"
+  ],
+  "arcane": [
+   "#b45cff",
+   "#ff9cf5"
+  ],
+  "nature": [
+   "#5fe04a",
+   "#d8ff7a"
+  ],
+  "shadow": [
+   "#5a2a8a",
+   "#1a0a2a"
+  ],
+  "holy": [
+   "#ffe9a0",
+   "#ffffff"
+  ],
+  "water": [
+   "#2f8cff",
+   "#9fe6ff"
+  ],
+  "earth": [
+   "#a8743a",
+   "#e0c080"
+  ],
+  "wind": [
+   "#c8fff0",
+   "#ffffff"
+  ],
+  "void": [
+   "#3a0066",
+   "#ff2bd6"
+  ],
+  "blood": [
+   "#c0102a",
+   "#ff6070"
+  ],
+  "chaos": [
+   "#ff2bd6",
+   "#2bffea"
+  ]
+ },
+ "enchantCost": 30
+}

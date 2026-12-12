@@ -1,0 +1,905 @@
+class_name UI
+extends CanvasLayer
+## HUD, menus, spellbook screen, maps, damage numbers.
+
+const GOLD := Color(0.86, 0.7, 0.38)
+const INK := Color(0.95, 0.9, 0.8)
+const SLOT_W := 118.0
+
+var title_font: Font
+var body_font: Font
+var root: Control
+var screens := {}
+var hp_bar: ProgressBar
+var mana_bar: ProgressBar
+var shield_bar: ProgressBar
+var hp_label: Label
+var mana_label: Label
+var slot_panels: Array = []
+var ptt_label: RichTextLabel
+var prompt_label: RichTextLabel
+var feed_box: VBoxContainer
+var toast_label: RichTextLabel
+var card_panel: PanelContainer
+var card_text: RichTextLabel
+var wave_label: Label
+var weapon_label: RichTextLabel
+var status_label: RichTextLabel
+var vignette: ColorRect
+var hurt: ColorRect
+var minimap: Control
+var bigmap: Control
+var map_tex: ImageTexture
+var book_list: ItemList
+var book_text: RichTextLabel
+var book_tab := "spells"
+var book_keys: Array = []
+var book_slot_btn: Button
+var go_text: RichTextLabel
+var type_edit: LineEdit
+var type_panel: PanelContainer
+var _numbers: Array = []
+var _toast_t := 0.0
+var _card_t := 0.0
+var _hurt_t := 0.0
+var _weave := Color(0, 0, 0, 0)
+var _idle_t := -1.0
+
+
+func _ready() -> void:
+	layer = 5
+	title_font = load("res://assets/fonts/Cinzel.ttf")
+	var g := FontVariation.new()
+	g.base_font = load("res://assets/fonts/EBGaramond.ttf")
+	body_font = g
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _theme()
+	add_child(root)
+	_build_hud()
+	_build_menu()
+	_build_pause()
+	_build_book()
+	_build_map()
+	_build_gameover()
+	_build_typebox()
+	_make_map_texture()
+
+
+# ---------------------------------------------------------------- theme helpers
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.default_font = body_font
+	t.default_font_size = 20
+	var panel := _box(Color(0.07, 0.055, 0.04, 0.82), GOLD.darkened(0.35), 2, 6)
+	t.set_stylebox("panel", "PanelContainer", panel)
+	t.set_stylebox("panel", "Panel", panel)
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var c := Color(0.16, 0.11, 0.07, 0.95)
+		if st == "hover":
+			c = Color(0.3, 0.2, 0.1, 0.95)
+		elif st == "pressed":
+			c = Color(0.42, 0.28, 0.12, 0.95)
+		var b := _box(c, GOLD if st != "normal" else GOLD.darkened(0.4), 2, 4)
+		b.content_margin_left = 22
+		b.content_margin_right = 22
+		b.content_margin_top = 8
+		b.content_margin_bottom = 8
+		if st == "focus":
+			b.bg_color = Color(0, 0, 0, 0)
+		t.set_stylebox(st, "Button", b)
+	t.set_font("font", "Button", title_font)
+	t.set_font_size("font_size", "Button", 20)
+	t.set_color("font_color", "Button", INK)
+	t.set_color("font_hover_color", "Button", Color(1, 0.92, 0.7))
+	t.set_color("font_color", "Label", INK)
+	t.set_color("default_color", "RichTextLabel", INK)
+	t.set_font("bold_font", "RichTextLabel", body_font)
+	t.set_stylebox("panel", "ItemList", _box(Color(0.05, 0.04, 0.03, 0.7), GOLD.darkened(0.5), 1, 4))
+	t.set_stylebox("normal", "LineEdit", _box(Color(0.05, 0.04, 0.03, 0.9), GOLD, 2, 4))
+	t.set_font_size("font_size", "LineEdit", 24)
+	return t
+
+
+func _box(bg: Color, border: Color, bw: int, r: int) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = bg
+	b.border_color = border
+	b.set_border_width_all(bw)
+	b.set_corner_radius_all(r)
+	b.content_margin_left = 12
+	b.content_margin_right = 12
+	b.content_margin_top = 8
+	b.content_margin_bottom = 8
+	b.shadow_color = Color(0, 0, 0, 0.35)
+	b.shadow_size = 6
+	return b
+
+
+func _rich(size := 20, center := false) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_size_override("normal_font_size", size)
+	r.add_theme_font_size_override("bold_font_size", size)
+	r.add_theme_font_size_override("italics_font_size", size)
+	r.add_theme_constant_override("outline_size", 6)
+	r.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	if center:
+		r.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return r
+
+
+func _label(text: String, size := 20, font: Font = null) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	if font:
+		l.add_theme_font_override("font", font)
+	l.add_theme_constant_override("outline_size", 6)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	return l
+
+
+func _bar(color: Color) -> ProgressBar:
+	var p := ProgressBar.new()
+	p.show_percentage = false
+	p.custom_minimum_size = Vector2(300, 18)
+	var bg := _box(Color(0.05, 0.04, 0.03, 0.8), GOLD.darkened(0.45), 2, 3)
+	bg.content_margin_top = 0
+	bg.content_margin_bottom = 0
+	bg.shadow_size = 0
+	var fg := _box(color, Color(0, 0, 0, 0), 0, 2)
+	fg.shadow_size = 0
+	p.add_theme_stylebox_override("background", bg)
+	p.add_theme_stylebox_override("fill", fg)
+	return p
+
+
+func _screen(sname: String, full := true) -> Control:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE if not full else Control.MOUSE_FILTER_STOP
+	c.visible = false
+	root.add_child(c)
+	screens[sname] = c
+	return c
+
+
+func _vignette_mat(color: Color) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+uniform vec4 tint : source_color = vec4(1.0, 0.0, 0.0, 0.0);
+void fragment() {
+	vec2 d = (UV - 0.5) * vec2(1.6, 1.0);
+	float v = smoothstep(0.35, 0.95, length(d));
+	COLOR = vec4(tint.rgb, tint.a * v);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("tint", color)
+	return m
+
+
+# ---------------------------------------------------------------- HUD
+func _build_hud() -> void:
+	var h := _screen("hud", false)
+	vignette = ColorRect.new()
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vignette.material = _vignette_mat(Color(0, 0, 0, 0))
+	h.add_child(vignette)
+	hurt = ColorRect.new()
+	hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt.material = _vignette_mat(Color(0.7, 0.0, 0.0, 0.0))
+	h.add_child(hurt)
+	# crosshair
+	var ch := Control.new()
+	ch.set_anchors_preset(Control.PRESET_CENTER)
+	ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ch.draw.connect(func():
+		ch.draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 32, Color(1, 1, 1, 0.55), 1.5, true)
+		ch.draw_circle(Vector2.ZERO, 1.8, Color(1, 1, 1, 0.9)))
+	h.add_child(ch)
+	# bars, bottom left
+	var bars := VBoxContainer.new()
+	bars.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bars.position = Vector2(28, -150)
+	bars.add_theme_constant_override("separation", 4)
+	h.add_child(bars)
+	weapon_label = _rich(19)
+	weapon_label.custom_minimum_size = Vector2(320, 0)
+	bars.add_child(weapon_label)
+	hp_label = _label("", 17)
+	bars.add_child(hp_label)
+	var hp_stack := Control.new()
+	hp_stack.custom_minimum_size = Vector2(300, 18)
+	bars.add_child(hp_stack)
+	hp_bar = _bar(Color(0.72, 0.12, 0.1))
+	hp_stack.add_child(hp_bar)
+	shield_bar = _bar(Color(0.55, 0.85, 1.0, 0.6))
+	(shield_bar.get_theme_stylebox("background") as StyleBoxFlat).bg_color = Color(0, 0, 0, 0)
+	shield_bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
+	hp_stack.add_child(shield_bar)
+	mana_label = _label("", 17)
+	bars.add_child(mana_label)
+	mana_bar = _bar(Color(0.2, 0.38, 0.95))
+	bars.add_child(mana_bar)
+	# slots, bottom center
+	var sb := HBoxContainer.new()
+	sb.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	sb.add_theme_constant_override("separation", 8)
+	sb.position = Vector2(-(SLOT_W * 6 + 40) / 2.0, -96)
+	h.add_child(sb)
+	for i in Game.SLOT_COUNT:
+		var p := Panel.new()
+		p.custom_minimum_size = Vector2(SLOT_W, 76)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var strip := ColorRect.new()
+		strip.position = Vector2(4, 4)
+		strip.size = Vector2(SLOT_W - 8, 4)
+		p.add_child(strip)
+		var cd := ColorRect.new()
+		cd.color = Color(0, 0, 0, 0.6)
+		cd.position = Vector2(2, 2)
+		cd.size = Vector2(SLOT_W - 4, 0)
+		p.add_child(cd)
+		var num := _label(str(i + 1), 15, title_font)
+		num.position = Vector2(8, 8)
+		num.modulate = GOLD
+		p.add_child(num)
+		var nm := Label.new()
+		nm.add_theme_font_size_override("font_size", 16)
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.position = Vector2(8, 28)
+		nm.size = Vector2(SLOT_W - 14, 44)
+		nm.clip_text = true
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		p.add_child(nm)
+		var mana := _label("", 13)
+		mana.position = Vector2(SLOT_W - 40, 6)
+		mana.modulate = Color(0.6, 0.75, 1.0)
+		p.add_child(mana)
+		sb.add_child(p)
+		slot_panels.append({panel = p, strip = strip, cd = cd, name = nm, mana = mana})
+	# push-to-talk line above slots
+	ptt_label = _rich(22, true)
+	ptt_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	ptt_label.position = Vector2(-450, -150)
+	ptt_label.size = Vector2(900, 40)
+	h.add_child(ptt_label)
+	prompt_label = _rich(21, true)
+	prompt_label.set_anchors_preset(Control.PRESET_CENTER)
+	prompt_label.position = Vector2(-300, 40)
+	prompt_label.size = Vector2(600, 30)
+	h.add_child(prompt_label)
+	var hint := _rich(15)
+	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	hint.position = Vector2(-330, -118)
+	hint.size = Vector2(310, 110)
+	hint.modulate = Color(1, 1, 1, 0.75)
+	hint.text = "[b]V[/b] hold and speak a spell · [b]Enter[/b] type\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast slot · [b]1-6[/b] pick\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	h.add_child(hint)
+	feed_box = VBoxContainer.new()
+	feed_box.position = Vector2(24, 20)
+	feed_box.custom_minimum_size = Vector2(520, 0)
+	feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(feed_box)
+	toast_label = _rich(24, true)
+	toast_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_label.position = Vector2(-450, 60)
+	toast_label.size = Vector2(900, 40)
+	h.add_child(toast_label)
+	wave_label = _label("", 22, title_font)
+	wave_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	wave_label.position = Vector2(-250, 262)
+	wave_label.size = Vector2(230, 30)
+	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.add_child(wave_label)
+	minimap = Control.new()
+	minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap.position = Vector2(-250, 20)
+	minimap.size = Vector2(230, 230)
+	minimap.clip_contents = true
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap.draw.connect(_draw_minimap)
+	h.add_child(minimap)
+	card_panel = PanelContainer.new()
+	card_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	card_panel.position = Vector2(-380, -120)
+	card_panel.custom_minimum_size = Vector2(360, 0)
+	card_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_panel.visible = false
+	card_text = _rich(18)
+	card_text.custom_minimum_size = Vector2(336, 0)
+	card_panel.add_child(card_text)
+	h.add_child(card_panel)
+
+
+func _process(dt: float) -> void:
+	var g := Game.I
+	if g == null or g.player == null:
+		return
+	var p := g.player
+	if screens.hud.visible:
+		hp_bar.max_value = p.max_hp
+		hp_bar.value = p.hp
+		shield_bar.max_value = p.max_hp
+		shield_bar.value = minf(p.shield, p.max_hp)
+		mana_bar.max_value = p.max_mana
+		mana_bar.value = p.mana
+		hp_label.text = "Health  %d / %d%s" % [ceili(p.hp), p.max_hp, ("   Shield %d" % p.shield) if p.shield > 0.5 else ""]
+		mana_label.text = "Mana  %d / %d" % [floori(p.mana), p.max_mana]
+		var en = p.weapon.get("enchant")
+		weapon_label.text = "[font_size=22]%s[/font_size]%s" % [Weapons.DATA[p.weapon.type].name,
+			("  [color=%s]✦ %s[/color]" % [en.colors[0], en.name]) if en is Dictionary else ""]
+		for i in Game.SLOT_COUNT:
+			var s: Dictionary = slot_panels[i]
+			var sp = g.slots[i]
+			var sel: bool = i == g.selected
+			var style: StyleBoxFlat = _box(Color(0.07, 0.055, 0.04, 0.82), GOLD if sel else GOLD.darkened(0.55), 3 if sel else 1, 5)
+			s.panel.add_theme_stylebox_override("panel", style)
+			if sp == null:
+				s.name.text = "empty"
+				s.name.modulate = Color(1, 1, 1, 0.35)
+				s.strip.color = Color(0, 0, 0, 0)
+				s.cd.size.y = 0
+				s.mana.text = ""
+			else:
+				s.name.text = sp.name
+				s.name.modulate = Color(1, 1, 1, 1) if p.mana >= float(sp.manaCost) else Color(1, 0.6, 0.6, 0.8)
+				s.strip.color = Color(sp.colors[0])
+				s.mana.text = str(int(sp.manaCost))
+				var cd: float = p.cooldowns.get(sp.name, 0.0)
+				s.cd.size.y = 72.0 * clampf(cd / maxf(float(sp.cooldown), 0.01), 0.0, 1.0)
+		if g.mode == "battle":
+			wave_label.text = ("Wave %d · %d slain" % [g.wave, g.kills]) if g.wave > 0 else "The enemy gathers ..."
+		else:
+			wave_label.text = "Practice"
+		minimap.queue_redraw()
+	# fades
+	_toast_t -= dt
+	toast_label.modulate.a = clampf(_toast_t, 0.0, 1.0)
+	_card_t -= dt
+	card_panel.modulate.a = clampf(_card_t, 0.0, 1.0)
+	card_panel.visible = _card_t > 0.0
+	_hurt_t = maxf(0.0, _hurt_t - dt * 1.6)
+	(hurt.material as ShaderMaterial).set_shader_parameter("tint", Color(0.7, 0.0, 0.0, _hurt_t * 0.8 + (0.35 if p.hp < p.max_hp * 0.25 and p.alive else 0.0)))
+	var wa := 0.0
+	if _weave.a > 0.0:
+		wa = 0.35 + 0.15 * sin(Time.get_ticks_msec() * 0.006)
+	(vignette.material as ShaderMaterial).set_shader_parameter("tint", Color(_weave.r, _weave.g, _weave.b, wa))
+	for c in feed_box.get_children():
+		c.set_meta("t", float(c.get_meta("t")) - dt)
+		c.modulate.a = clampf(float(c.get_meta("t")), 0.0, 1.0)
+		if float(c.get_meta("t")) <= 0.0:
+			c.queue_free()
+	if _idle_t > 0.0:
+		_idle_t -= dt
+		if _idle_t <= 0.0 and not g.ptt_held and g.weaving == 0:
+			ptt_idle()
+	for n in _numbers.duplicate():
+		var l: Label3D = n.label
+		n.t += dt
+		l.position += n.vel * dt
+		n.vel.y -= dt * 2.0
+		l.modulate.a = clampf(1.6 - n.t * 1.6, 0.0, 1.0)
+		l.outline_modulate.a = l.modulate.a
+		if n.t > 1.0:
+			l.queue_free()
+			_numbers.erase(n)
+	if screens.map.visible:
+		bigmap.queue_redraw()
+
+
+# ---------------------------------------------------------------- HUD API
+func show_screen(sname: String) -> void:
+	for k in screens:
+		screens[k].visible = false
+	if sname in ["hud", "book", "map", "pause", "gameover"]:
+		screens.hud.visible = true
+	screens[sname].visible = true
+	if sname == "book":
+		_render_book()
+	if sname == "menu":
+		var b: Button = screens.menu.find_child("Battle", true, false)
+		if b:
+			b.grab_focus.call_deferred()
+
+
+func set_status(bb: String) -> void:
+	status_label.text = bb
+
+
+func ptt(kind: String, bb: String) -> void:
+	var col: String = {live = "#8ff0ff", weaving = "#e0b0ff", ok = "#a8ffb0", bad = "#ff9a8a"}.get(kind, "#ffffff")
+	var icon: String = {live = "● ", weaving = "✧ ", ok = "", bad = "✕ "}.get(kind, "")
+	ptt_label.text = "[color=%s]%s[/color]%s" % [col, icon, bb]
+	_idle_t = -1.0
+	if kind == "bad":
+		_idle_t = 3.0
+
+
+func ptt_idle() -> void:
+	ptt_label.text = "[color=#c8b898]Hold [b]V[/b] and speak a spell[/color]"
+
+
+func ptt_idle_later(t: float) -> void:
+	_idle_t = t
+
+
+func prompt(bb: String) -> void:
+	prompt_label.text = bb
+
+
+func feed(bb: String) -> void:
+	var r := _rich(19)
+	r.text = bb
+	r.set_meta("t", 8.0)
+	feed_box.add_child(r)
+	while feed_box.get_child_count() > 6:
+		var c := feed_box.get_child(0)
+		feed_box.remove_child(c)
+		c.queue_free()
+
+
+func toast(bb: String) -> void:
+	toast_label.text = bb
+	_toast_t = 4.0
+
+
+func weaving(c: Color) -> void:
+	_weave = c
+
+
+func hurt_flash() -> void:
+	_hurt_t = minf(1.0, _hurt_t + 0.5)
+
+
+func card(sp: Dictionary, source: String, ms: float, is_enchant: bool) -> void:
+	card_text.text = _spell_bb(sp, is_enchant) + "\n[color=#a09070][font_size=15]%s%s[/font_size][/color]" % [
+		"forged by Claude" if source == "claude" else ("from your spellbook" if source == "cache" else "fallback spell (Claude unavailable)"),
+		(" in %.1f s" % (ms / 1000.0)) if ms > 0.0 else ""]
+	_card_t = 9.0
+
+
+func _spell_bb(sp: Dictionary, is_enchant: bool) -> String:
+	var c0: String = sp.colors[0] if sp.has("colors") else "#ffffff"
+	var s := "[font_size=26][color=%s]%s[/color][/font_size]\n" % [c0, sp.get("name", "?")]
+	if sp.get("flavor", "") != "":
+		s += "[i]%s[/i]\n" % sp.flavor
+	if sp.has("incantation"):
+		s += "[color=#a09070]\"%s\"[/color]\n" % sp.incantation
+	s += "\n"
+	if is_enchant:
+		s += "Enchantment · bonus damage %d · swing mana %d\n" % [sp.get("bonusDamage", 0), sp.get("swingMana", 0)]
+		if sp.get("passive") is Dictionary:
+			s += "Passive: %s +%s\n" % [sp.passive.stat, str(sp.passive.amount)]
+		s += _effects_bb("On swing", sp.get("onSwing", []))
+		s += _effects_bb("On hit", sp.get("onHit", []))
+	else:
+		s += "%s · Mana %d · Cooldown %.1fs\n" % [String(sp.get("element", "arcane")).capitalize(), sp.get("manaCost", 0), float(sp.get("cooldown", 0))]
+		s += _effects_bb("Effects", sp.get("effects", []))
+	return s
+
+
+func _effects_bb(title: String, list: Array) -> String:
+	if list.is_empty():
+		return ""
+	var s := "[color=#d8b870]%s[/color]\n" % title
+	for e in list:
+		s += "  • %s\n" % _effect_line(e)
+	return s
+
+
+func _effect_line(e: Dictionary) -> String:
+	var t: String = e.get("type", "?")
+	var parts: Array = [t]
+	for k in ["damage", "count", "radius", "duration", "amount", "length"]:
+		if e.has(k) and float(e[k]) != 0.0:
+			parts.append("%s %s" % [k, str(snappedf(float(e[k]), 0.1))])
+	if e.get("status") is Dictionary and e.status.has("type"):
+		parts.append(String(e.status.type))
+	var subs := 0
+	for k in ["onHit", "onExpire", "onImpact", "onTick", "then"]:
+		if e.get(k) is Array:
+			subs += e[k].size()
+	if subs > 0:
+		parts.append("+%d chained" % subs)
+	return " · ".join(parts)
+
+
+func damage_number(pos: Vector3, amount: float, color: Color, _actor, heal := false) -> void:
+	if amount < 0.5:
+		return
+	var l := Label3D.new()
+	l.text = ("+%d" if heal else "%d") % roundi(amount)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0009
+	l.font = title_font
+	l.font_size = 48 if amount < 30.0 else 64
+	l.outline_size = 12
+	l.modulate = Color("6dff8a") if heal else color.lerp(Color.WHITE, 0.4)
+	l.outline_modulate = Color(0, 0, 0, 1)
+	Game.I.main.add_child(l)
+	l.global_position = pos + Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.3, 0.3))
+	_numbers.append({label = l, t = 0.0, vel = Vector3(randf_range(-0.5, 0.5), 2.2, randf_range(-0.5, 0.5))})
+
+
+func clear_numbers() -> void:
+	for n in _numbers:
+		n.label.queue_free()
+	_numbers.clear()
+
+
+# ---------------------------------------------------------------- maps
+func _make_map_texture() -> void:
+	var size := 260
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for iz in size:
+		for ix in size:
+			var x := -TD.MAP_HALF + (ix + 0.5) * (TD.MAP_HALF * 2.0 / size)
+			var z := -TD.MAP_HALF + (iz + 0.5) * (TD.MAP_HALF * 2.0 / size)
+			var h := TD.height_at(x, z)
+			var c: Color
+			if h < TD.WATER_Y:
+				c = Color(0.22, 0.36, 0.45).lerp(Color(0.12, 0.22, 0.32), clampf((TD.WATER_Y - h) / 4.0, 0.0, 1.0))
+			else:
+				c = Color(0.42, 0.48, 0.27).lerp(Color(0.6, 0.58, 0.45), clampf(h / 30.0, 0.0, 1.0))
+				if h > 40.0:
+					c = c.lerp(Color(0.85, 0.85, 0.88), clampf((h - 40.0) / 10.0, 0.0, 1.0))
+				var fm := TD.forest_mask(x, z)
+				c = c.lerp(Color(0.2, 0.3, 0.15), clampf(fm, 0.0, 1.0) * 0.8)
+				if TD.road_dist(x, z) < 2.0:
+					c = Color(0.62, 0.53, 0.38)
+				# hill shading
+				var n := TD.normal_at(x, z)
+				c = c.darkened(clampf(0.5 - n.dot(Vector3(-0.5, 0.7, -0.5).normalized()), 0.0, 0.4))
+			img.set_pixel(ix, iz, c)
+	for s in Game.I.structures.map_shapes:
+		var col := Color(s.color) if s.color is String else (s.color as Color if s.color is Color else Color(0.55, 0.5, 0.45))
+		if s.kind == "box":
+			var b := Basis(Vector3.UP, float(s.yaw))
+			for u in range(-int(s.hx * 2.0), int(s.hx * 2.0) + 1):
+				for v in range(-int(s.hz * 2.0), int(s.hz * 2.0) + 1):
+					var w: Vector3 = b * Vector3(u * 0.5, 0, v * 0.5)
+					_map_px(img, s.x + w.x, s.z + w.z, col)
+		else:
+			var r: float = s.r
+			for u in range(-int(r * 2.0), int(r * 2.0) + 1):
+				for v in range(-int(r * 2.0), int(r * 2.0) + 1):
+					if u * u + v * v <= r * r * 4.0:
+						_map_px(img, s.x + u * 0.5, s.z + v * 0.5, col)
+	map_tex = ImageTexture.create_from_image(img)
+
+
+func _map_px(img: Image, x: float, z: float, c: Color) -> void:
+	var ix := int((x + TD.MAP_HALF) / (TD.MAP_HALF * 2.0) * img.get_width())
+	var iz := int((z + TD.MAP_HALF) / (TD.MAP_HALF * 2.0) * img.get_height())
+	if ix >= 0 and iz >= 0 and ix < img.get_width() and iz < img.get_height():
+		img.set_pixel(ix, iz, c)
+
+
+func _world_to_map(p: Vector3, rect: Rect2, view_min: Vector2, view_size: float) -> Vector2:
+	return rect.position + (Vector2(p.x, p.z) - view_min) / view_size * rect.size
+
+
+func _draw_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float, big: bool) -> void:
+	var g := Game.I
+	for pk in g.pickups:
+		var q := _world_to_map(pk.global_position, rect, view_min, view_size)
+		c.draw_circle(q, 4.0 if big else 3.0, Color(1.0, 0.85, 0.4))
+	for a in g.actors:
+		if a == g.player or not a.alive:
+			continue
+		var q := _world_to_map(a.global_position, rect, view_min, view_size)
+		var col := Color(1.0, 0.85, 0.3) if a.dummy else (Color(1, 0.4, 0.9) if a.boss else Color(1.0, 0.25, 0.2))
+		c.draw_circle(q, (6.0 if a.boss else 4.5) * (1.3 if big else 1.0), Color(0, 0, 0, 0.7))
+		c.draw_circle(q, (4.5 if a.boss else 3.2) * (1.3 if big else 1.0), col)
+	var pp := _world_to_map(g.player.global_position, rect, view_min, view_size)
+	var f := Vector2(-sin(g.player.yaw), -cos(g.player.yaw))
+	var s := 9.0 if big else 7.0
+	var pts := PackedVector2Array([pp + f * s * 1.4, pp + f.rotated(2.5) * s, pp + f.rotated(-2.5) * s])
+	c.draw_colored_polygon(pts, Color(1, 1, 1))
+	c.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(0, 0, 0), 1.5, true)
+
+
+func _draw_minimap() -> void:
+	var g := Game.I
+	if g == null or map_tex == null:
+		return
+	var view := 120.0
+	var pp := g.player.global_position
+	var vmin := Vector2(pp.x, pp.z) - Vector2(view, view) / 2.0
+	var full := TD.MAP_HALF * 2.0
+	var src := Rect2((vmin + Vector2(TD.MAP_HALF, TD.MAP_HALF)) / full * map_tex.get_width(), Vector2(view, view) / full * map_tex.get_width())
+	var rect := Rect2(Vector2.ZERO, minimap.size)
+	minimap.draw_rect(rect, Color(0.1, 0.1, 0.1))
+	minimap.draw_texture_rect_region(map_tex, rect, src)
+	_draw_markers(minimap, rect, vmin, view, false)
+	minimap.draw_rect(rect, GOLD.darkened(0.3), false, 3.0)
+	minimap.draw_string(title_font, Vector2(rect.size.x / 2.0 - 5, 18), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
+
+
+func _build_map() -> void:
+	var m := _screen("map", false)
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.55)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(bg)
+	bigmap = Control.new()
+	bigmap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bigmap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bigmap.draw.connect(func():
+		var vs := bigmap.size
+		var side := minf(vs.x, vs.y) - 100.0
+		var rect := Rect2((vs - Vector2(side, side)) / 2.0, Vector2(side, side))
+		bigmap.draw_texture_rect(map_tex, rect, false)
+		bigmap.draw_rect(rect, GOLD, false, 4.0)
+		var full := TD.MAP_HALF * 2.0
+		var vmin := Vector2(-TD.MAP_HALF, -TD.MAP_HALF)
+		for lb in TD.LABELS:
+			var q := _world_to_map(Vector3(lb.x, 0, lb.z), rect, vmin, full)
+			var w := title_font.get_string_size(lb.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+			bigmap.draw_string_outline(title_font, q - Vector2(w / 2.0, 0), lb.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color(0, 0, 0, 0.8))
+			bigmap.draw_string(title_font, q - Vector2(w / 2.0, 0), lb.name, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, INK)
+		_draw_markers(bigmap, rect, vmin, full, true)
+		bigmap.draw_string(title_font, rect.position + Vector2(0, -14), "Greywatch Vale   (M to close)", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, GOLD))
+	m.add_child(bigmap)
+
+
+# ---------------------------------------------------------------- menus
+func _center_panel(parent: Control, w: float) -> VBoxContainer:
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	parent.add_child(cc)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(w, 0)
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	return v
+
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.name = text.split(" ")[0]
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _build_menu() -> void:
+	var m := _screen("menu")
+	var shade := ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.material = _vignette_mat(Color(0, 0, 0, 0.75))
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(shade)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	v.position = Vector2(90, -260)
+	v.custom_minimum_size = Vector2(560, 0)
+	v.add_theme_constant_override("separation", 16)
+	m.add_child(v)
+	var t := _label("SPELL ARENA", 72, title_font)
+	t.modulate = Color(1.0, 0.88, 0.6)
+	v.add_child(t)
+	var sub := _label("Greywatch Vale", 30, title_font)
+	sub.modulate = GOLD
+	v.add_child(sub)
+	var d := _rich(20)
+	d.custom_minimum_size = Vector2(560, 0)
+	d.text = "Hold [b]V[/b] and speak any spell you can imagine. Claude forges it, and it is written into your spellbook.\nFind weapons in the vale and enchant them with your voice."
+	v.add_child(d)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 10)
+	v.add_child(gap)
+	var b1 := _button(v, "Battle", func(): Game.I.start("battle"))
+	b1.custom_minimum_size = Vector2(320, 54)
+	b1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
+	b2.custom_minimum_size = Vector2(320, 54)
+	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var b3 := _button(v, "Quit", func(): get_tree().quit())
+	b3.custom_minimum_size = Vector2(320, 54)
+	b3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	status_label = _rich(17)
+	status_label.custom_minimum_size = Vector2(620, 0)
+	status_label.modulate = Color(1, 1, 1, 0.85)
+	status_label.text = "Connecting to the spell server ..."
+	v.add_child(status_label)
+
+
+func _build_pause() -> void:
+	var m := _screen("pause")
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.5)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_child(bg)
+	var v := _center_panel(m, 420)
+	var t := _label("Paused", 40, title_font)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	_button(v, "Resume", func(): Game.I.resume())
+	_button(v, "Quit to menu", func(): Game.I.to_menu())
+	v.add_child(_label("Mouse sensitivity", 18))
+	var s := HSlider.new()
+	s.min_value = 0.3
+	s.max_value = 3.0
+	s.step = 0.05
+	s.value = 1.0
+	s.value_changed.connect(func(x): Game.I.sens = x)
+	v.add_child(s)
+	var cb := CheckBox.new()
+	cb.text = "Enemies speak their spells (text to speech)"
+	cb.button_pressed = true
+	cb.toggled.connect(func(on): Game.I.audio.tts = on)
+	v.add_child(cb)
+
+
+func _build_gameover() -> void:
+	var m := _screen("gameover")
+	var bg := ColorRect.new()
+	bg.color = Color(0.15, 0, 0, 0.55)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_child(bg)
+	var v := _center_panel(m, 480)
+	var t := _label("You have fallen", 40, title_font)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.modulate = Color(1, 0.6, 0.5)
+	v.add_child(t)
+	go_text = _rich(20, true)
+	v.add_child(go_text)
+	_button(v, "Try again", func(): Game.I.start(Game.I.mode))
+	_button(v, "Main menu", func(): Game.I.to_menu())
+
+
+func game_over(bb: String) -> void:
+	go_text.text = bb
+	show_screen("gameover")
+
+
+func _build_typebox() -> void:
+	type_panel = PanelContainer.new()
+	type_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	type_panel.position = Vector2(-360, -260)
+	type_panel.custom_minimum_size = Vector2(720, 0)
+	type_panel.visible = false
+	var v := VBoxContainer.new()
+	type_panel.add_child(v)
+	v.add_child(_label("Speak your spell (type it, then Enter. Esc to cancel)", 17))
+	type_edit = LineEdit.new()
+	type_edit.placeholder_text = "a storm of burning ravens that circle me"
+	type_edit.max_length = 240
+	type_edit.text_submitted.connect(func(t): Game.I.close_typebox(t))
+	type_edit.gui_input.connect(func(ev):
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+			type_edit.accept_event()
+			Game.I.close_typebox(""))
+	v.add_child(type_edit)
+	root.add_child(type_panel)
+
+
+func typebox(on: bool) -> void:
+	type_panel.visible = on
+	if on:
+		type_edit.text = ""
+		type_edit.grab_focus.call_deferred()
+	else:
+		type_edit.release_focus()
+
+
+# ---------------------------------------------------------------- spellbook screen
+func _build_book() -> void:
+	var m := _screen("book")
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.55)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_child(bg)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_child(cc)
+	var p := PanelContainer.new()
+	p.custom_minimum_size = Vector2(1100, 680)
+	var parch := _box(Color(0.86, 0.79, 0.62), Color(0.4, 0.25, 0.1), 6, 6)
+	parch.content_margin_left = 28
+	parch.content_margin_right = 28
+	parch.content_margin_top = 20
+	parch.content_margin_bottom = 20
+	p.add_theme_stylebox_override("panel", parch)
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	var t := Label.new()
+	t.text = "Spellbook"
+	t.add_theme_font_override("font", title_font)
+	t.add_theme_font_size_override("font_size", 38)
+	t.add_theme_color_override("font_color", Color(0.3, 0.15, 0.05))
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t)
+	_button(top, "Spells", func():
+		book_tab = "spells"
+		_render_book())
+	_button(top, "Enchantments", func():
+		book_tab = "enchants"
+		_render_book())
+	_button(top, "Close", func(): Game.I.toggle_book())
+	var h := HBoxContainer.new()
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	h.add_theme_constant_override("separation", 20)
+	v.add_child(h)
+	book_list = ItemList.new()
+	book_list.custom_minimum_size = Vector2(380, 0)
+	book_list.add_theme_font_size_override("font_size", 20)
+	book_list.add_theme_color_override("font_color", Color(0.95, 0.9, 0.8))
+	book_list.item_selected.connect(_book_select)
+	h.add_child(book_list)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(right)
+	book_text = RichTextLabel.new()
+	book_text.bbcode_enabled = true
+	book_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	book_text.add_theme_color_override("default_color", Color(0.22, 0.13, 0.05))
+	book_text.add_theme_font_size_override("normal_font_size", 20)
+	book_text.add_theme_font_size_override("italics_font_size", 20)
+	right.add_child(book_text)
+	book_slot_btn = _button(right, "Put in the selected slot", func():
+		var i := book_list.get_selected_items()
+		if i.is_empty():
+			return
+		var g := Game.I
+		if book_tab != "spells":
+			g.apply_enchant(g.enchants[book_keys[i[0]]], "")
+			return
+		var sp: Dictionary = g.book[book_keys[i[0]]]
+		g.slots[g.selected] = sp
+		g.slot_used[g.selected] = Time.get_ticks_msec()
+		toast("[b]%s[/b] is now in slot %d" % [sp.name, g.selected + 1]))
+
+
+func _render_book() -> void:
+	var g := Game.I
+	book_list.clear()
+	book_keys.clear()
+	var src: Dictionary = g.book if book_tab == "spells" else g.enchants
+	var keys := src.keys()
+	keys.sort_custom(func(a, b): return float(src[a].get("createdAt", 0)) > float(src[b].get("createdAt", 0)))
+	for k in keys:
+		var sp: Dictionary = src[k]
+		var is_new: bool = g.new_keys.has(("spell:" if book_tab == "spells" else "enchant:") + k)
+		book_list.add_item(("✦ " if is_new else "") + String(sp.get("name", k)))
+		book_list.set_item_custom_fg_color(book_list.item_count - 1, Color(sp.colors[0]).lerp(Color.WHITE, 0.3) if sp.has("colors") else Color.WHITE)
+		book_keys.append(k)
+	book_slot_btn.text = "Put in the selected slot" if book_tab == "spells" else "Apply to my weapon (%d mana)" % Game.I.enchant_cost
+	book_slot_btn.visible = not keys.is_empty()
+	if keys.is_empty():
+		book_text.text = "[i]No %s yet.[/i]\n\nHold [b]V[/b] in the game and speak. %s" % [
+			"spells" if book_tab == "spells" else "enchantments",
+			"Every new spell is written here." if book_tab == "spells" else "Say \"enchant my sword with ...\" while you hold a weapon."]
+	else:
+		book_list.select(0)
+		_book_select(0)
+
+
+func _book_select(i: int) -> void:
+	var g := Game.I
+	var src: Dictionary = g.book if book_tab == "spells" else g.enchants
+	var sp: Dictionary = src[book_keys[i]]
+	g.new_keys.erase(("spell:" if book_tab == "spells" else "enchant:") + book_keys[i])
+	book_text.text = _spell_bb(sp, book_tab != "spells").replace("[color=#d8b870]", "[color=#7a4a10]").replace("[color=#a09070]", "[color=#6a5a40]")

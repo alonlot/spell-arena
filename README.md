@@ -6,6 +6,13 @@ A first-person 3D medieval battle game. Hold **V**, say any spell out loud, and 
 - "enchant my sword with chain lightning" gives your weapon an enchantment: extra damage, effects on every hit, effects on every swing, or a bonus while you hold it.
 - Words you said before cast at once (they are in your spellbook). New words take about 2 to 9 s to forge.
 
+There are two clients. Both use the same server, the same spellbook and the same spell rules:
+
+| Client | Folder | Graphics |
+|---|---|---|
+| **Native game (Godot 4.6)** | `game/` | PBR textures, real-time shadows, SSAO, SSIL, volumetric fog, HDR sky, wind on trees and grass, water with refraction. This is the main version. |
+| Browser version (three.js) | `public/` | Simpler graphics. Runs in Chrome or Edge with no install. |
+
 ## The map
 
 Greywatch Vale is a 260 m × 260 m valley with mountains on all sides:
@@ -26,10 +33,26 @@ Weapons stand in pillars of light and show on the map. Press **E** to take one. 
 
 You need Node 18+ and [Claude Code](https://claude.com/claude-code) installed and logged in (`claude` on your PATH).
 
+### 1. Start the spell server
+
 ```bash
 npm install
 npm start
 ```
+
+`npm install` also installs local speech-to-text for the native game (Whisper through transformers.js, about 750 MB in `node_modules`). At the first start the server downloads the Whisper model (`Xenova/whisper-base.en`, about 80 MB) from huggingface.co. After that, speech-to-text runs on your CPU with no network. Your voice does not go to a cloud service.
+
+### 2a. Play the native game (recommended)
+
+1. Download **Godot 4.6** (standard version, not .NET) from https://godotengine.org/download.
+2. Open Godot, click **Import**, and select `game/project.godot`.
+3. Press **F5** (Run). The first import of the textures takes 1 to 3 minutes.
+
+The game connects to the server at `http://127.0.0.1:5173`. To use a different address, set the environment variable `SPELL_SERVER` before you start Godot. The game uses your default microphone. If it finds no microphone, press **Enter** and type your spells.
+
+To make a standalone `.exe` or Linux binary, use **Project > Export** in Godot (Godot asks you to download the export templates one time).
+
+### 2b. Play in the browser
 
 Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web Speech API). Allow the microphone. Other browsers can still play: press **Enter** to type.
 
@@ -43,6 +66,8 @@ Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web S
 | `CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `SPELL_TIMEOUT_MS` | `60000` | Time limit for one forge |
 | `SPELL_PARALLEL` | `3` | Max `claude -p` processes at once |
+| `WHISPER_MODEL` | `Xenova/whisper-base.en` | Speech-to-text model for the native game. `Xenova/whisper-small.en` is more accurate and slower. |
+| `NO_STT` | | Set to `1` to not load speech-to-text at start |
 
 If `claude` fails, the server uses a simple keyword spell or enchantment instead and the game shows a warning.
 
@@ -67,17 +92,18 @@ If `claude` fails, the server uses a simple keyword spell or enchantment instead
 
 You hold the book in your left hand. When Claude forges a spell, the page turns and the new spell is drawn on it. Press **Tab** to open the full book:
 
-- **Spells** tab: every spell Claude wrote, newest first. Put any spell into a slot, or tear out the page.
-- **Enchantments** tab: every enchantment. Apply one to the weapon in your hand (30 mana), or tear out the page.
+- **Spells** tab: every spell Claude wrote, newest first. Put any spell into a slot. In the browser version you can also tear out the page.
+- **Enchantments** tab: every enchantment. Apply one to the weapon in your hand (30 mana).
 
 The book is saved on the server in `data/spellbook.json` and `data/enchantments.json`, so it stays after a restart.
 
 ## How the AI works
 
-1. The browser records your words while you hold the key. Words that start with *enchant, imbue, infuse, bless, curse* or *empower* (or contain *enchant*) go to `POST /api/enchant`. All other words go to `POST /api/spell`.
-2. The server runs `claude -p --model haiku --tools "" --system-prompt-file <prompt>` with your words on stdin. Tools are off; Claude only writes JSON.
-3. `public/js/spell-schema.js` validates the JSON: it clamps every number, limits nesting, and re-prices strong spells (more power means more mana and a longer cooldown, and damage is scaled down above a power cap). Enchantments have their own caps: max 3 on-hit effects, max 2 on-swing effects, short freeze and stun, and a mana cost on each swing that has effects.
-4. The result is saved in the book and sent to the game, which runs it in `public/js/spells.js`.
+1. The native game records your microphone while you hold the key and sends the sound to `POST /api/transcribe` (local Whisper). The browser version uses the browser's speech recognition.
+2. Words that start with Words that start with *enchant, imbue, infuse, bless, curse* or *empower* (or contain *enchant*) go to `POST /api/enchant`. All other words go to `POST /api/spell`.
+3. The server runs `claude -p --model haiku --tools "" --system-prompt-file <prompt>` with your words on stdin. Tools are off; Claude only writes JSON.
+4. `public/js/spell-schema.js` validates the JSON: it clamps every number, limits nesting, and re-prices strong spells (more power means more mana and a longer cooldown, and damage is scaled down above a power cap). Enchantments have their own caps: max 3 on-hit effects, max 2 on-swing effects, short freeze and stun, and a mana cost on each swing that has effects.
+5. The result is saved in the book and sent to the game, which runs it (`game/scripts/spells.gd` in the native game, `public/js/spells.js` in the browser).
 
 A spell is a list of effects. Effects can nest (`onHit`, `onExpire`, `fire`) and can use `delay`, `repeat` and `interval`:
 
@@ -102,28 +128,45 @@ To change how Claude designs spells or enchantments, edit `server/prompt.js`. To
 ## Project layout
 
 ```
-server.js                  HTTP server, claude -p runner, spellbook and enchantment cache
-server/prompt.js           Spell Forge and Runesmith system prompts (schema + examples)
-server/fallback.js         Keyword spells when claude is not available
-public/js/spell-schema.js  Shared validator and balancer (server + browser)
-public/js/spells.js        Spell engine (runs the effect trees)
-public/js/main.js          Game loop, input, waves, push-to-talk, enchanting, pickups
-public/js/voice.js         Push-to-talk speech recognition
-public/js/terrain.js       Heightmap, river, lake, roads, forests, place names
-public/js/world.js         Castle, village, ruins, shrine, windmill, trees, grass, water, sky
-public/js/physics.js       Collision grid (terrain, boxes, cylinders)
-public/js/weapons.js       Weapon stats, models, pickups
-public/js/minimap.js       Minimap and full map
-public/js/bot.js           Knight and wizard AI
-public/js/player.js        First-person controller, weapon attacks, the book in your hand
-public/js/models.js        Wizard, knight and spellbook models
-public/js/vfx.js           Particles, lights, shockwaves
-public/js/audio.js         Procedural sound effects
-scripts/test-schema.js     Validator tests (npm test)
+server.js                    HTTP server, claude -p runner, spellbook and enchantment cache
+server/prompt.js             Spell Forge and Runesmith system prompts (schema + examples)
+server/fallback.js           Keyword spells when claude is not available
+server/transcribe.js         Local speech-to-text (Whisper) for the native game
+public/js/spell-schema.js    Shared validator and balancer
+scripts/export-presets.js    Writes the enemy spell presets to game/data/presets.json
+
+game/project.godot           Native game (Godot 4.6, Forward+ renderer)
+game/scripts/main.gd         Builds the world, then the game. Test options (see below)
+game/scripts/game.gd         Game flow, input, waves, slots, spellbook, forge calls
+game/scripts/player.gd       First-person controller, weapon arm, the book in your hand
+game/scripts/spells.gd       Spell engine (runs the effect trees)
+game/scripts/enemy.gd        Knight and wizard AI
+game/scripts/rig.gd          Character animation (walk, swing, cast, death)
+game/scripts/world.gd        Terrain mesh, sky, sun, fog, water
+game/scripts/terrain_data.gd Heightmap, river, lake, roads, forests, place names
+game/scripts/structures.gd   Castle, village, bridge, ruins, shrine, windmill, dock, farm
+game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
+game/scripts/ui.gd           HUD, menus, spellbook screen, minimap and map
+game/scripts/audio.gd        Sounds made in code
+game/scripts/voice.gd        Microphone push-to-talk
+game/shaders/                Terrain, water, foliage wind, grass, banners
+game/assets/                 Textures, HDR sky, 3D models, fonts (see game/assets/CREDITS.md)
+game/tools/                  Asset scripts: download (Poly Haven), Blender model builders, screenshot test
+```
+
+### Tests for the native game
+
+```bash
+cd game
+godot --headless --path . -- --autotest      # fights waves, casts every preset spell, swings every weapon
+tools/shot.sh out.png --start practice       # renders one screenshot (Linux, needs xvfb-run)
 ```
 
 ## Known limits
 
 - Single player only.
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
-- The vale has about 490k triangles. A normal desktop GPU is fine. A weak laptop GPU can be slow; lower the browser window size if it is.
+- The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
+- The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).
+- Speech-to-text was tested with a synthetic voice. With a real voice in a noisy room, it can mishear words. You can see the words it heard on the screen, and you can type with **Enter**.
+- Browser version: the vale has about 490k triangles. A normal desktop GPU is fine.
