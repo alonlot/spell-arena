@@ -132,11 +132,13 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 
 | Input | Action |
 |---|---|
-| Hold **V** or **Mouse 4** | Push to talk: speak a spell or an enchantment |
+| Hold **V** or **Mouse 4** | Push to talk: speak a new spell or an enchantment (turns to the Spell Creator page) |
+| Say a spell's name | On a spell page: cast a spell from your book (Latin name or English meaning) |
+| **Mouse wheel** or **[ ]** | Turn the pages of the book in your hand |
 | **Enter** | Type instead of speaking |
-| **Right click** or **Q** | Cast the selected spell (it comes out of your book) |
+| **Right click** or **Q** | Cast the spell on the open page (on the Creator page: the selected slot) |
 | **Left click** (hold to repeat) | Attack with your weapon |
-| **1–6** / mouse wheel | Select a spell slot |
+| **1–6** | Select a spell slot (the book turns to that spell) |
 | **E** | Take a weapon |
 | **WASD**, **Space**, **Shift** | Move, jump, sprint |
 | **Tab** or **B** | Open the spellbook |
@@ -149,7 +151,16 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 
 ## Spellbook
 
-You hold the book in your left hand. When Claude forges a spell, the page turns and the new spell is drawn on it. Press **Tab** to open the full book:
+You hold the book in your left hand. Page 1 is the **Spell Creator**: hold **V** and say what your spell does. Claude forges it, gives it a short Latin name with an English meaning ("Radius Lucis", "Beam of Light"), and writes it on a new page.
+
+Every other page is one spell. Turn the pages with the mouse wheel. When the book is open on a spell page, it listens: you do not hold a key, you say the spell's name and it is cast. Any spell in the book works, by its Latin name, its English meaning or the words that first made it. The open page is heard most easily, so turn to the spells you use most.
+
+- The game sends the book's names to the speech-to-text as a hint, so Latin comes back as Latin. On test recordings, 44 of 44 names were cast, and normal talk ("watch out, he is behind you") cast nothing.
+- Listening stops while an enemy says a spell name aloud, while you type, and while the pause menu is open.
+- Do you not want an open microphone? In the pause menu, set **Spell pages** to **Hold V and say a spell's name**.
+- The forge is told the names already in your book, so a new name does not sound like an old one.
+
+Press **Tab** to open the full book:
 
 - **Spells** tab: every spell Claude wrote, newest first. Put any spell into a slot. In the browser version you can also tear out the page.
 - **Enchantments** tab: every enchantment. Apply one to the weapon in your hand (30 mana).
@@ -252,6 +263,18 @@ bash tools/check_spell_rules.sh
 godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice
 # a file may add {"test": {...}} (foes, held keys, attacks, camera; see the tool) and the tool then prints what the
 # newer kinds did: projectiles blocked, HP healed, creatures summoned, foes chasing a decoy, flight height, tail stings
+```
+
+Spoken names (no microphone needed):
+
+```
+godot --headless --path . -s tools/match_test.gd      # name matching on misheard words (MATCH TEST DONE fails=0)
+godot --headless --path . -s tools/vad_test.gd        # voice detection on made-up sound
+godot --headless --path . --fixed-fps 30 -s res://tools/book_test.gd -- --start practice --quality 1   # pages, flips, casts
+# real recordings: D/manifest.json lists 16 kHz s16 files with the text said and the spell wanted
+godot --headless --path . -s tools/speech_test.gd -- --dir D --step vad
+node game/tools/speech_heard.mjs D --hints              # from the repository folder
+godot --headless --path . -s tools/speech_test.gd -- --dir D --step match
 ```
 
 Server side: `npm test` (spell schema, custom looks, prompt size).

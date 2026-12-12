@@ -606,12 +606,26 @@ func _want_listen() -> bool:
 		and not book_open and not ptt_held and player.alive and voice.available()
 
 
+## Speech-to-text for the open page. A spell page sends the book's names (open page first, then
+## the newest), so Whisper writes Latin names as those names. The Creator page sends none: new
+## words must not be pulled toward old spells.
+func transcribe_path() -> String:
+	if page <= 0 or pages.is_empty():
+		return "/api/transcribe"
+	var names: PackedStringArray = [String(pages[page - 1].name)]
+	for i in range(pages.size() - 1, -1, -1):
+		var n := String(pages[i].name)
+		if not names.has(n):
+			names.append(n)
+	return "/api/transcribe?hints=" + "|".join(names.slice(0, 60)).uri_encode()
+
+
 ## A phrase heard on a spell page (hands-free): find the spell and cast it. Nothing is forged here.
 func _on_heard(pcm: PackedByteArray) -> void:
 	if not _want_listen() or _hearing >= 2:
 		return
 	_hearing += 1
-	var res := await net.post_bytes("/api/transcribe", pcm)
+	var res := await net.post_bytes(transcribe_path(), pcm)
 	_hearing -= 1
 	var text := String(res.get("text", "")).strip_edges()
 	if text == "" or state != "playing":
@@ -790,7 +804,7 @@ func ptt_up() -> void:
 	if pcm.size() < 3200:
 		ui.ptt("bad", "Too short. Hold [b]V[/b] while you speak.")
 		return
-	var res := await net.post_bytes("/api/transcribe", pcm)
+	var res := await net.post_bytes(transcribe_path(), pcm)
 	var text := String(res.get("text", "")).strip_edges()
 	if text == "":
 		ui.ptt("bad", "I did not hear words%s" % ((": " + String(res.error)) if res.has("error") else "."))

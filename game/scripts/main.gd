@@ -135,7 +135,7 @@ func _parse_args() -> Dictionary:
 ## Sends a recorded phrase (raw 16 kHz PCM) through the same path as push-to-talk.
 func _test_voice(game: Game, path: String) -> void:
 	var pcm := FileAccess.get_file_as_bytes(path)
-	var res := await game.net.post_bytes("/api/transcribe", pcm)
+	var res := await game.net.post_bytes(game.transcribe_path(), pcm)
 	print("VOICE TEST heard: ", res)
 	await game.on_spoken(String(res.get("text", "")))
 	print("VOICE TEST slots: ", game.slots.map(func(s): return s.name if s else "-"))

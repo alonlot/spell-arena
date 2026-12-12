@@ -221,7 +221,9 @@ const server = http.createServer(async (req, res) => {
       let size = 0;
       for await (const c of req) { size += c.length; if (size > 4e6) throw new Error('recording too long'); chunks.push(c); }
       const t0 = Date.now();
-      const text = await transcribe(Buffer.concat(chunks));
+      // spell pages send the book's names: "?hints=Radius Lucis|Telum Ignis"
+      const hints = String(url.searchParams.get('hints') || '').split('|').map((h) => h.trim().slice(0, 40)).filter(Boolean).slice(0, 120);
+      const text = await transcribe(Buffer.concat(chunks), hints);
       console.log(`[voice] "${text}" (${Date.now() - t0} ms)`);
       sendJson(res, 200, { text });
       return;
