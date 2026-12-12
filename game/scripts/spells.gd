@@ -582,7 +582,7 @@ func spawn_beam(e: Dictionary, ctx: Dictionary) -> void:
 		root = ctx.root, origin = ctx.pos, light = light, light2 = light2, color = color, style = st, mat = bmat, mark = 0.0,
 		circle = fx.runes(ctx.pos, 0.5, color, spell_col2(ctx), float(e.get("duration", 1.5)), false, ctx.dir, 6.0, 2.5)})
 	ctx.caster.channeling = maxf(ctx.caster.channeling, float(e.get("duration", 1.5)))
-	Game.I.audio.beam_start(st, ctx.pos)
+	Game.I.audio.beam_start(st, ctx.pos, float(e.get("duration", 1.5)))
 
 
 func _update_beam(b: Dictionary, dt: float) -> bool:
@@ -1004,6 +1004,7 @@ func rain(e: Dictionary, ctx: Dictionary) -> void:
 	var color := col(e)
 	Game.I.vfx.ring(c + Vector3(0, 0.08, 0), color, R, maxf(0.6, float(e.get("duration", 2.0))))
 	var st := style(e, ctx)
+	Game.I.audio.rain_sound(st, c, float(e.get("duration", 2.0)))
 	fx.runes(c, R, color, spell_col2(ctx), float(e.get("duration", 2.0)) + 0.6, true, Vector3.UP, 7.0, 1.6)
 	var cloud: Color = SpellFx.STYLES[st].smoke.lerp(Color(0.15, 0.15, 0.18), 0.6)
 	for i in int(8 + R * 2):
@@ -1059,7 +1060,7 @@ func spawn_wall(e: Dictionary, ctx: Dictionary) -> void:
 			_add_wall_segment(e, ctx, p, -a + PI / 2.0, seg)
 	else:
 		_add_wall_segment(e, ctx, center, atan2(facing.x, facing.z), length)
-	Game.I.audio.play("rumble", center)
+	Game.I.audio.wall_sound(style(e, ctx), center)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.25)
 
 
@@ -1243,7 +1244,7 @@ func summon(e: Dictionary, ctx: Dictionary) -> void:
 			lights.request(node, Vector3.ZERO, SpellFx.bright(color, spell_col2(ctx)), 0.6 + size, 3.0 + size * 4.0, style(e, ctx), 0.0, 0.6)
 		summons.append(s)
 		Game.I.vfx.burst(s.pos if kind == "turret" else c.center(), 25, color, spell_col2(ctx), 4.0, 0.6, 0.5)
-	Game.I.audio.play("chime", c.center())
+	Game.I.audio.summon_sound(c.center())
 
 
 func _update_summon(s: Dictionary, dt: float) -> bool:
@@ -1338,7 +1339,7 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 	c.set_shield(float(e.get("amount", 30.0)), float(e.get("duration", 5.0)), reflect, col(e))
 	Game.I.vfx.shell(c.center(), Color("ffe08a") if reflect else col(e), 1.8, 0.5, 0.5)
 	Game.I.vfx.shockwave(c.center(), col(e), 2.5, 0.35, 0.04)
-	Game.I.audio.sfx("gong" if reflect else "charge", c.center(), 0.7)
+	Game.I.audio.shield_sound(c.center(), reflect)
 
 
 func blink(e: Dictionary, ctx: Dictionary) -> void:
@@ -1367,7 +1368,7 @@ func blink(e: Dictionary, ctx: Dictionary) -> void:
 	var end := c.center()
 	var color := col(e)
 	fx.blink_fx(start, end, color, spell_col2(ctx))
-	Game.I.audio.sfx("whoosh", end, 1.0, 0.8)
+	Game.I.audio.blink_sound(start, end)
 	if c == Game.I.player:
 		Game.I.player.fov_kick = 14.0
 
