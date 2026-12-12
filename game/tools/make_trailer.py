@@ -46,7 +46,7 @@ def render(out, shot, dur):
     frames = int(dur * FPS) + 2
     cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x720x24', GODOT, '--path', GAME, '--resolution', f'{W}x{H}',
            '--write-movie', avi, '--fixed-fps', str(FPS), '--quit-after', str(frames + 900),
-           '--', '--trailer', shot, '--scale3d', os.environ.get('SCALE3D', '0.8'), '--quality', '2']
+           '--', '--trailer', shot, '--scale3d', os.environ.get('SCALE3D', '0.7'), '--quality', '2']
     print('render', shot, flush=True)
     with open(os.path.join(out, shot + '.log'), 'w') as log:
         subprocess.run(cmd, cwd=GAME, stdout=log, stderr=subprocess.STDOUT, timeout=4 * 3600)
@@ -96,7 +96,7 @@ def edit(out):
     vf = ','.join([
         f"drawtext=fontfile='{CINZEL}':text='SPELL ARENA':fontsize=110:fontcolor=0xf4e4bc:alpha='{alpha(0.4, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.36",
         f"drawtext=fontfile='{GARAMOND}':text='{esc('Speak it. Claude forges it. Cast it.')}':fontsize=40:fontcolor=0xd8c8a0:alpha='{alpha(1.2, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.36+150",
-        f"drawtext=fontfile='{GARAMOND}':text='{esc('Every spell in this video was made by Claude from spoken words.')}':fontsize=24:fontcolor=0x9a8a70:alpha='{alpha(2.0, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.88",
+        f"drawtext=fontfile='{GARAMOND}':text='{esc('The named spells in this video were forged by Claude from short phrases.')}':fontsize=24:fontcolor=0x9a8a70:alpha='{alpha(2.0, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.88",
     ])
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=0x080604:s={W}x{H}:r={FPS}:d={d}',
                     '-f', 'lavfi', '-i', f'anullsrc=r=48000:cl=stereo', '-t', str(d), '-vf', vf,
@@ -129,7 +129,8 @@ def main():
             avi = os.path.join(out, shot + '.avi')
             if (only and shot in only) or (not only and not os.path.exists(avi)):
                 render(out, shot, dur)
-    edit(out)
+    if '--render-only' not in sys.argv:
+        edit(out)
 
 
 if __name__ == '__main__':

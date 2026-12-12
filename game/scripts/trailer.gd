@@ -45,6 +45,8 @@ func _ready() -> void:
 		g.music.set_volume(0.0)   # the trailer gets one music track in the edit
 	g.audio.tts = false
 	call("_shot_" + shot)
+	if args.has("tdur"):
+		dur = float(args["tdur"])   # short test clips
 	if keys.is_empty():
 		keys = [[0.0, Vector3(0, 30, 40), YARD]]
 	if ext:
@@ -214,7 +216,7 @@ func _shot_vale() -> void:
 	_external(true)
 	_place(YARD + Vector3(0, 0, 12), YARD)
 	keys = [
-		[0.0, Vector3(-95, 46, 95), Vector3(-30, 8, 10)],
+		[0.0, Vector3(-100, 46, 88), Vector3(-36, 8, 6)],
 		[3.5, Vector3(-62, 34, 52), Vector3(-5, 12, -30)],
 		[7.0, Vector3(-30, 26, 10), Vector3(0, 14, -50)],
 	]
