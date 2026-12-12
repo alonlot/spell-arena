@@ -57,4 +57,20 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 - Trees, bushes, weapons, knight and wizard: Blender scripts in `game/tools/blender/`
 - Leaf, pine and grass atlases: `game/tools/make_foliage_atlas.py`
 - Castle, village and other buildings: built in code in `game/scripts/structures.gd`
-- All sounds: made in code in `game/scripts/audio.gd`
+- Ambient sounds, wind, flight loops, choir, whisper and howl layers: made in code in `game/scripts/audio.gd`
+- Spell shaders, rune circles, decal textures: `game/shaders/fx/` and `game/scripts/spell_fx.gd`
+
+## Sound effects (CC0), https://opengameart.org
+
+The files in `sfx/` are cut, trimmed and loudness-matched from these packs by `game/tools/make_sfx.py`:
+
+- 150 Combat Sound Effects (`150gameeffectsounds.zip`), /content/150-combat-sound-effects. A CC0 collection with sounds from CoMiGo (Bleeps and Bloops), Kenney (Impact Sounds, RPG Audio, Sci-fi Sounds), Kronbits (200 Free SFX) and lentikula (Basic, Druid and Healing Spell Impacts). See the LICENSES.txt file in the pack.
+- 80 CC0 RPG SFX, /content/80-cc0-rpg-sfx
+- 100 CC0 SFX, /content/100-cc0-sfx
+- 100 CC0 SFX #2, /content/100-cc0-sfx-2
+- 3 Dark Magic Spells, /content/3-dark-magic-spells
+- Cure Magic, /content/cure-magic
+- Ice Breaking/Shattering, /content/ice-breakingshattering
+- Fire Staff Sound Effects (LEGIT Audio), /content/fire-staff-sound-effects
+- Fire Crackling, /content/fire-crackling
+- Swishes Sound Pack, /content/swishes-sound-pack

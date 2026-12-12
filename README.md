@@ -71,6 +71,36 @@ Open http://127.0.0.1:5173 in **Chrome or Edge** (voice uses the browser's Web S
 
 If `claude` fails, the server uses a simple keyword spell or enchantment instead and the game shows a warning.
 
+## Multiplayer
+
+The native game has LAN and internet multiplayer for 2 or more players (ENet, UDP port **7777**).
+
+1. Every player runs their own spell server (`npm start`) and their own Claude Code login. Each player forges their own spells. The game sends the finished spell to the other players, so they see and hear it the same way.
+2. One player opens the menu, types a name and clicks **Host co-op**, **Host PvP** or **Host practice**.
+3. The other players type the host's IP address and click **Join**.
+
+| Mode | What it is |
+|---|---|
+| Co-op | All players defend the castle against the waves together. A dead player comes back after 4 seconds. |
+| PvP | Every wizard is on their own team. Kills show as a score at the top. |
+| Practice | Training dummies, no deaths. Use it to show your spells to friends. |
+
+From the command line (after `--`): `--host coop|pvp|practice`, `--join <IP>`, `--name <name>`, `--port <port>`, and `--start practice` to skip the menu.
+
+For play over the internet, the host must forward UDP port 7777 on the router, or all players use a VPN such as Tailscale or ZeroTier.
+
+How it works: the host owns the enemies, all damage, status effects, shields and deaths. Each player moves their own wizard. A spell goes over the network as its JSON and every game plays it, but only the host applies the damage.
+
+## Spell looks and sounds
+
+Each of the 13 elements (fire, ice, lightning, arcane, nature, shadow, holy, water, earth, wind, void, blood, chaos) has its own particles, light, trail, decal (scorch, frost, crater, moss, splat), and sound layers. Claude can also set:
+
+- `style` on any effect: that part looks and sounds like another element (a fire meteor that bursts into rocks).
+- `vfx.intensity` (0.5 to 2), `vfx.trail` (`ribbon`, `sparks`, `smoke`, `none`), `vfx.sky` (`darken`, `storm`, `blood`, `golden`: the light of the world changes for a moment), `vfx.sfx` (a signature sound: `roar`, `crackle`, `chime`, `boom`, `whisper`, `choir`, `thunder`, `shatter`, `splash`, `howl`).
+- 13 projectile shapes: orb, shard, spear, ring, cube, star, disc, crescent, bird, meteor, blade, bolt, skull. The browser version shows the 5 new shapes as an orb.
+
+The native game also has rune circles under casts, branching lightning bolts, shockwave distortion, screen flash and a short hit-stop on big impacts, shadow-casting spell lights, and lit volumetric mist over the river, lake and forests (quality 2 only). Big explosions are heard later when they are far away (speed of sound).
+
 ## Controls
 
 | Input | Action |
@@ -100,7 +130,7 @@ The book is saved on the server in `data/spellbook.json` and `data/enchantments.
 ## How the AI works
 
 1. The native game records your microphone while you hold the key and sends the sound to `POST /api/transcribe` (local Whisper). The browser version uses the browser's speech recognition.
-2. Words that start with Words that start with *enchant, imbue, infuse, bless, curse* or *empower* (or contain *enchant*) go to `POST /api/enchant`. All other words go to `POST /api/spell`.
+2. Words that start with *enchant, imbue, infuse, bless, curse* or *empower* (or contain *enchant*) go to `POST /api/enchant`. All other words go to `POST /api/spell`.
 3. The server runs `claude -p --model haiku --tools "" --system-prompt-file <prompt>` with your words on stdin. Tools are off; Claude only writes JSON.
 4. `public/js/spell-schema.js` validates the JSON: it clamps every number, limits nesting, and re-prices strong spells (more power means more mana and a longer cooldown, and damage is scaled down above a power cap). Enchantments have their own caps: max 3 on-hit effects, max 2 on-swing effects, short freeze and stun, and a mana cost on each swing that has effects.
 5. The result is saved in the book and sent to the game, which runs it (`game/scripts/spells.gd` in the native game, `public/js/spells.js` in the browser).
@@ -147,7 +177,9 @@ game/scripts/terrain_data.gd Heightmap, river, lake, roads, forests, place names
 game/scripts/structures.gd   Castle, village, bridge, ruins, shrine, windmill, dock, farm
 game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
 game/scripts/ui.gd           HUD, menus, spellbook screen, minimap and map
-game/scripts/audio.gd        Sounds made in code
+game/scripts/audio.gd        Sound mixer: CC0 samples in game/assets/sfx/ plus sounds made in code
+game/scripts/spell_fx.gd     Spell visuals per element (projectiles, trails, explosions, runes, decals, sky)
+game/scripts/mp.gd           Multiplayer (host, join, sync)
 game/scripts/voice.gd        Microphone push-to-talk
 game/shaders/                Terrain, water, foliage wind, grass, banners
 game/assets/                 Textures, HDR sky, 3D models, fonts (see game/assets/CREDITS.md)
@@ -160,11 +192,16 @@ game/tools/                  Asset scripts: download (Poly Haven), Blender model
 cd game
 godot --headless --path . -- --autotest      # fights waves, casts every preset spell, swings every weapon
 tools/shot.sh out.png --start practice       # renders one screenshot (Linux, needs xvfb-run)
+# network test: run both, each prints MPTEST lines and quits
+godot --headless --path . -- --host coop --mptest host
+godot --headless --path . -- --join 127.0.0.1 --mptest client
 ```
 
 ## Known limits
 
-- Single player only.
+- Multiplayer was tested with 2 game processes on one computer, not over a real internet connection. With high ping, a hit on a fast moving player is decided by the host and can look wrong on your screen.
+- Multiplayer trusts the other players: the game checks the size and depth of a spell from the network, but not its numbers. A changed client can send a very strong spell. Play with people you trust.
+- In multiplayer, weapons on the ground and enchantments are local: other players see your wizard with a staff.
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
 - The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
 - The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).

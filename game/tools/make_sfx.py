@@ -1,6 +1,8 @@
 """Pick CC0 sounds from the OpenGameArt packs in assets/src/sfx_raw/x and write them as short,
 trimmed, loudness-matched mono .ogg files to assets/sfx/<category>_<n>.ogg.
-Run tools/fetch_assets.py first (it downloads the packs). Needs ffmpeg."""
+The packs are not in git and no script downloads them. Download the CC0 packs listed in
+assets/CREDITS.md from opengameart.org by hand, put each archive in assets/src/sfx_raw/ and
+extract it to assets/src/sfx_raw/x/<archive name>/. Needs ffmpeg."""
 import glob, os, subprocess, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -33,7 +35,7 @@ CATS = {
     'debris': (['80-CC0-RPG-SFX_0/stones_0%d.ogg' % i for i in range(1, 5)] + [E + 'Break_01_s01.wav', E + 'Break_02_s01.wav'], 1.5, -16),
     'fire_cast': ([FS % i for i in (1, 3, 5, 7, 9, 11)] + ['80-CC0-RPG-SFX_0/spell_fire_0%d.ogg' % i for i in (1, 3, 5)], 2.2, -15),
     'whoosh': (['swishes/swishes/swish-%d.wav' % i for i in range(1, 14)], 0.8, -16),
-    'charge': ([M + 'Retro Charge StereoUP 01_s05.wav', M + 'Retro Charge StereoUP 12_s05.wav', 'qubodup-PowerDrain/qubodup-PowerDrain/ogg/qubodup-PowerDrain.ogg'], 2.0, -18),
+    'charge': ([M + 'Retro Charge StereoUP 01_s05.wav', M + 'Retro Charge StereoUP 12_s05.wav'], 2.0, -18),
     'beam': ([R + 'Laser Beam %d_s09.wav' % i for i in range(1, 6)], 2.0, -18),
     'flesh': ([C + 'impact_punch_heavy_00%d_48kHz_16bit_%s_s02.wav' % (i, s) for i, s in ((0, '0.65s_8fb58ba7'), (1, '0.54s_fb104b0a'), (2, '0.46s_565485a1'))]
               + [C + 'impact_punch_medium_00%d_48kHz_16bit_%s_s02.wav' % (i, s) for i, s in ((0, '0.36s_bd322da3'), (1, '0.35s_bfeb7339'))], 0.8, -15),
