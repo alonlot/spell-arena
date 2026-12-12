@@ -274,6 +274,8 @@ func _follow_tick(dt: float) -> void:
 		var e: Enemy = a
 		if e.dummy or e.remove_me or e.hp <= 0.0:
 			continue
+		if _game.get("player") and e.team == _game.get("player").team:
+			continue   # allied summons are not a threat
 		enemies += 1
 		boss = boss or e.boss
 		if player and e.global_position.distance_to(player.global_position) < 30.0:

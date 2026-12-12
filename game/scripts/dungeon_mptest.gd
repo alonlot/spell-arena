@@ -143,13 +143,20 @@ func _host_run(g: Game, mp: MP, d: Dungeon, e: Dictionary) -> void:
 	await _until(func(): return d.boss != null, 6.0)
 	if d.boss:
 		var b := d.boss
-		b.take_damage(b.max_hp * 0.4, g.player, Color.WHITE)
+		# creatures resist some damage: hit until the boss is below 60 %
+		for i in 20:
+			if b.hp <= b.max_hp * 0.6:
+				break
+			b.take_damage(b.max_hp * 0.1, g.player, Color.WHITE)
 		await _wait(1.0)
-		b.take_damage(b.hp - b.max_hp * 0.25, g.player, Color.WHITE)
+		for i in 30:
+			if b.hp <= b.max_hp * 0.28:
+				break
+			b.take_damage(b.max_hp * 0.05, g.player, Color.WHITE)
 		await _wait(1.0)
 		var w2 := 0.0
 		while b.alive and w2 < 10.0:
-			b.take_damage(b.max_hp, g.player, Color.WHITE)
+			b.take_damage(b.max_hp * 10.0, g.player, Color.WHITE)
 			await _wait(0.3)
 			w2 += 0.3
 	await _until(func(): return d.cleared, 6.0)

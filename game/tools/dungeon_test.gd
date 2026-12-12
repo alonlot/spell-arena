@@ -331,12 +331,19 @@ func _boss() -> void:
 		return
 	var b := d.boss
 	print("DTEST boss %s hp %d" % [d.boss_name, b.max_hp])
-	b.take_damage(b.max_hp * 0.4, g.player, Color.WHITE)
+	# creatures resist some damage: hit until the boss is below 60 %
+	for i in 20:
+		if b.hp <= b.max_hp * 0.6:
+			break
+		b.take_damage(b.max_hp * 0.1, g.player, Color.WHITE)
 	await _wait(0.5)
 	if d.boss_phase != 2:
 		_fail("boss phase 2 not reached (%d)" % d.boss_phase)
 	await _kill_room(r, 4.0)
-	b.take_damage(b.hp - b.max_hp * 0.25, g.player, Color.WHITE)
+	for i in 30:
+		if b.hp <= b.max_hp * 0.28:
+			break
+		b.take_damage(b.max_hp * 0.05, g.player, Color.WHITE)
 	await _wait(0.5)
 	if d.boss_phase != 3:
 		_fail("boss phase 3 not reached (%d)" % d.boss_phase)

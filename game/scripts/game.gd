@@ -321,8 +321,9 @@ func spawn_bot(opts: Dictionary) -> Enemy:
 	b.setup(opts)
 	actors.append(b)
 	mp.register_enemy(b)
-	vfx.burst(b.center(), 50, b.orb_color, Color.WHITE, 5.0, 0.9, 0.7)
-	vfx.ring(b.global_position + Vector3(0, 0.1, 0), b.orb_color, 2.5, 0.6)
+	if not opts.get("rise_in", false):
+		vfx.burst(b.center(), 50, b.orb_color, Color.WHITE, 5.0, 0.9, 0.7)
+		vfx.ring(b.global_position + Vector3(0, 0.1, 0), b.orb_color, 2.5, 0.6)
 	return b
 
 
@@ -852,7 +853,7 @@ func _physics_process(dt: float) -> void:
 	else:
 		ui.prompt(dungeon.prompt())
 	if mode == "battle" and not mp.puppet() and (state == "playing" or mp.active):
-		var enemies := actors.filter(func(a): return a is Enemy).size()
+		var enemies := actors.filter(func(a): return a is Enemy and a.team != player.team).size()
 		if intermission > 0.0:
 			intermission -= dt
 			if intermission <= 0.0:
