@@ -392,15 +392,15 @@ func _ice_mat(cracked: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _ice_tex(cracked)
 	m.vertex_color_use_as_albedo = true
-	m.albedo_color = Color(0.86, 0.94, 1.0)
-	m.roughness = 0.18 if not cracked else 0.3
-	m.metallic_specular = 0.8
+	m.albedo_color = Color(1.0, 1.04, 1.08)
+	m.roughness = 0.38 if not cracked else 0.5     # frosted, not a mirror: glossy ice read as water
+	m.metallic_specular = 0.6
 	m.rim_enabled = true
 	m.rim = 0.4
 	m.rim_tint = 0.6
 	m.clearcoat_enabled = true
-	m.clearcoat = 0.6
-	m.clearcoat_roughness = 0.1
+	m.clearcoat = 0.35
+	m.clearcoat_roughness = 0.15
 	var nt := NoiseTexture2D.new()
 	nt.width = 256
 	nt.height = 256
@@ -415,7 +415,7 @@ func _ice_mat(cracked: bool) -> StandardMaterial3D:
 	m.normal_texture = nt
 	m.normal_scale = 0.4
 	m.emission_enabled = true
-	m.emission = Color(0.12, 0.2, 0.28)
+	m.emission = Color(0.16, 0.24, 0.32)
 	_ice_mats[key] = m
 	return m
 
@@ -444,7 +444,7 @@ static func _ice_tex(cracked: bool) -> ImageTexture:
 			var edge := cell.get_noise_2d(wx, wy) * 0.5 + 0.5
 			var line := smoothstep(0.06 if not cracked else 0.1, 0.0, edge)
 			var milk := smoothstep(0.45, 0.8, n)
-			var c := Color(0.55, 0.72, 0.84).lerp(Color(0.9, 0.95, 1.0), milk * 0.8)
+			var c := Color(0.68, 0.82, 0.92).lerp(Color(0.94, 0.97, 1.0), milk * 0.85)
 			if cracked:
 				c = c.lerp(Color(0.25, 0.35, 0.42), line * 0.7).lerp(Color(1, 1, 1), line * 0.3)
 			else:

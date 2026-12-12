@@ -523,6 +523,8 @@ func _mat(name: String) -> Material:
 			m.albedo_texture = Mats.tex("bark_brown_02", "diff")
 			m.albedo_color = Color(0.1, 0.09, 0.085)
 			m.roughness = 1.0
+			m.uv1_triplanar = true    # the bare-bark meshes have no usable UVs for the ember cracks
+			m.uv1_scale = Vector3(0.7, 0.7, 0.7)
 			var n := Mats.tex("bark_brown_02", "nor_gl")
 			if n:
 				m.normal_enabled = true
@@ -531,7 +533,7 @@ func _mat(name: String) -> Material:
 				m.emission_enabled = true
 				m.emission_texture = _ember_tex()
 				m.emission = Color(1.0, 0.35, 0.06)
-				m.emission_energy_multiplier = 2.2
+				m.emission_energy_multiplier = 1.3
 	_mats[name] = m
 	return m
 
@@ -580,7 +582,7 @@ func _kind_parts(kind: String) -> Dictionary:
 		return _kinds[kind]
 	# [emission half extents, flame size, flame count, smoke size, smoke count, ember count]
 	var spec: Dictionary = {
-		"tree": {ext = Vector3(2.6, 2.6, 2.6), fs = 1.9, fn = 70, ss = 3.6, sn = 22, en = 40},
+		"tree": {ext = Vector3(2.6, 2.6, 2.6), fs = 1.9, fn = 46, ss = 3.6, sn = 22, en = 40},
 		"bush": {ext = Vector3(0.8, 0.5, 0.8), fs = 1.0, fn = 26, ss = 1.8, sn = 9, en = 14},
 		"small": {ext = Vector3(0.35, 0.15, 0.35), fs = 0.55, fn = 10, ss = 1.0, sn = 4, en = 5},
 		"grass": {ext = Vector3(1.6, 0.1, 1.6), fs = 0.75, fn = 30, ss = 1.6, sn = 8, en = 12},
@@ -599,10 +601,14 @@ func _kind_parts(kind: String) -> Dictionary:
 	fp.damping_max = 1.0
 	fp.scale_min = 0.7
 	fp.scale_max = 1.3
+	if kind == "grass":
+		fp.scale_min = 0.4    # a ragged front of small and tall tongues, not a row of candles
+		fp.scale_max = 1.6
 	fp.angle_min = -20.0
 	fp.angle_max = 20.0
 	fp.scale_curve = _curve_tex([Vector2(0, 0.5), Vector2(0.25, 1.0), Vector2(1, 0.15)])
-	fp.color_ramp = _grad_tex([[0.0, Color(1.0, 0.9, 0.55, 1.0)], [0.35, Color(1.0, 0.5, 0.12, 0.9)], [0.75, Color(0.7, 0.16, 0.03, 0.5)],
+	# additive quads pile up: keep each one dim and orange, or a burning crown turns into a white blob
+	fp.color_ramp = _grad_tex([[0.0, Color(1.0, 0.7, 0.32, 0.75)], [0.3, Color(1.0, 0.42, 0.1, 0.6)], [0.7, Color(0.65, 0.14, 0.03, 0.35)],
 		[1.0, Color(0.2, 0.05, 0.02, 0.0)]])
 	out.Flames = [fp, _quad(spec.fs, "flame", 1.6), spec.fn, 0.9]
 	# a few big slow flames licking up the trunk of a tree
@@ -673,7 +679,7 @@ func _part_mat(tex: String) -> StandardMaterial3D:
 			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture = _flame_tex()
-			m.albedo_color = Color(2.2, 2.0, 1.8)
+			m.albedo_color = Color(1.25, 1.0, 0.8)
 		"ember":
 			m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
