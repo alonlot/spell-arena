@@ -41,7 +41,8 @@ test('hostile inputs never throw', () => {
 
 test('normSurface keeps valid slots and drops the rest', () => {
   assert.equal(normSurface(null), null);
-  assert.equal(normSurface('c1'), null);
+  assert.deepEqual(normSurface('c1'), { color: 'c1' });   // a lone formula is the color
+  assert.equal(normSurface('evil(1)'), null);
   assert.equal(normSurface({ color: 'evil()' }), null);
   const s = normSurface({ color: 'mix(c1, c2, noise(p * 4.0))', alpha: 'uv', glow: 2, distort: 'x', junk: 'c1' });
   assert.deepEqual(s, { color: 'mix(c1, c2, noise(p * 4.0))', glow: '2' });

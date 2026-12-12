@@ -195,9 +195,10 @@ export function validateExpr(src, slot = 'color') {
   }
 }
 
-// Cleans a surface object: keeps the valid slots, drops the rest. Returns null when nothing usable is left.
+// Cleans a surface object (or a lone color formula): keeps the valid slots, drops the rest. Returns null when nothing usable is left.
 // The whole surface is limited to MAX_NODES * 2 nodes in total.
 export function normSurface(s) {
+  if (typeof s === 'string') s = { color: s };   // a lone formula is the color
   if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
   const out = {};
   let total = 0;

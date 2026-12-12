@@ -15,12 +15,12 @@ for projectiles, a form. Never reuse the example's numbers or formulas. Palette:
   life 0.1-4, speed 0-30, spread 0-1, radius 0-8, size [start,end] m, colors 1-3 over life (c1|c2|c3|#hex), alpha 0-1,
   fade linear|late|in_out|flicker|pulse, gravity -20..20, drag 0-10, turbulence 0-5, spin -20..20, glow 0-8, blend add|alpha
   (alpha = smoke, leaves, dust), light {energy 0-8, range 1-20} (one layer at most)}],
- "surface": formulas that paint cores, beams, zones, walls, shields {color (vec3), alpha, glow, distort (wobble)}:
+ "surface": an OBJECT of formula strings {"color": vec3, "glow", "alpha", "distort" (wobble): numbers} that paints cores, beams, zones, walls, shields:
   vars uv (vec2) p (vec3) t r (0 centre..1 rim) a (angle) fres (rim glow) seed pi c1 c2 c3; funcs sin cos tan abs sign fract floor
   ceil min max mix clamp smoothstep step pow sqrt exp length dot normalize vec2 vec3, noise fbm voronoi ridged cracks (any vector -> 0..1),
   swirl(v2,k) polar(v2) rot(v2,angle) stripes(x,n) rings(r,n) pulse(t,hz) hue(x). Only these names, numbers, + - * / ( ) , and .xyz; max 300 chars.
  "form": 2-6 parts that replace "shape" as the projectile body (-z = forward, 1 = projectile size) [{prim sphere|spike|ring|blade|horn|
-  wing|cube|torus|crystal|tail|skull|eye|crown|rune, pos [x,y,z], rot [x,y,z] degrees, scale (number or [x,y,z]), color,
+  wing (a flapping pair)|cube|torus|crystal|tail|skull|eye|crown|rune, pos [x,y,z], rot [x,y,z] degrees, scale (number or [x,y,z]), color,
   material core (glows with the surface)|solid|glass|metal|stone, spin turns/s, pulse 0-1}] }
 Any effect may have its own "vfx" {layers, surface, form} and "core"/"impact" to look different from the rest of the spell.
 "sound": {"cast", "flight" (loop), "impact"}: short sound-design prompts with concrete sources (no music, no speech).

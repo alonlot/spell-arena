@@ -275,6 +275,8 @@ static func norm_part(p):
 
 ## Keeps the valid formulas of a surface (SpellShader's parser, same grammar as vfx-surface.js). null = none.
 static func norm_surface(s):
+	if s is String:
+		s = {"color": s}   # a lone formula is the color
 	if not (s is Dictionary):
 		return null
 	var out := {}
