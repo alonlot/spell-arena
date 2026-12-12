@@ -46,8 +46,8 @@ static func ext(spell, effect = null) -> Dictionary:
 
 
 ## Compiles shaders and builds materials of a spell before its first cast (no stutter), and starts
-## fetching its generated sounds. With a parent in the scene, the new pipelines are also drawn once,
-## tiny and in front of the camera, for a few frames.
+## fetching its generated sounds. With a parent in the scene, the surface materials and the shape are
+## also drawn once, tiny and in front of the camera, for a few frames (no particles are spawned).
 static func warm(spell, parent: Node3D = null) -> void:
 	if not (spell is Dictionary):
 		return
@@ -78,6 +78,8 @@ static func warm(spell, parent: Node3D = null) -> void:
 				mats.append(body)
 			else:
 				body.free()
+	for l in layer_lists:
+		VfxLayers.prewarm(l, pal, sd)
 	SpellSounds.prefetch(spell)
 	if parent == null or not parent.is_inside_tree():
 		return
@@ -102,8 +104,6 @@ static func warm(spell, parent: Node3D = null) -> void:
 			mi.mesh = q
 			mi.material_override = m
 			holder.add_child(mi)
-	for l in layer_lists:
-		VfxLayers.attach(l[0], l[1], holder.global_position, pal, sd, {duration = 0.1, scale = 0.2})
 	parent.get_tree().create_timer(0.25).timeout.connect(holder.queue_free)
 
 
@@ -116,8 +116,6 @@ static func _collect(spell: Dictionary, e, pal: Array, sd: int, mats: Array, lay
 			if m and not m in mats:
 				mats.append(m)
 	if e == null and x.get("layers", null) is Array:
-		for ph in VfxLayers.PHASES:
-			layer_lists.append([ph, x.layers])
+		layer_lists.append(x.layers)
 	elif e is Dictionary and e.get("vfx", null) is Dictionary and e.vfx.get("layers", null) is Array:
-		for ph in VfxLayers.PHASES:
-			layer_lists.append([ph, e.vfx.layers])
+		layer_lists.append(e.vfx.layers)

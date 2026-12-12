@@ -119,6 +119,22 @@ static func seed_of(name: String) -> int:
 	return absi(hash(name)) % 100003
 
 
+## Builds (and so compiles) the materials of the layers ahead of the first cast.
+static func prewarm(layers, palette: Array, seed := 0) -> void:
+	if not (layers is Array):
+		return
+	_res()
+	var pal := _palette(palette, seed)
+	var n := 0
+	for l in layers:
+		if n >= MAX_LAYERS * 2:
+			break
+		if l is Dictionary and KINDS.has(str(l.get("kind", ""))):
+			n += 1
+			_draw_mat(str(l.kind), l)
+			_proc_mat(str(l.get("phase", "impact")), l, pal, seed, 1.0, false)
+
+
 ## Total live particle budget in use (for debugging and tests).
 static func live_particles() -> int:
 	return _live
@@ -605,6 +621,7 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 	var total := 0
 	var max_life := 0.2
 	var stream := false
+	var nlights := 0
 	var ps: Array = []
 	for l in layers:
 		var kind := str(l.kind)
@@ -649,13 +666,14 @@ func _spawn(phase: String, layers: Array, target, palette: Array, seed: int, opt
 			lt.set_meta("life", life)
 			root.add_child(lt)
 			_lights += 1
+			nlights += 1
 	_live += total
 	if stream and dur <= 0.0:
 		dur = 0.6 if phase == "cast" else (1.0 if phase == "impact" else (6.0 if phase == "linger" else 0.0))
 	var s := {
 		node = root, target = weakref(tnode) if tnode else null, follow = tnode != null, t = 0.0,
 		stop_at = dur if dur > 0.0 else (INF if stream else 0.0), stopped = not stream, max_life = max_life,
-		expire = (max_life * 1.3 + 0.2) if not stream else INF, total = total, last = pos,
+		expire = (max_life * 1.3 + 0.2) if not stream else INF, total = total, lights = nlights,
 	}
 	root.set_meta("set", s)
 	_sets.append(s)
@@ -684,10 +702,8 @@ func _stop_set(root: Node3D) -> void:
 
 func _free_set(s: Dictionary) -> void:
 	_live = maxi(0, _live - int(s.total))
+	_lights = maxi(0, _lights - int(s.lights))
 	if is_instance_valid(s.node):
-		for c in s.node.get_children():
-			if c is OmniLight3D:
-				_lights = maxi(0, _lights - 1)
 		s.node.queue_free()
 
 
@@ -702,7 +718,7 @@ func _process(dt: float) -> void:
 		var s: Dictionary = _sets[i]
 		var root: Node3D = s.node
 		if not is_instance_valid(root):
-			_live = maxi(0, _live - int(s.total))
+			_free_set(s)
 			_sets.remove_at(i)
 			continue
 		s.t += dt
