@@ -1,17 +1,19 @@
 {
   "name": "spell-arena",
   "version": "0.1.0",
-  "description": "3D voice-cast wizard arena. Hold V, speak any spell, and Claude (claude -p) forges it.",
+  "description": "3D voice-cast wizard arena. Speak any spell and Claude forges it (Claude API on a server, or claude -p locally).",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/test-schema.js && node scripts/test-vfx-ext.js"
+    "test": "node scripts/test-schema.js && node scripts/test-vfx-ext.js && node scripts/test-forge-api.js && node scripts/test-server.js",
+    "fetch-speech-model": "node scripts/fetch-speech-model.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.137.0",
     "three": "^0.170.0"
   },
   "optionalDependencies": {

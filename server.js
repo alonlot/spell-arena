@@ -1,148 +1,59 @@
-// Spell Arena server: serves the game and forges spells with `claude -p`.
-// Zero runtime dependencies besides three.js (served to the browser).
+// Spell Arena server: the spell forge, speech-to-text and the online room list for the game.
+// It also serves the old browser version of the game (public/).
+//
+// Local development:  npm start              (forge with `claude -p`, only this computer can connect)
+// Online server:      see deploy/ and the README "Run your own server" (Claude API key, HOST=0.0.0.0,
+//                     PUBLIC_SERVER=1, SERVER_CODE, limits). Every setting is explained in .env.example.
 import http from 'node:http';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SYSTEM_PROMPT, ENCHANT_PROMPT, userPrompt, enchantPrompt } from './server/prompt.js';
-import { fallbackSpell } from './server/fallback.js';
-import { transcribe, warmup } from './server/transcribe.js';
+import { transcribe, warmup, speechReady } from './server/transcribe.js';
 import { startSpellSounds, handleSoundRequest, soundsEnabled, configure as configureSounds } from './server/spell_sounds.js';
 import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
+import { Forge } from './server/forge.js';
+import { Books } from './server/books.js';
+import { Lobby } from './server/lobby.js';
+import { clientIp, playerId, codeOk, makeLimits, takeBoth } from './server/guard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
 const THREE_DIR = path.join(ROOT, 'node_modules', 'three');
-const DATA = path.join(ROOT, 'data');
-const BOOK_FILE = path.join(DATA, 'spellbook.json');
-const ENCHANT_FILE = path.join(DATA, 'enchantments.json');
-const PROMPT_FILES = { spell: path.join(DATA, 'system-prompt.txt'), enchant: path.join(DATA, 'enchant-prompt.txt') };
+const DATA = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(ROOT, 'data');
 
 const PORT = Number(process.env.PORT) || 5173;
 const HOST = process.env.HOST || '127.0.0.1';
-const MODEL = process.env.SPELL_MODEL || 'haiku';
-const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
-const TIMEOUT_MS = Number(process.env.SPELL_TIMEOUT_MS) || 60000;
-const MAX_PARALLEL = Number(process.env.SPELL_PARALLEL) || 3;
+const VERSION = 'spell-arena-server-1';
+const SPEECH_PARALLEL = Number(process.env.SPEECH_PARALLEL) || 2;
+const SPEECH_QUEUE = Number(process.env.SPEECH_QUEUE) || 8;
+const MAX_AUDIO_BYTES = 16000 * 2 * (Number(process.env.SPEECH_MAX_SECONDS) || 30);
 
 fs.mkdirSync(DATA, { recursive: true });
 configureSounds({ dataDir: DATA });
-fs.writeFileSync(PROMPT_FILES.spell, SYSTEM_PROMPT);
-fs.writeFileSync(PROMPT_FILES.enchant, ENCHANT_PROMPT);
 
-// ---------- spellbook cache ----------
-const load = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
-const books = { spell: load(BOOK_FILE), enchant: load(ENCHANT_FILE) };
-const BOOK_FILES = { spell: BOOK_FILE, enchant: ENCHANT_FILE };
-const saveTimers = {};
-function saveBook(kind) {
-  clearTimeout(saveTimers[kind]);
-  saveTimers[kind] = setTimeout(() => fs.writeFile(BOOK_FILES[kind], JSON.stringify(books[kind], null, 1), () => {}), 300);
-}
-
-// ---------- claude -p ----------
-const FULL_FLAGS = ['--tools', '', '--no-session-persistence', '--strict-mcp-config', '--disable-slash-commands'];
-let useFullFlags = true;
-let claudeStatus = { ok: null, detail: 'not checked yet' };
-
-function runClaude(prompt, kind = 'spell') {
-  return new Promise((resolve, reject) => {
-    const args = ['-p', '--output-format', 'json', '--model', MODEL, '--system-prompt-file', PROMPT_FILES[kind]];
-    if (useFullFlags) args.push(...FULL_FLAGS);
-    const isWin = process.platform === 'win32';
-    const child = spawn(CLAUDE_BIN, isWin ? args.map((a) => (/[\s"]|^$/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : args, {
-      cwd: os.tmpdir(),
-      shell: isWin,
-      env: process.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    let out = '';
-    let err = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('claude timed out')); }, TIMEOUT_MS);
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { err += d; });
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`cannot start "${CLAUDE_BIN}": ${e.message}`)); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code !== 0 && useFullFlags && /unknown option|unrecognized/i.test(err)) {
-        // Older Claude Code: retry with the minimal flag set.
-        useFullFlags = false;
-        runClaude(prompt, kind).then(resolve, reject);
-        return;
-      }
-      let parsed;
-      try { parsed = JSON.parse(out); } catch {
-        reject(new Error(`claude exited ${code}: ${(err || out).trim().slice(0, 300)}`));
-        return;
-      }
-      if (parsed.is_error) { reject(new Error(String(parsed.result || 'claude error').slice(0, 300))); return; }
-      resolve({ text: String(parsed.result || ''), cost: parsed.total_cost_usd || 0 });
-    });
-    child.stdin.end(prompt);
-  });
-}
-
-function extractJson(text) {
-  const t = text.replace(/```(?:json)?/gi, '');
-  const a = t.indexOf('{');
-  const b = t.lastIndexOf('}');
-  if (a < 0 || b <= a) throw new Error('no JSON in claude reply');
-  return JSON.parse(t.slice(a, b + 1));
-}
-
-let running = 0;
-const queue = [];
-function withSlot(fn) {
-  return new Promise((resolve, reject) => {
-    const go = () => {
-      running++;
-      fn().then(resolve, reject).finally(() => { running--; const n = queue.shift(); if (n) n(); });
-    };
-    if (running < MAX_PARALLEL) go(); else queue.push(go);
-  });
-}
-
-const inflight = new Map(); // same words spoken twice at once => one claude call
-async function forge(incantation, kind = 'spell') {
-  const key = kind + ':' + normalizeIncantation(incantation);
-  if (inflight.has(key)) return inflight.get(key);
-  const ask = kind === 'enchant' ? enchantPrompt : userPrompt;
-  const normalize = kind === 'enchant' ? normalizeEnchant : normalizeSpell;
-  const p = withSlot(async () => {
-    const t0 = Date.now();
-    try {
-      // spells are cast by saying their name: tell the forge which names are taken
-      const avoid = kind === 'spell' ? Object.values(books.spell).map((sp) => sp && sp.name) : undefined;
-      const { text, cost } = await runClaude(ask(incantation, avoid), kind);
-      let raw;
-      try { raw = extractJson(text); } catch {
-        // One repair attempt: ask again, stricter.
-        const again = await runClaude(`${ask(incantation, avoid)}\nYour last reply was not valid JSON. Output ONLY the JSON object.`, kind);
-        raw = extractJson(again.text);
-      }
-      const spell = normalize(raw, incantation);
-      spell.createdAt = Date.now();
-      claudeStatus = { ok: true, detail: `claude -p (${MODEL})` };
-      return { spell, source: 'claude', ms: Date.now() - t0, cost };
-    } catch (e) {
-      claudeStatus = { ok: false, detail: e.message };
-      console.warn(`[forge] claude failed for "${incantation}": ${e.message}`);
-      const spell = kind === 'enchant'
-        ? normalizeEnchant({ name: 'Glimmering Edge', element: 'arcane', onHit: [{ type: 'explosion', radius: 1.5, damage: 5, knockback: 3 }] }, incantation)
-        : normalizeSpell(fallbackSpell(incantation), incantation);
-      return { spell, source: 'fallback', ms: Date.now() - t0, error: e.message };
-    }
-  });
-  inflight.set(key, p);
-  try { return await p; } finally { inflight.delete(key); }
-}
+const forge = new Forge({ dataDir: DATA });
+const books = new Books(DATA);
+const lobby = new Lobby();
+const limits = makeLimits();
 
 // Generated sounds of a spell (server/spell_sounds.js); a no-op without an ElevenLabs key.
-function withSounds(spell, key) {
+function withSounds(spell, key, pid) {
   startSpellSounds(spell, key, (urls) => {
-    if (books.spell[key] === spell && Object.keys(urls).length) { spell.soundUrls = urls; saveBook('spell'); }
+    if (books.of(pid).spell[key] === spell && Object.keys(urls).length) { spell.soundUrls = urls; books.save(pid, 'spell'); }
+  });
+}
+
+// Speech-to-text runs on the CPU: a few at a time, a short queue, then "busy".
+let speechRunning = 0;
+const speechWaiting = [];
+function speechSlot(fn) {
+  if (speechRunning >= SPEECH_PARALLEL && speechWaiting.length >= SPEECH_QUEUE) return null;
+  return new Promise((resolve, reject) => {
+    const go = () => {
+      speechRunning++;
+      fn().then(resolve, reject).finally(() => { speechRunning--; const n = speechWaiting.shift(); if (n) n(); });
+    };
+    if (speechRunning < SPEECH_PARALLEL) go(); else speechWaiting.push(go);
   });
 }
 
@@ -152,9 +63,13 @@ const MIME = {
   '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
 };
 
-function sendJson(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+function sendJson(res, code, obj, headers = {}) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(obj));
+}
+
+function tooMany(res, retryAfter, what) {
+  sendJson(res, 429, { error: `Too many ${what}. Wait ${retryAfter} s.`, retryAfter }, { 'Retry-After': String(retryAfter) });
 }
 
 function serveFile(res, base, rel) {
@@ -167,47 +82,120 @@ function serveFile(res, base, rel) {
   });
 }
 
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
 function readBody(req, limit = 8192) {
   return new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length']) > limit) { reject(new HttpError(413, 'request too large')); return; }
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new HttpError(413, 'request too large')); req.destroy(); } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
 
+async function readJson(req, limit) {
+  const text = (await readBody(req, limit)).toString('utf8');
+  try { return JSON.parse(text || '{}'); } catch { throw new HttpError(400, 'bad JSON'); }
+}
+
+async function handleForge(req, res, url, ip, pid) {
+  const kind = url.pathname === '/api/enchant' ? 'enchant' : 'spell';
+  const body = await readJson(req, 4096);
+  const incantation = String(body.incantation || '').trim().slice(0, 240);
+  const key = normalizeIncantation(incantation);
+  if (!key) { sendJson(res, 400, { error: 'say something!' }); return; }
+  const cached = body.fresh ? null : books.cached(kind, key, pid);
+  if (cached) {
+    if (books.of(pid)[kind][key] !== cached) books.remember(kind, key, cached, pid);
+    // a cached spell whose sounds were never made (no key back then, or a failure): try again
+    if (kind === 'spell' && cached.sound && !cached.soundUrls) withSounds(cached, key, pid);
+    sendJson(res, 200, { spell: cached, source: 'cache', ms: 0 });
+    return;
+  }
+  // only real forges count against the limits (cache answers are free)
+  const lim = takeBoth(limits.forgeIp, limits.forgePlayer, ip, pid);
+  if (!lim.ok) { tooMany(res, lim.retryAfter, 'new spells'); return; }
+  if (!limits.forgeDay.take(pid || ip)) {
+    sendJson(res, 429, { error: 'You forged many spells today. New words get offline spells until tomorrow; your book still works.' });
+    return;
+  }
+  const result = await forge.forge(incantation, kind, kind === 'spell' ? books.names(pid) : undefined);
+  if (result.source === 'claude') {
+    books.remember(kind, key, result.spell, pid);
+    // generated sounds: sets spell.soundId now, the files arrive a few seconds later
+    if (kind === 'spell') withSounds(result.spell, key, pid);
+  }
+  console.log(`[${kind}] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power}${result.cost ? `, $${result.cost.toFixed(4)}` : ''})`);
+  const out = { spell: result.spell, source: result.source, ms: result.ms };
+  if (result.error) out.error = result.error;
+  sendJson(res, 200, out);
+}
+
+async function handleTranscribe(req, res, url, ip, pid) {
+  const lim = takeBoth(limits.speechIp, limits.speechPlayer, ip, pid);
+  if (!lim.ok) { tooMany(res, lim.retryAfter, 'voice requests'); return; }
+  const pcm = await readBody(req, MAX_AUDIO_BYTES);
+  // spell pages send the book's names: "?hints=Radius Lucis|Telum Ignis"
+  const hints = String(url.searchParams.get('hints') || '').split('|').map((h) => h.trim().slice(0, 40)).filter(Boolean).slice(0, 120);
+  const t0 = Date.now();
+  const job = speechSlot(() => transcribe(pcm, hints));
+  if (!job) { sendJson(res, 503, { error: 'The speech server is busy. Try again.' }, { 'Retry-After': '2' }); return; }
+  const text = await job;
+  console.log(`[voice] "${text}" (${Date.now() - t0} ms)`);
+  sendJson(res, 200, { text });
+}
+
+function needsCode(p) {
+  // free without a code: health, the room list, static files
+  return p.startsWith('/api/') && p !== '/api/health' && p !== '/api/rooms' && !p.startsWith('/api/sounds/');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  const ip = clientIp(req);
+  const pid = playerId(req);
   try {
-    if (handleSoundRequest(req, res, url)) return;
-    if ((url.pathname === '/api/spell' || url.pathname === '/api/enchant') && req.method === 'POST') {
-      const kind = url.pathname === '/api/enchant' ? 'enchant' : 'spell';
-      const book = books[kind];
-      const body = JSON.parse(await readBody(req) || '{}');
-      const incantation = String(body.incantation || '').trim().slice(0, 240);
-      const key = normalizeIncantation(incantation);
-      if (!key) { sendJson(res, 400, { error: 'say something!' }); return; }
-      if (!body.fresh && book[key]) {
-        // a cached spell whose sounds were never made (no key back then, or a failure): try again
-        if (kind === 'spell' && book[key].sound && !book[key].soundUrls) withSounds(book[key], key);
-        sendJson(res, 200, { spell: book[key], source: 'cache', ms: 0 });
+    if (p.startsWith('/api/') && !limits.otherIp.take(ip).ok) { tooMany(res, 5, 'requests'); return; }
+    if (p === '/api/health') {
+      sendJson(res, 200, { ok: true, version: VERSION, needsCode: Boolean(process.env.SERVER_CODE), forge: forge.backend,
+        speech: speechReady(), public: books.public });
+      return;
+    }
+    // the room list: dedicated servers send heartbeats (POST), players read it (GET)
+    if (p === '/api/rooms') {
+      if (req.method === 'GET') {
+        if (!codeOk(req)) { sendJson(res, 401, { error: 'This server needs an access code.' }); return; }
+        sendJson(res, 200, { rooms: lobby.list() });
         return;
       }
-      const result = await forge(incantation, kind);
-      if (result.source === 'claude') {
-        book[key] = result.spell;
-        saveBook(kind);
-        // generated sounds: sets spell.soundId now, the files arrive a few seconds later
-        if (kind === 'spell') withSounds(result.spell, key);
+      if (req.method === 'POST' || req.method === 'DELETE') {
+        if (!lobby.allowed(req, ip)) { sendJson(res, 403, { error: 'not allowed to register rooms' }); return; }
+        const body = await readJson(req, 4096);
+        if (req.method === 'DELETE') { sendJson(res, 200, { ok: lobby.remove(body.id) }); return; }
+        try { sendJson(res, 200, { room: lobby.heartbeat(body, ip) }); } catch (e) { sendJson(res, 400, { error: e.message }); }
+        return;
       }
-      console.log(`[${kind}] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power})`);
-      sendJson(res, 200, result);
+    }
+    if (needsCode(p) && !codeOk(req)) {
+      sendJson(res, 401, { error: 'This server needs an access code (wrong or missing code).' });
+      return;
+    }
+    if (handleSoundRequest(req, res, url)) return;
+    if ((p === '/api/spell' || p === '/api/enchant') && req.method === 'POST') {
+      await handleForge(req, res, url, ip, pid);
       return;
     }
     // Network games: the host cleans a spell (or enchantment) that came from another player,
     // with the same rules as a forged one. No Claude call, so it is fast.
-    if (url.pathname === '/api/validate' && req.method === 'POST') {
-      const body = JSON.parse(await readBody(req, 65536) || '{}');
+    if (p === '/api/validate' && req.method === 'POST') {
+      const body = await readJson(req, 65536);
       const raw = body.spell && typeof body.spell === 'object' ? body.spell : {};
       const words = typeof raw.incantation === 'string' ? raw.incantation : '';
       const spell = body.kind === 'enchant' ? normalizeEnchant(raw, words) : normalizeSpell(raw, words);
@@ -216,50 +204,49 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, { spell });
       return;
     }
-    if (url.pathname === '/api/transcribe' && req.method === 'POST') {
-      const chunks = [];
-      let size = 0;
-      for await (const c of req) { size += c.length; if (size > 4e6) throw new Error('recording too long'); chunks.push(c); }
-      const t0 = Date.now();
-      // spell pages send the book's names: "?hints=Radius Lucis|Telum Ignis"
-      const hints = String(url.searchParams.get('hints') || '').split('|').map((h) => h.trim().slice(0, 40)).filter(Boolean).slice(0, 120);
-      const text = await transcribe(Buffer.concat(chunks), hints);
-      console.log(`[voice] "${text}" (${Date.now() - t0} ms)`);
-      sendJson(res, 200, { text });
+    if (p === '/api/transcribe' && req.method === 'POST') {
+      await handleTranscribe(req, res, url, ip, pid);
       return;
     }
-    if (url.pathname === '/api/spellbook' && req.method === 'GET') {
-      sendJson(res, 200, { spells: books.spell, enchantments: books.enchant });
+    if (p === '/api/spellbook' && req.method === 'GET') {
+      const b = books.of(pid);
+      sendJson(res, 200, { spells: b.spell, enchantments: b.enchant });
       return;
     }
-    if (url.pathname === '/api/spellbook' && req.method === 'DELETE') {
+    if (p === '/api/spellbook' && req.method === 'DELETE') {
       const kind = url.searchParams.get('kind') === 'enchant' ? 'enchant' : 'spell';
       const key = normalizeIncantation(url.searchParams.get('incantation'));
       if (!key) { sendJson(res, 400, { error: 'which one?' }); return; }
-      delete books[kind][key];
-      saveBook(kind);
+      delete books.of(pid)[kind][key];
+      books.save(pid, kind);
       sendJson(res, 200, { ok: true });
       return;
     }
-    if (url.pathname === '/api/status') {
-      sendJson(res, 200, { model: MODEL, claude: claudeStatus, spells: Object.keys(books.spell).length, enchantments: Object.keys(books.enchant).length });
+    if (p === '/api/status') {
+      const b = books.of(pid);
+      sendJson(res, 200, { model: forge.describe(), backend: forge.backend, claude: forge.status, spells: Object.keys(b.spell).length,
+        enchantments: Object.keys(b.enchant).length, speech: speechReady(), budget: forge.backend === 'api' ? forge.spend.status() : null });
       return;
     }
     if (req.method !== 'GET') { res.writeHead(405); res.end(); return; }
-    if (url.pathname.startsWith('/vendor/three/')) {
-      serveFile(res, THREE_DIR, decodeURIComponent(url.pathname.slice('/vendor/three/'.length)));
+    if (p.startsWith('/vendor/three/')) {
+      serveFile(res, THREE_DIR, decodeURIComponent(p.slice('/vendor/three/'.length)));
       return;
     }
-    serveFile(res, PUBLIC, decodeURIComponent(url.pathname === '/' ? 'index.html' : url.pathname.slice(1)));
+    serveFile(res, PUBLIC, decodeURIComponent(p === '/' ? 'index.html' : p.slice(1)));
   } catch (e) {
-    sendJson(res, 500, { error: e.message });
+    if (!res.headersSent) sendJson(res, e.status || 500, { error: e.message });
   }
 });
+server.requestTimeout = 120000;
+server.headersTimeout = 20000;
 
 server.listen(PORT, HOST, () => {
   if (process.env.NO_STT !== '1') warmup();
-  console.log(`\n  Spell Arena is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
-  console.log(`  Spell forge: ${CLAUDE_BIN} -p --model ${MODEL}   (set SPELL_MODEL=sonnet for richer spells)`);
-  console.log(`  Spellbook:   ${DATA} (${Object.keys(books.spell).length} spells, ${Object.keys(books.enchant).length} enchantments)`);
+  const local = HOST === '127.0.0.1' || HOST === 'localhost';
+  console.log(`\n  Spell Arena server is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${local ? '  (this computer only)' : ''}\n`);
+  console.log(`  Spell forge: ${forge.describe()}${forge.backend === 'api' ? `, daily cap $${forge.spend.cap}` : ''}`);
+  console.log(`  Spellbooks:  ${books.public ? 'one per player + a shared forge cache' : 'shared'} in ${DATA}`);
+  console.log(`  Access code: ${process.env.SERVER_CODE ? 'required' : 'none'} · room registration: ${lobby.secret ? 'with LOBBY_SECRET' : 'private network only'}`);
   console.log(`  Sounds:      ${soundsEnabled() ? 'generated per spell (ElevenLabs)' : 'built-in (set ELEVENLABS_API_KEY for generated spell sounds)'}\n`);
 });

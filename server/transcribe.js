@@ -25,8 +25,17 @@ async function load() {
   return loading;
 }
 
+/** "ready", "loading", "off" (not installed or failed to load) or "idle" (not loaded yet). */
+export function speechReady() {
+  if (pipe) return 'ready';
+  if (loading) return 'loading';
+  return failed ? 'off' : 'idle';
+}
+
+let failed = false;
+
 export function warmup() {
-  load().catch((e) => console.log(`  Speech-to-text not available: ${e.message}`));
+  load().catch((e) => { failed = true; console.log(`  Speech-to-text not available: ${e.message}`); });
 }
 
 const MAX_PROMPT_TOKENS = 180;   // Whisper takes at most 223 prompt tokens
