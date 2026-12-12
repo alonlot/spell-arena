@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { SYSTEM_PROMPT, ENCHANT_PROMPT, userPrompt, enchantPrompt } from './server/prompt.js';
 import { fallbackSpell } from './server/fallback.js';
 import { transcribe, warmup } from './server/transcribe.js';
+import { startSpellSounds, handleSoundRequest, soundsEnabled, configure as configureSounds } from './server/spell_sounds.js';
 import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,7 @@ const TIMEOUT_MS = Number(process.env.SPELL_TIMEOUT_MS) || 60000;
 const MAX_PARALLEL = Number(process.env.SPELL_PARALLEL) || 3;
 
 fs.mkdirSync(DATA, { recursive: true });
+configureSounds({ dataDir: DATA });
 fs.writeFileSync(PROMPT_FILES.spell, SYSTEM_PROMPT);
 fs.writeFileSync(PROMPT_FILES.enchant, ENCHANT_PROMPT);
 
@@ -135,6 +137,13 @@ async function forge(incantation, kind = 'spell') {
   try { return await p; } finally { inflight.delete(key); }
 }
 
+// Generated sounds of a spell (server/spell_sounds.js); a no-op without an ElevenLabs key.
+function withSounds(spell, key) {
+  startSpellSounds(spell, key, (urls) => {
+    if (books.spell[key] === spell && Object.keys(urls).length) { spell.soundUrls = urls; saveBook('spell'); }
+  });
+}
+
 // ---------- http ----------
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -168,6 +177,7 @@ function readBody(req, limit = 8192) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
+    if (handleSoundRequest(req, res, url)) return;
     if ((url.pathname === '/api/spell' || url.pathname === '/api/enchant') && req.method === 'POST') {
       const kind = url.pathname === '/api/enchant' ? 'enchant' : 'spell';
       const book = books[kind];
@@ -175,9 +185,19 @@ const server = http.createServer(async (req, res) => {
       const incantation = String(body.incantation || '').trim().slice(0, 240);
       const key = normalizeIncantation(incantation);
       if (!key) { sendJson(res, 400, { error: 'say something!' }); return; }
-      if (!body.fresh && book[key]) { sendJson(res, 200, { spell: book[key], source: 'cache', ms: 0 }); return; }
+      if (!body.fresh && book[key]) {
+        // a cached spell whose sounds were never made (no key back then, or a failure): try again
+        if (kind === 'spell' && book[key].sound && !book[key].soundUrls) withSounds(book[key], key);
+        sendJson(res, 200, { spell: book[key], source: 'cache', ms: 0 });
+        return;
+      }
       const result = await forge(incantation, kind);
-      if (result.source === 'claude') { book[key] = result.spell; saveBook(kind); }
+      if (result.source === 'claude') {
+        book[key] = result.spell;
+        saveBook(kind);
+        // generated sounds: sets spell.soundId now, the files arrive a few seconds later
+        if (kind === 'spell') withSounds(result.spell, key);
+      }
       console.log(`[${kind}] "${incantation}" -> ${result.spell.name} (${result.source}, ${result.ms} ms, power ${result.spell.power})`);
       sendJson(res, 200, result);
       return;
@@ -189,6 +209,8 @@ const server = http.createServer(async (req, res) => {
       const raw = body.spell && typeof body.spell === 'object' ? body.spell : {};
       const words = typeof raw.incantation === 'string' ? raw.incantation : '';
       const spell = body.kind === 'enchant' ? normalizeEnchant(raw, words) : normalizeSpell(raw, words);
+      // the id of the spell's generated sounds travels with it (the files come by their own message)
+      if (body.kind !== 'enchant' && typeof raw.soundId === 'string' && /^[0-9a-f]{12}$/.test(raw.soundId)) spell.soundId = raw.soundId;
       sendJson(res, 200, { spell });
       return;
     }
@@ -234,5 +256,6 @@ server.listen(PORT, HOST, () => {
   if (process.env.NO_STT !== '1') warmup();
   console.log(`\n  Spell Arena is running at  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);
   console.log(`  Spell forge: ${CLAUDE_BIN} -p --model ${MODEL}   (set SPELL_MODEL=sonnet for richer spells)`);
-  console.log(`  Spellbook:   ${DATA} (${Object.keys(books.spell).length} spells, ${Object.keys(books.enchant).length} enchantments)\n`);
+  console.log(`  Spellbook:   ${DATA} (${Object.keys(books.spell).length} spells, ${Object.keys(books.enchant).length} enchantments)`);
+  console.log(`  Sounds:      ${soundsEnabled() ? 'generated per spell (ElevenLabs)' : 'built-in (set ELEVENLABS_API_KEY for generated spell sounds)'}\n`);
 });

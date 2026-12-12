@@ -3,6 +3,9 @@ import sys
 d = sys.argv[1]
 a = json.load(open(d + '/js.json')); b = json.load(open(d + '/gd.json'))
 bad = 0
+if len(a) != len(b):
+    print('the GDScript side returned %d items for %d inputs' % (len(b), len(a)))
+    sys.exit(1)
 def cmp(x, y, p):
     global bad
     if isinstance(x, dict) and isinstance(y, dict):

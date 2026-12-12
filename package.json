@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/test-schema.js"
+    "test": "node scripts/test-schema.js && node scripts/test-vfx-ext.js"
   },
   "engines": {
     "node": ">=18"

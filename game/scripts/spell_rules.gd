@@ -3,11 +3,11 @@ extends RefCounted
 ## The host of a network game cleans every spell that comes from another computer.
 ## First choice: the host's own spell server (POST /api/validate) runs the real
 ## spell-schema.js. This file is the fallback when that server does not answer, so keep it
-## in step with spell-schema.js. Unknown `vfx` fields (new looks added later) are kept but
-## clamped to a safe range: numbers 0 to 2, strings 24 characters.
+## in step with spell-schema.js and vfx-ext.js (check: game/tools/check_spell_rules.sh must report
+## 0 mismatches). Surface formulas are checked with SpellShader's parser (same grammar as vfx-surface.js).
 ## Used with preload (no class_name): const Rules := preload("res://scripts/spell_rules.gd")
 
-const EFFECT_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain", "wall", "summon", "heal", "shield", "blink", "buff"]
+const EFFECT_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain", "wall", "summon", "heal", "shield", "blink", "buff", "light"]
 const STATUS_TYPES := ["burn", "poison", "freeze", "slow", "stun", "levitate", "blind", "shrink", "weaken"]
 const SHAPES := ["orb", "shard", "spear", "ring", "cube", "star", "disc", "crescent", "bird", "meteor", "blade", "bolt", "skull"]
 const PATHS := ["straight", "wave", "spiral", "zigzag", "boomerang"]
@@ -16,6 +16,25 @@ const SUMMON_KINDS := ["turret", "orbiter"]
 const BLINK_DIRS := ["forward", "back", "up", "aim", "random"]
 const WALL_SHAPES := ["line", "ring"]
 const AT_VALUES := ["self", "aim"]
+const LIGHT_AT := ["aim", "self", "follow"]
+const LIGHT_KINDS := ["orb", "wisp", "flare", "halo", "spot"]
+const CORES := ["auto", "sharp", "soft", "smoky", "crystal", "void"]
+const IMPACTS := ["auto", "burst", "pillar", "ring", "crater", "implode", "geyser"]
+# custom look (public/js/vfx-ext.js)
+const PHASES := ["cast", "flight", "impact", "linger"]
+const PARTICLE_KINDS := ["spark", "ember", "flame", "smoke", "mist", "petal", "leaf", "feather", "shard", "crystal",
+	"rune", "ash", "bubble", "droplet", "ring", "star", "snowflake", "arc", "dust", "mote"]
+const MOTIONS := ["burst", "spiral", "orbit", "rise", "fall", "swirl", "trail", "swarm", "fountain", "implode", "vortex", "wave"]
+const FADES := ["linear", "late", "in_out", "flicker", "pulse"]
+const BLENDS := ["add", "alpha"]
+const ORIENTS := ["auto", "billboard", "tumble", "streak"]
+const PRIMS := ["sphere", "spike", "ring", "blade", "horn", "wing", "cube", "torus", "crystal", "tail", "skull", "eye", "crown", "rune"]
+const PART_MATERIALS := ["core", "solid", "glass", "metal", "stone"]
+const ALPHA_KINDS := ["smoke", "mist", "dust", "ash", "leaf", "feather", "petal"]
+const MAX_LAYERS := 8
+const MAX_PARTS := 8
+const SOUND_KINDS := ["cast", "impact", "flight"]
+const SURFACE_SLOTS := ["color", "alpha", "glow", "distort"]
 const ELEMENTS := ["fire", "ice", "lightning", "arcane", "nature", "shadow", "holy", "water", "earth", "wind", "void", "blood", "chaos"]
 const ELEMENT_COLORS := {
 	"fire": ["#ff6a1a", "#ffd23a"], "ice": ["#7fdcff", "#ffffff"], "lightning": ["#9ab8ff", "#ffffff"],
@@ -46,7 +65,7 @@ static func _num(v, mn: float, mx: float, def):
 
 
 static func _int(v, mn: float, mx: float, def) -> int:
-	return int(roundf(float(_num(v, mn, mx, def))))
+	return int(_round(float(_num(v, mn, mx, def))))
 
 
 static func _pick(v, list: Array, def):
@@ -57,12 +76,64 @@ static func _bool(v, def := false) -> bool:
 	return v if v is bool else def
 
 
-static func _color(v, def: String) -> String:
+static func _hex(s: String) -> bool:
+	for c in s:
+		if not c in "0123456789abcdefABCDEF":
+			return false
+	return s != ""
+
+
+static func _color(v, def):
 	if v is String:
 		var s := (v as String).strip_edges()
-		if s.length() == 7 and s.begins_with("#") and s.substr(1).is_valid_hex_number():
+		if s.length() == 7 and s.begins_with("#") and _hex(s.substr(1)):
 			return s.to_lower()
 	return def
+
+
+## Math.round of JavaScript (halves go up, also for negative numbers).
+static func _round(x: float) -> float:
+	return floorf(x + 0.5)
+
+
+static func _r3(x) -> float:
+	return floorf(float(x) * 1000.0 + 0.5) / 1000.0
+
+
+## JavaScript truthiness.
+static func _truthy(v) -> bool:
+	if v == null:
+		return false
+	if v is bool:
+		return v
+	if v is float or v is int:
+		return float(v) != 0.0 and not is_nan(float(v))
+	if v is String:
+		return v != ""
+	return true
+
+
+## Number(v) of JavaScript for the values JSON can hold (NaN when it is not a number).
+static func _js_number(v) -> float:
+	if v == null:
+		return 0.0
+	if v is bool:
+		return 1.0 if v else 0.0
+	if v is float or v is int:
+		return float(v)
+	if v is String:
+		var t := (v as String).strip_edges()
+		if t == "":
+			return 0.0
+		return t.to_float() if t.is_valid_float() else NAN
+	return NAN
+
+
+## String(n) of JavaScript for finite numbers.
+static func _js_num_str(x: float) -> String:
+	if x == floorf(x) and absf(x) < 1e15:
+		return str(int(x))
+	return str(x)
 
 
 static func _str(v, mx: int, def: String) -> String:
@@ -76,7 +147,7 @@ static func _lower(v):
 
 
 # ---------------------------------------------------------------- looks
-## Known fields like spell-schema.js; anything else: numbers 0..2, short strings, booleans.
+## Same as normVfx (spell-schema.js): the element look fields.
 static func norm_vfx(v) -> Dictionary:
 	var r: Dictionary = v if v is Dictionary else {}
 	var out := {
@@ -84,22 +155,191 @@ static func norm_vfx(v) -> Dictionary:
 		"trail": _pick(r.get("trail"), TRAILS, "auto"),
 		"sky": _pick(r.get("sky"), SKIES, "none"),
 		"sfx": _pick(r.get("sfx"), SFX, "auto"),
+		"core": _pick(r.get("core"), CORES, "auto"),
+		"impact": _pick(r.get("impact"), IMPACTS, "auto"),
+		"density": _num(r.get("density"), 0.3, 2.0, 1.0),
+		"trailLength": _num(r.get("trailLength"), 0.3, 3.0, 1.0),
+		"glow": _num(r.get("glow"), 0.3, 2.0, 1.0),
 	}
-	var extra := 0
-	for k in r:
-		if not (k is String) or out.has(k) or extra >= 16 or (k as String).length() > 24:
-			continue
-		var x = r[k]
-		if x is float or x is int:
-			out[k] = _num(x, 0.0, 2.0, 0.0)
-		elif x is bool:
-			out[k] = x
-		elif x is String:
-			out[k] = (x as String).strip_edges().left(24)
-		else:
-			continue
-		extra += 1
+	var accent = _color(r.get("accent"), null)
+	if accent != null:
+		out["accent"] = accent
+	var charge = _num(r.get("charge"), 0.0, 1.0, null)
+	if charge != null:
+		out["charge"] = charge
 	return out
+
+
+# ---------------------------------------------------------------- custom look (vfx-ext.js)
+static func _xpick(v, list: Array, def):
+	var s = (v as String).strip_edges().to_lower() if v is String else v
+	return s if s is String and list.has(s) else def
+
+
+## "c1" | "c2" | "c3" | "#rrggbb" (also "#rgb")
+static func color_ref(v, def := "c1") -> String:
+	if not (v is String):
+		return def
+	var s := (v as String).strip_edges().to_lower()
+	if s == "c1" or s == "c2" or s == "c3":
+		return s
+	if s.length() == 7 and s.begins_with("#") and _hex(s.substr(1)):
+		return s
+	if s.length() == 4 and s.begins_with("#") and _hex(s.substr(1)):
+		return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]
+	return def
+
+
+static func _vec3(v, mn: float, mx: float, def: Array) -> Array:
+	if not (v is Array):
+		return def
+	var out := []
+	for i in 3:
+		out.append(_r3(_num(v[i] if i < v.size() else null, mn, mx, def[i])))
+	return out
+
+
+static func norm_layer(l):
+	if not (l is Dictionary):
+		return null
+	var kind = _xpick(l.get("kind"), PARTICLE_KINDS, null)
+	if kind == null:
+		return null
+	var out := {"phase": _xpick(l.get("phase"), PHASES, "impact"), "kind": kind, "motion": _xpick(l.get("motion"), MOTIONS, "burst")}
+	if l.has("rate") and not l.has("count"):
+		out["rate"] = _round(_num(l.get("rate"), 1.0, 300.0, 30.0))
+	else:
+		out["count"] = _round(_num(l.get("count"), 1.0, 200.0, 24.0))
+	var life = l.get("life")
+	if life == null:
+		life = l.get("lifetime")
+	out["life"] = _r3(_num(life, 0.1, 4.0, 0.8))
+	out["speed"] = _r3(_num(l.get("speed"), 0.0, 30.0, 3.0))
+	out["spread"] = _r3(_num(l.get("spread"), 0.0, 1.0, 0.5))
+	out["radius"] = _r3(_num(l.get("radius"), 0.0, 8.0, 0.3))
+	var size = l.get("size")
+	if size is float or size is int or size is String:
+		size = [size, float(_num(size, 0.01, 4.0, 0.2)) * 0.5]
+	if size is Array:
+		out["size"] = [_r3(_num(size[0] if size.size() > 0 else null, 0.01, 4.0, 0.2)), _r3(_num(size[1] if size.size() > 1 else null, 0.0, 4.0, 0.1))]
+	else:
+		out["size"] = [0.2, 0.1]
+	var cols = l.get("colors")
+	if not (cols is Array):
+		cols = [l.get("color")] if _truthy(l.get("color")) else ["c1", "c2"]
+	var cl := []
+	for i in mini(3, cols.size()):
+		cl.append(color_ref(cols[i], "c1" if i == 0 else "c2"))
+	out["colors"] = cl if not cl.is_empty() else ["c1"]
+	out["alpha"] = _r3(_num(l.get("alpha"), 0.05, 1.0, 1.0))
+	out["fade"] = _xpick(l.get("fade"), FADES, "linear")
+	out["gravity"] = _r3(_num(l.get("gravity"), -20.0, 20.0, 0.0))
+	out["drag"] = _r3(_num(l.get("drag"), 0.0, 10.0, 1.0))
+	out["turbulence"] = _r3(_num(l.get("turbulence"), 0.0, 5.0, 0.0))
+	out["spin"] = _r3(_num(l.get("spin"), -20.0, 20.0, 0.0))
+	out["glow"] = _r3(_num(l.get("glow"), 0.0, 8.0, 1.5))
+	out["blend"] = _xpick(l.get("blend"), BLENDS, "alpha" if ALPHA_KINDS.has(kind) else "add")
+	out["orient"] = _xpick(l.get("orient"), ORIENTS, "auto")
+	if l.has("duration"):
+		out["duration"] = _r3(_num(l.get("duration"), 0.1, 15.0, 1.0))
+	if _truthy(l.get("light")):
+		var li: Dictionary = l.light if l.light is Dictionary else {}
+		out["light"] = {"energy": _r3(_num(li.get("energy"), 0.2, 8.0, 2.0)), "range": _r3(_num(li.get("range"), 1.0, 20.0, 6.0))}
+	return out
+
+
+static func norm_part(p):
+	if not (p is Dictionary):
+		return null
+	var prim = _xpick(p.get("prim"), PRIMS, null)
+	if prim == null:
+		return null
+	var sc = p.get("scale")
+	var out := {
+		"prim": prim,
+		"pos": _vec3(p.get("pos"), -3.0, 3.0, [0.0, 0.0, 0.0]),
+		"rot": _vec3(p.get("rot"), -360.0, 360.0, [0.0, 0.0, 0.0]),
+		"scale": _vec3(sc, 0.05, 4.0, [1.0, 1.0, 1.0]) if sc is Array else _r3(_num(sc, 0.05, 4.0, 1.0)),
+		"color": color_ref(p.get("color"), "c1"),
+		"material": _xpick(p.get("material"), PART_MATERIALS, "core"),
+	}
+	var sp = p.get("spin")
+	if sp is Array:
+		out["spin"] = _vec3(sp, -10.0, 10.0, [0.0, 0.0, 0.0])
+	elif p.has("spin"):
+		out["spin"] = _r3(_num(sp, -10.0, 10.0, 0.0))
+	if p.has("pulse"):
+		out["pulse"] = _r3(_num(p.get("pulse"), 0.0, 1.0, 0.0))
+	return out
+
+
+## Keeps the valid formulas of a surface (SpellShader's parser, same grammar as vfx-surface.js). null = none.
+static func norm_surface(s):
+	if not (s is Dictionary):
+		return null
+	var out := {}
+	var total := 0
+	for slot in SURFACE_SLOTS:
+		var src = s.get(slot)
+		if (src is float or src is int) and is_finite(float(src)):
+			src = _js_num_str(clampf(float(src), -SpellShader.MAX_NUM, SpellShader.MAX_NUM))
+		if not (src is String) or (src as String).strip_edges() == "":
+			continue
+		src = (src as String).strip_edges()
+		var r := SpellShader.parse(src)
+		if r.has("error") or not int(r.ast.dim) in SpellShader.SLOTS[slot] or total + int(r.nodes) > SpellShader.MAX_NODES * 2:
+			continue
+		total += int(r.nodes)
+		out[slot] = src
+	return out if not out.is_empty() else null
+
+
+## The custom-look fields (layers, surface, form) of a vfx object, cleaned.
+static func norm_vfx_ext(v) -> Dictionary:
+	var out := {}
+	if not (v is Dictionary):
+		return out
+	if v.get("layers") is Array:
+		var layers := []
+		for l in (v.layers as Array).slice(0, MAX_LAYERS * 2):
+			var n = norm_layer(l)
+			if n != null and layers.size() < MAX_LAYERS:
+				layers.append(n)
+		if not layers.is_empty():
+			out["layers"] = layers
+	var surface = norm_surface(v.get("surface"))
+	if surface != null:
+		out["surface"] = surface
+	if v.get("form") is Array:
+		var form := []
+		for p in (v.form as Array).slice(0, MAX_PARTS * 2):
+			var n = norm_part(p)
+			if n != null and form.size() < MAX_PARTS:
+				form.append(n)
+		if not form.is_empty():
+			out["form"] = form
+	return out
+
+
+static var _ctl_re: RegEx
+static var _ws_re: RegEx
+
+
+## Spell "sound": short sound prompts. null when empty.
+static func norm_sound(s):
+	if not (s is Dictionary):
+		return null
+	if _ctl_re == null:
+		_ctl_re = RegEx.create_from_string("[\\x{00}-\\x{1f}\\x{7f}<>{}]")
+		_ws_re = RegEx.create_from_string("\\s+")
+	var out := {}
+	for k in SOUND_KINDS:
+		if not (s.get(k) is String):
+			continue
+		var t := _ws_re.sub(_ctl_re.sub(s[k], " ", true), " ", true).strip_edges().left(160)
+		if t.length() >= 3:
+			out[k] = t
+	return out if not out.is_empty() else null
 
 
 # ---------------------------------------------------------------- effects
@@ -139,9 +379,19 @@ static func norm_effect(e, depth := 1, colors := ["#ffffff", "#ffffff"]):
 	var sty = _pick(_lower(e.get("style")), ELEMENTS, null)
 	if sty != null:
 		b["style"] = sty
+	var core: String = _pick(e.get("core"), CORES, "auto")
+	if core != "auto":
+		b["core"] = core
+	var imp: String = _pick(e.get("impact"), IMPACTS, "auto")
+	if imp != "auto":
+		b["impact"] = imp
+	if e.get("vfx") is Dictionary:
+		var x := norm_vfx_ext(e.vfx)
+		if not x.is_empty():
+			b["vfx"] = x
 	var st = norm_status(e.get("status"))
 	var cnt = e.get("count")
-	var many: bool = (cnt is float or cnt is int) and float(cnt) > 1.0
+	var many: bool = _js_number(cnt) > 1.0
 	match type:
 		"projectile":
 			b.merge({
@@ -207,6 +457,13 @@ static func norm_effect(e, depth := 1, colors := ["#ffffff", "#ffffff"]):
 			b.merge({"distance": _num(e.get("distance"), 2.0, 30.0, 10.0), "direction": _pick(e.get("direction"), BLINK_DIRS, "forward")})
 		"buff":
 			b.merge({"stat": _pick(e.get("stat"), BUFF_STATS, "speed"), "amount": _num(e.get("amount"), 0.1, 1.5, 0.5), "duration": _num(e.get("duration"), 1.0, 15.0, 6.0)})
+		"light":
+			b.merge({
+				"at": _pick(e.get("at"), LIGHT_AT, "aim"), "kind": _pick(e.get("kind"), LIGHT_KINDS, "orb"),
+				"radius": _num(e.get("radius"), 2.0, 40.0, 10.0), "energy": _num(e.get("energy"), 0.2, 8.0, 2.0),
+				"duration": _num(e.get("duration"), 1.0, 120.0, 20.0), "flicker": _num(e.get("flicker"), 0.0, 1.0, 0.2),
+				"pulse": _num(e.get("pulse"), 0.0, 2.0, 0.0), "shadows": _bool(e.get("shadows")), "blind": _num(e.get("blind"), 0.0, 1.0, 0.0),
+			}, true)
 	return b
 
 
@@ -258,6 +515,8 @@ static func effect_power(e: Dictionary) -> float:
 			p = 6.0 + g.call("distance") * 0.3
 		"buff":
 			p = 6.0 + g.call("amount") * g.call("duration") * 2.0
+		"light":
+			p = 3.0 + g.call("radius") * 0.1 + g.call("duration") * 0.04 + g.call("blind") * 14.0
 	return p * g.call("repeat")
 
 
@@ -265,7 +524,7 @@ static func scale_damage(list: Array, f: float) -> void:
 	for e in list:
 		for k in ["damage", "dps"]:
 			if e.has(k) and (e[k] is float or e[k] is int):
-				e[k] = roundf(float(e[k]) * f * 10.0) / 10.0
+				e[k] = _round(float(e[k]) * f * 10.0) / 10.0
 		for k in ["onHit", "onExpire", "fire"]:
 			if e.get(k) is Array:
 				scale_damage(e[k], f)
@@ -290,22 +549,28 @@ static func normalize_spell(raw) -> Dictionary:
 	if power > POWER_CAP:
 		scale_damage(effects, POWER_CAP / power)
 		power = list_power(effects)
-	var computed := roundf(8.0 + power * 0.38)
+	var computed := _round(8.0 + power * 0.38)
 	var asked: float = _num(r.get("manaCost"), 5.0, 100.0, computed)
-	var mana := roundf(minf(100.0, maxf(5.0, maxf(computed, asked * 0.8))))
-	var cd := roundf(minf(15.0, maxf(maxf(0.35, float(_num(r.get("cooldown"), 0.3, 15.0, 0.0))), 0.3 + power / 70.0)) * 10.0) / 10.0
-	return {
+	var mana := _round(minf(100.0, maxf(5.0, maxf(computed, asked * 0.8))))
+	var cd := _round(minf(15.0, maxf(maxf(0.35, float(_num(r.get("cooldown"), 0.3, 15.0, 0.0))), 0.3 + power / 70.0)) * 10.0) / 10.0
+	var vfx := norm_vfx(r.get("vfx"))
+	vfx.merge(norm_vfx_ext(r.get("vfx")), true)
+	var spell := {
 		"name": _str(r.get("name"), 40, "Nameless Weave"),
 		"flavor": _str(r.get("flavor"), 140, ""),
 		"incantation": _str(r.get("incantation"), 200, ""),
 		"element": element,
 		"colors": colors,
-		"vfx": norm_vfx(r.get("vfx")),
+		"vfx": vfx,
 		"manaCost": mana,
 		"cooldown": cd,
-		"power": roundf(power),
+		"power": _round(power),
 		"effects": effects,
 	}
+	var sound = norm_sound(r.get("sound"))
+	if sound != null:
+		spell["sound"] = sound
+	return spell
 
 
 static func _cap_statuses(list: Array) -> void:
@@ -350,10 +615,10 @@ static func normalize_enchant(raw) -> Dictionary:
 		"element": element,
 		"colors": colors,
 		"vfx": norm_vfx(r.get("vfx")),
-		"bonusDamage": roundf(float(_num(r.get("bonusDamage"), 0.0, 15.0, 4.0))),
+		"bonusDamage": _round(float(_num(r.get("bonusDamage"), 0.0, 15.0, 4.0))),
 		"onHit": on_hit,
 		"onSwing": on_swing,
-		"swingMana": roundf(minf(25.0, 2.0 + swing_p * 0.35)) if not on_swing.is_empty() else 0.0,
+		"swingMana": _round(minf(25.0, 2.0 + swing_p * 0.35)) if not on_swing.is_empty() else 0.0,
 		"passive": passive,
-		"power": roundf(hit_p + swing_p),
+		"power": _round(hit_p + swing_p),
 	}

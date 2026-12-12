@@ -1,5 +1,6 @@
 // Shared spell schema: used by the server (to validate Claude output) and by the game
 // (as a defensive second pass). A spell is a tree of composable effects.
+import { normVfxExt, normSound } from './vfx-ext.js';
 
 export const EFFECT_TYPES = [
   'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
@@ -101,6 +102,11 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
   if (core !== 'auto') base.core = core;
   const impact = pick(e.impact, IMPACTS, 'auto');
   if (impact !== 'auto') base.impact = impact;
+  // optional custom look of this effect only (layers, surface, form; wins over the spell's)
+  if (e.vfx && typeof e.vfx === 'object') {
+    const x = normVfxExt(e.vfx);
+    if (Object.keys(x).length) base.vfx = x;
+  }
   const st = normStatus(e.status);
   switch (type) {
     case 'projectile':
@@ -305,18 +311,22 @@ export function normalizeSpell(raw, incantation = '') {
   const claudeMana = num(r.manaCost, 5, 100, computedMana);
   const manaCost = Math.round(Math.min(100, Math.max(5, computedMana, claudeMana * 0.8)));
   const cooldown = Math.round(Math.min(15, Math.max(0.35, num(r.cooldown, 0.3, 15, 0), 0.3 + power / 70)) * 10) / 10;
-  return {
+  const spell = {
     name: str(r.name, 40, 'Nameless Weave'),
     flavor: str(r.flavor, 140, ''),
     incantation: str(r.incantation, 200, incantation || ''),
     element,
     colors,
-    vfx: normVfx(r.vfx),
+    // look: the element look fields plus the custom layers / surface / form (see vfx-ext.js)
+    vfx: { ...normVfx(r.vfx), ...normVfxExt(r.vfx) },
     manaCost,
     cooldown,
     power: Math.round(power),
     effects,
   };
+  const sound = normSound(r.sound);
+  if (sound) spell.sound = sound;
+  return spell;
 }
 
 export function normalizeIncantation(text) {
