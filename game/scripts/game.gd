@@ -27,7 +27,7 @@ var element_colors := {}
 var enchant_cost := 30.0
 
 var paused := false
-var state := "menu"     # menu | playing | paused | dead
+var state := "menu"     # menu | lobby | playing | paused | dead
 var mode := "menu"      # battle | practice | pvp
 var slots: Array = []
 var slot_used: Array = []
@@ -111,6 +111,7 @@ func _setup_input() -> void:
 		fwd = [KEY_W, KEY_UP], back = [KEY_S, KEY_DOWN], left = [KEY_A, KEY_LEFT], right = [KEY_D, KEY_RIGHT],
 		jump = [KEY_SPACE], sprint = [KEY_SHIFT], ptt = [KEY_V], take = [KEY_E], cast = [KEY_Q],
 		book = [KEY_TAB, KEY_B], map = [KEY_M], type = [KEY_ENTER, KEY_KP_ENTER], pause = [KEY_ESCAPE],
+		chat = [KEY_T], scores = [KEY_QUOTELEFT],
 	}
 	for action in keys:
 		if InputMap.has_action(action):
@@ -208,6 +209,10 @@ func resume() -> void:
 
 func to_menu() -> void:
 	mp.leave()
+	if typing:
+		typing = false
+		ui.typebox(false)
+		ui.chatbox(false)
 	state = "menu"
 	mode = "menu"
 	paused = false
@@ -222,6 +227,27 @@ func to_menu() -> void:
 	menu_cam.current = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_screen("menu")
+
+
+## Network games: the lobby before a match (the world turns slowly behind it).
+func show_lobby() -> void:
+	state = "lobby"
+	mode = "menu"
+	paused = false
+	typing = false
+	ui.typebox(false)
+	ui.chatbox(false)
+	_clear_bots()
+	spells.clear()
+	ui.clear_numbers()
+	for p in pickups:
+		p.queue_free()
+	pickups.clear()
+	book_open = false
+	map_open = false
+	menu_cam.current = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.show_screen("lobby")
 
 
 func _clear_bots() -> void:
@@ -599,6 +625,22 @@ func close_typebox(text: String) -> void:
 		on_spoken(text)
 
 
+## Network games: T opens a chat line (Enter sends, Esc closes).
+func open_chat() -> void:
+	typing = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.chatbox(true)
+
+
+func close_chat(text: String) -> void:
+	typing = false
+	ui.chatbox(false)
+	if state == "playing":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if text.strip_edges() != "":
+		mp.say(text)
+
+
 func toggle_book() -> void:
 	if state != "playing" and not book_open:
 		return
@@ -653,6 +695,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseMotion and state == "playing" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		player.look(ev.relative.x, ev.relative.y, sens)
 		return
+	if state == "lobby" and ev.is_action_pressed("type"):
+		ui.lobby_focus_chat()
+		return
 	if state != "playing":
 		if ev.is_action_released("ptt"):
 			ptt_up()
@@ -694,6 +739,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		cast_slot(selected)
 	elif ev.is_action_pressed("type"):
 		open_typebox()
+	elif ev.is_action_pressed("chat") and not ev.is_echo() and mp.active:
+		open_chat()
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var n: int = ev.physical_keycode - KEY_1
 		if n >= 0 and n < SLOT_COUNT:
@@ -710,7 +757,7 @@ func _notification(what: int) -> void:
 # ---------------------------------------------------------------- loop
 func _physics_process(dt: float) -> void:
 	time += dt
-	if state == "menu":
+	if state == "menu" or state == "lobby":
 		_menu_camera()
 		return
 	# a network game goes on while one player looks at the pause menu
@@ -752,6 +799,7 @@ func _physics_process(dt: float) -> void:
 				player.mana = player.max_mana
 				for rp in mp.peers.values():
 					rp.heal(35.0)
+					rp.mana = rp.max_mana
 	if mode == "practice" and not mp.puppet():
 		for r in respawns.duplicate():
 			r.t -= dt

@@ -1,7 +1,8 @@
 class_name RemotePlayer
 extends Actor
 ## Another player in a network game, seen as a wizard with a name above the head.
-## Its owner moves it and sends the state; this copy follows that state smoothly.
+## Its owner moves it and sends the state; this copy is drawn a little in the past from the
+## received states (MP.Track: interpolation, light extrapolation, smooth corrections).
 ## On the host it is a full target: spells, blades and statuses act on it, and the host
 ## tells the owner the results (health, statuses, pushes).
 
@@ -13,14 +14,19 @@ var rig: Rig
 var plate: Label3D
 var pitch := 0.0
 var weapon_type := "staff"
+var weapon := {type = "staff", enchant = null}
+var enchant_color := Color(0, 0, 0, 0)
 var push_acc := Vector3.ZERO      # host: pushes to send to the owner
 var aim_override := {}
 var remove_me := false
 var dummy := false
 var boss := false
-var _target := Vector3.ZERO
+var track := MP.Track.new()
 var _vel := Vector3.ZERO
 var _has_state := false
+var _cast_flash := 0.0
+var _swing_t := 0.0
+var _enchant_light: OmniLight3D
 
 
 func setup(peer: int, pname: String, team_id: int) -> void:
@@ -46,27 +52,28 @@ func setup(peer: int, pname: String, team_id: int) -> void:
 	add_child(plate)
 
 
-## state = [pos, yaw, pitch, vel, weapon_type, alive, swinging]
-func apply_state(s: Array) -> void:
-	_target = s[0]
-	yaw = s[1]
-	pitch = s[2]
-	_vel = s[3]
-	velocity = _vel
-	weapon_type = s[4]
+## state = [host time, pos, yaw, pitch, vel, alive, swing started]
+func push_state(s: Array) -> void:
+	var mp: MP = Game.I.mp
+	track.push(s[0], s[1], s[2], s[3], s[4], mp.host_time())
 	var was_alive := alive
-	if not Game.I.mp.is_host:
+	if not mp.is_host:
 		alive = s[5]
 	if bool(s[6]):
-		rig.swing = 1.0
+		swing_anim()
 	if not _has_state:
-		global_position = _target
+		global_position = s[1]
 		_has_state = true
 	if was_alive and not alive:
 		rig.dead_t = 0.0
 		plate.visible = false
 	elif not was_alive and alive:
 		revive_look()
+
+
+## Old name, kept for callers: state without a time stamp.
+func apply_state(s: Array) -> void:
+	push_state([Game.I.mp.host_time()] + s.slice(0, 3) + [s[3], s[5] if s.size() > 5 else alive, s[6] if s.size() > 6 else false])
 
 
 func revive_look() -> void:
@@ -78,11 +85,14 @@ func revive_look() -> void:
 
 func tick(dt: float) -> void:
 	update_common(dt)
-	# follow the owner's state with a little prediction
-	var want := _target + _vel * 0.05
-	global_position = global_position.lerp(want, minf(1.0, dt * 14.0))
-	if global_position.distance_to(want) > 6.0:
-		global_position = want
+	if not track.empty():
+		track.update(dt)
+		var st := track.at(Game.I.mp.host_time() - track.delay)
+		global_position = st[0] + track.err
+		yaw = st[1]
+		pitch = st[2]
+		_vel = st[3]
+		velocity = _vel
 	rig.rotation.y = yaw
 	rig.scale = Vector3.ONE * size_scale
 	var hs := Vector2(_vel.x, _vel.z).length()
@@ -90,6 +100,85 @@ func tick(dt: float) -> void:
 	plate.position.y = height * size_scale + 0.6
 	var sh := "  ◈%d" % int(shield) if shield > 0.0 else ""
 	plate.text = display_name + sh
+	_swing_t = maxf(0.0, _swing_t - dt)
+	if _cast_flash > 0.0:
+		_cast_flash = maxf(0.0, _cast_flash - dt)
+		if rig.cast_glow and is_instance_valid(rig.cast_glow):
+			rig.cast_glow.light_energy = 0.4 + _cast_flash * 10.0
+
+
+## Weapon in hand and the glow of its enchantment (seen by the other players).
+func set_weapon_state(type: String, enchant, color: Color) -> void:
+	weapon_type = type
+	weapon = {type = type, enchant = enchant}
+	enchant_color = color
+	if rig.has_method("set_weapon"):
+		rig.call("set_weapon", type, color)
+		return
+	# until the rig can change weapons itself: swap the model in the right hand
+	if not rig.parts.has("grip_r"):
+		return
+	if rig.weapon and is_instance_valid(rig.weapon):
+		# the rig flashes its meshes on hits: forget the old weapon's meshes
+		for mi in rig.weapon.find_children("*", "MeshInstance3D", true, false):
+			rig._meshes.erase(mi)
+		rig.weapon.queue_free()
+	rig.weapon = Weapons.model(type)
+	rig.parts.grip_r.add_child(rig.weapon)
+	for mi in rig.weapon.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		rig._meshes.append(mi)
+	rig.cast_glow = OmniLight3D.new()
+	rig.cast_glow.light_color = color if color.a > 0.0 else Color(ROBES[absi(peer_id) % ROBES.size()][1])
+	rig.cast_glow.light_energy = 0.4
+	rig.cast_glow.omni_range = 3.0
+	rig.cast_glow.position = Vector3(0, Weapons.tip_len(type), 0)
+	rig.weapon.add_child(rig.cast_glow)
+	_enchant_light = null
+	if color.a > 0.0:
+		_enchant_light = OmniLight3D.new()
+		_enchant_light.light_color = color
+		_enchant_light.light_energy = 1.4
+		_enchant_light.omni_range = 1.8
+		_enchant_light.position = Vector3(0, Weapons.tip_len(type) * 0.6, 0)
+		rig.weapon.add_child(_enchant_light)
+
+
+## The owner cast a spell: a short cast pose or glow.
+func cast_anim(spell: Dictionary) -> void:
+	var c := Color.WHITE
+	var cols = spell.get("colors")
+	if cols is Array and cols.size() > 0 and str(cols[0]).begins_with("#"):
+		c = Color(str(cols[0]))
+	if rig.has_method("play_cast"):
+		call_flex(rig, "play_cast", [c])
+	_cast_flash = 0.35
+	if rig.cast_glow and is_instance_valid(rig.cast_glow):
+		rig.cast_glow.light_color = c
+
+
+## The owner swings the weapon (once per blow, even when both messages arrive).
+func swing_anim() -> void:
+	if _swing_t > 0.0:
+		return
+	_swing_t = 0.3
+	if rig.has_method("play_swing"):
+		call_flex(rig, "play_swing", [weapon_type])
+	else:
+		rig.swing = 1.0
+
+
+## Calls a method that may take fewer arguments than we have (rigs of other versions).
+static func call_flex(o: Object, method: String, args: Array) -> void:
+	for m in o.get_method_list():
+		if m.name != method:
+			continue
+		var n: int = m.args.size()
+		var need: int = n - m.default_args.size()
+		if args.size() < need:
+			return
+		o.callv(method, args.slice(0, n))
+		return
 
 
 func eye() -> Vector3:

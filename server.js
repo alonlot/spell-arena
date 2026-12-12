@@ -182,6 +182,16 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, result);
       return;
     }
+    // Network games: the host cleans a spell (or enchantment) that came from another player,
+    // with the same rules as a forged one. No Claude call, so it is fast.
+    if (url.pathname === '/api/validate' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req, 65536) || '{}');
+      const raw = body.spell && typeof body.spell === 'object' ? body.spell : {};
+      const words = typeof raw.incantation === 'string' ? raw.incantation : '';
+      const spell = body.kind === 'enchant' ? normalizeEnchant(raw, words) : normalizeSpell(raw, words);
+      sendJson(res, 200, { spell });
+      return;
+    }
     if (url.pathname === '/api/transcribe' && req.method === 'POST') {
       const chunks = [];
       let size = 0;
