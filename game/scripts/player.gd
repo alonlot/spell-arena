@@ -1,6 +1,9 @@
 class_name Player
 extends Actor
 ## First-person player: movement, weapon in the right hand, spellbook in the left hand.
+## The arms are built here (robe sleeves, leather gloves, fingers around the grip). Their motion is
+## keyed poses plus springs: a charge-up pulls the hands back, a release thrusts them forward with
+## overshoot, swings follow through. The camera gets spring kicks (cast recoil, blasts) and smooth shake.
 
 const WALK := 6.5
 const SPRINT := 10.0
@@ -31,8 +34,22 @@ var _weapon_light: OmniLight3D
 var _page_left: Label3D
 var _page_right: Label3D
 var _book_light: OmniLight3D
-var _grip_r := Transform3D()
-var _grip_l := Transform3D()
+var charge_k := 0.0           # 0..1 while a spell charges up, else 0
+var _charging := false
+var _charge_color := Color.WHITE
+# springs: right and left hand offsets (position, rotation) and the camera kick (pitch, yaw, roll)
+var _rp := Vector3.ZERO
+var _rp_v := Vector3.ZERO
+var _rr := Vector3.ZERO
+var _rr_v := Vector3.ZERO
+var _lp := Vector3.ZERO
+var _lp_v := Vector3.ZERO
+var _lr := Vector3.ZERO
+var _lr_v := Vector3.ZERO
+var _kick := Vector3.ZERO
+var _kick_v := Vector3.ZERO
+var _shake_t := 0.0
+var _book: Node3D
 
 
 func _ready() -> void:
@@ -65,41 +82,110 @@ func _ready() -> void:
 func _build_fp() -> void:
 	_fp = Node3D.new()
 	camera.add_child(_fp)
-	var knight := Mats.model("res://assets/models/knight.glb", {})
 	_r_pivot = Node3D.new()
 	_l_pivot = Node3D.new()
 	_fp.add_child(_r_pivot)
 	_fp.add_child(_l_pivot)
-	for side in ["r", "l"]:
-		var arm: Node3D = knight.find_child("lower_arm_" + side, true, false)
-		var hand: Node3D = arm.find_child("hand_" + side, true, false)
-		var grip: Node3D = hand.find_child("grip_" + side, true, false)
-		# bend the wrist so the forearm comes from below the view and the weapon points up
-		hand.transform = Transform3D(Basis(Vector3.RIGHT, -0.95), hand.transform.origin)
-		var rel := hand.transform * grip.transform
-		arm.get_parent().remove_child(arm)
-		arm.owner = null
-		var pivot := _r_pivot if side == "r" else _l_pivot
-		pivot.add_child(arm)
-		# place the forearm so its grip sits on the pivot
-		arm.transform = rel.affine_inverse()
-		if side == "r":
-			_grip_r = rel
-		else:
-			_grip_l = rel
-	knight.free()
+	_build_arm(_r_pivot, 1.0)
+	_build_arm(_l_pivot, -1.0)
 	for mi in _fp.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_book()
 	set_weapon(weapon)
 
 
+## A capsule from a to b (fingers, thumb).
+func _limb(parent: Node3D, a: Vector3, b: Vector3, r: float, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = r
+	cm.height = a.distance_to(b) + r * 2.0
+	cm.radial_segments = 10
+	cm.rings = 3
+	mi.mesh = cm
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.transform = Transform3D(_basis_y(b - a), (a + b) * 0.5)
+	return mi
+
+
+## A tapered tube from a (radius ra) to b (radius rb): forearm, cuff, sleeve.
+func _tube(parent: Node3D, a: Vector3, b: Vector3, ra: float, rb: float, mat: Material, segs := 14) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.bottom_radius = ra
+	cm.top_radius = rb
+	cm.height = a.distance_to(b)
+	cm.radial_segments = segs
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.transform = Transform3D(_basis_y(b - a), (a + b) * 0.5)
+	return mi
+
+
+func _basis_y(d: Vector3) -> Basis:
+	var y := d.normalized()
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	return Basis(x, y, x.cross(y))
+
+
+## One first-person arm around its pivot: the pivot is the grip (the weapon or book runs along +Y).
+## A gloved fist (back of the hand outward, four curled fingers, thumb over the top), a cuff,
+## the forearm in a wide robe sleeve with a gold trim. side: 1 right, -1 left (mirrored).
+func _build_arm(pivot: Node3D, side: float) -> void:
+	var glove: Material = Mats.get_mat("leather")
+	var glove_dark := Mats.plain(Color(0.2, 0.13, 0.09), 0.55)
+	var robe: Material = Mats.get_mat("robe")
+	var trim: Material = Mats.get_mat("robe_trim")
+	var m := Vector3(side, 1, 1)
+	var hand := Node3D.new()
+	pivot.add_child(hand)
+	# back of the hand: a flattened ellipsoid on the outer side of the grip
+	var back := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 16; sm.rings = 8
+	back.mesh = sm
+	back.material_override = glove
+	back.scale = Vector3(0.024, 0.05, 0.04)
+	back.position = Vector3(0.036, -0.006, 0.004) * m
+	hand.add_child(back)
+	# four fingers wrap around the far side of the grip, index on top
+	var ys := [0.031, 0.011, -0.009, -0.027]
+	for i in 4:
+		var y: float = ys[i]
+		var r := 0.0105 - i * 0.0006
+		var k0 := Vector3(0.042, y, -0.012) * m
+		var k1 := Vector3(0.012, y, -0.038) * m
+		var k2 := Vector3(-0.026, y - 0.002, -0.026) * m
+		var k3 := Vector3(-0.034, y - 0.003, 0.002) * m
+		_limb(hand, k0, k1, r, glove)
+		_limb(hand, k1, k2, r * 0.95, glove)
+		_limb(hand, k2, k3, r * 0.88, glove_dark)
+	# thumb: from the heel of the hand over the top of the fist, on the near side
+	var t0 := Vector3(0.03, -0.012, 0.03) * m
+	var t1 := Vector3(0.008, 0.022, 0.04) * m
+	var t2 := Vector3(-0.018, 0.036, 0.026) * m
+	_limb(hand, t0, t1, 0.012, glove)
+	_limb(hand, t1, t2, 0.0105, glove_dark)
+	# wrist, cuff and forearm: they leave the hand down and back toward the shoulder
+	var fdir := (Vector3(0.32 * side, -0.8, 0.52)).normalized()
+	var wrist := Vector3(0.03, -0.05, 0.012) * m
+	_tube(hand, wrist - fdir * 0.02, wrist + fdir * 0.05, 0.03, 0.034, glove)
+	_tube(hand, wrist + fdir * 0.04, wrist + fdir * 0.12, 0.043, 0.047, glove_dark)
+	_tube(hand, wrist + fdir * 0.12, wrist + fdir * 0.135, 0.06, 0.062, trim)
+	_tube(hand, wrist + fdir * 0.13, wrist + fdir * 0.55, 0.066, 0.085, robe)
+
+
 func _build_book() -> void:
 	var book := Node3D.new()
 	_l_pivot.add_child(book)
-	# held open in the left hand, pages toward the camera
-	book.position = Vector3(0.0, 0.07, 0.02)
+	_book = book
+	# held open by the spine in the left fist, pages toward the camera
+	book.position = Vector3(0.0, 0.1, 0.0)
 	book.rotation = Vector3(PI / 2.0 - 0.55, 0, 0)
+	book.scale = Vector3.ONE * 0.85
 	var leather: Material = Mats.get_mat("leather")
 	var paper := Mats.plain(Color(0.93, 0.88, 0.74), 0.9)
 	for s in [-1.0, 1.0]:
@@ -195,8 +281,51 @@ func hand_pos() -> Vector3:
 	return _l_pivot.global_position + Vector3(0, 0.1, 0) if _l_pivot else eye()
 
 
+## Where the player looks. Built from yaw and pitch, so camera kicks and shake never move the aim.
 func forward() -> Vector3:
-	return -camera.global_transform.basis.z
+	return Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD
+
+
+# ---------------------------------------------------------------- cast feel
+## A strong spell starts to charge (spells.gd releases it after dur).
+func charge_begin(_dur: float, color: Color) -> void:
+	_charging = true
+	charge_k = 0.0
+	_charge_color = color
+
+
+func charge_cancel() -> void:
+	_charging = false
+	charge_k = 0.0
+
+
+## The spell leaves the hand: both hands thrust forward and spring back, the view kicks up.
+## power 0..1 (small bolt .. huge spell).
+func cast_release(power: float) -> void:
+	_charging = false
+	charge_k = 0.0
+	var p := 0.5 + power
+	_lp_v += Vector3(0.35, 0.25, -1.9) * p
+	_lr_v += Vector3(-3.5, 1.5, 0.0) * p
+	_rp_v += Vector3(-0.15, 0.1, -0.9) * p
+	_rr_v += Vector3(-2.5, 0.0, 1.0) * p
+	_kick_v += Vector3(0.6 + power * 1.6, randf_range(-0.3, 0.3) * p, randf_range(-0.4, 0.4) * p)
+	fov_kick = maxf(fov_kick, 1.5 + power * 6.0)
+	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.05 + power * 0.35)
+
+
+## A blast near the player: the view is pushed away from it and the field of view punches.
+func blast_kick(from: Vector3, power: float) -> void:
+	var away := camera.global_position - from
+	if away.length_squared() < 0.01:
+		away = Vector3.UP
+	var local := camera.global_transform.basis.inverse() * away.normalized()
+	var p := minf(power, 2.5)
+	_kick_v += Vector3(p * (0.8 + maxf(0.0, local.y) * 1.2), -local.x * p * 1.0, -local.x * p * 2.2)
+	fov_kick = maxf(fov_kick, p * 5.0)
+	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + p * 0.35)
+	_rp_v += Vector3(local.x, 0.4, local.z) * p * 0.6
+	_lp_v += Vector3(local.x, 0.4, local.z) * p * 0.6
 
 
 func get_aim(max_d := 200.0) -> Dictionary:
@@ -256,6 +385,20 @@ func attack() -> void:
 
 
 func _strike() -> void:
+	# the swing lands: follow-through in the arm and a small turn of the view
+	var d: Dictionary = Weapons.DATA[weapon.type]
+	match d.style:
+		"thrust":
+			_rp_v += Vector3(0, 0, -1.2)
+			_kick_v += Vector3(-0.3, 0, 0)
+		"chop":
+			_rp_v += Vector3(0, -0.9, -0.3)
+			_kick_v += Vector3(-0.9, 0, 0.2)
+		"bow":
+			_kick_v += Vector3(0.5, 0, 0)
+		_:
+			_rp_v += Vector3(-0.9, -0.2, 0)
+			_kick_v += Vector3(-0.2, 0.5, -0.5)
 	Weapons.strike(self, weapon)
 	Game.I.mp.send_strike(weapon)
 
@@ -297,15 +440,40 @@ func _view(dt: float) -> void:
 	rotation.y = yaw
 	if not alive:
 		return
-	camera.rotation = Vector3(pitch, 0, 0)
 	camera.position.y = height * 0.92 * size_scale
 	var hs := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
 		bob += dt * hs * 1.4
 	var bob_amt := minf(1.0, hs / 6.0)
+	# springs: stiff and a little bouncy (overshoot, then settle)
+	var sdt := minf(dt, 0.05)
+	_kick_v += (-_kick * 140.0 - _kick_v * 13.0) * sdt
+	_kick += _kick_v * sdt
+	_kick = _kick.clamp(Vector3(-0.25, -0.2, -0.2), Vector3(0.25, 0.2, 0.2))
+	var ch := ease(charge_k, 1.6)
+	var rp_t := Vector3(0.02, 0.04, 0.07) * ch
+	var rr_t := Vector3(0.35, -0.1, 0.12) * ch
+	var lp_t := Vector3(0.1, 0.07, 0.03) * ch
+	var lr_t := Vector3(0.45, 0.35, 0.0) * ch
+	_rp_v += ((rp_t - _rp) * 170.0 - _rp_v * 15.0) * sdt
+	_rp += _rp_v * sdt
+	_rr_v += ((rr_t - _rr) * 170.0 - _rr_v * 15.0) * sdt
+	_rr += _rr_v * sdt
+	_lp_v += ((lp_t - _lp) * 150.0 - _lp_v * 13.0) * sdt
+	_lp += _lp_v * sdt
+	_lr_v += ((lr_t - _lr) * 150.0 - _lr_v * 13.0) * sdt
+	_lr += _lr_v * sdt
+	# smooth shake: layered sines instead of per-frame noise (no jitter), stronger as it grows
 	var shake: float = Game.I.vfx.shake
-	camera.h_offset = sin(bob) * 0.03 * bob_amt + randf_range(-1, 1) * shake * 0.06
-	camera.v_offset = absf(cos(bob)) * 0.04 * bob_amt + randf_range(-1, 1) * shake * 0.06
+	_shake_t += dt
+	var sh := shake * shake * 0.5 + shake * 0.15 + ch * 0.06
+	var t := _shake_t
+	var sp := (sin(t * 37.0) * 0.6 + sin(t * 23.0 + 1.3) * 0.4) * sh * 0.02
+	var sy := (sin(t * 29.0 + 0.7) * 0.6 + sin(t * 41.0 + 2.1) * 0.4) * sh * 0.02
+	var sr := sin(t * 19.0 + 0.4) * sh * 0.025
+	camera.rotation = Vector3(pitch + _kick.x + sp, _kick.y + sy, _kick.z + sr)
+	camera.h_offset = sin(bob) * 0.03 * bob_amt + sy * 0.6
+	camera.v_offset = absf(cos(bob)) * 0.04 * bob_amt + sp * 0.6
 	recoil = maxf(0.0, recoil - dt * 4.0)
 	book_flash = maxf(0.0, book_flash - dt)
 	cast_anim = maxf(0.0, cast_anim - dt * 3.5)
@@ -328,7 +496,7 @@ func _view(dt: float) -> void:
 			_step_t = 1.0
 			Game.I.audio.sfx("step", global_position, 0.25, randf_range(0.9, 1.1))
 	var sprinting := hs > WALK + 1.0
-	camera.fov = lerpf(camera.fov, 78.0 + (6.0 if sprinting else 0.0) + fov_kick, minf(1.0, dt * 8.0))
+	camera.fov = lerpf(camera.fov, 78.0 + (6.0 if sprinting else 0.0) + fov_kick - ch * 4.0, minf(1.0, dt * (8.0 if fov_kick < 0.5 else 20.0)))
 	# right hand: rest -> wind-up -> strike -> rest
 	var d: Dictionary = Weapons.DATA[weapon.type]
 	var rest_p := Vector3(0.3, -0.3, -0.5)
@@ -360,34 +528,43 @@ func _view(dt: float) -> void:
 			b_p = p
 			b_r = r
 		if swing_t < wu:
-			var k := ease(swing_t / maxf(wu, 0.01), 0.5)
+			# wind-up: slow start, quick finish
+			var k := ease(swing_t / maxf(wu, 0.01), 1.8)
 			p = p.lerp(a_p, k)
 			r = r.lerp(a_r, k)
 		else:
+			# strike overshoots a little (ease-out-back), then returns smoothly
 			var k2 := clampf((swing_t - wu) / 0.12, 0.0, 1.0)
 			var k3 := clampf((swing_t - wu - 0.12) / 0.18, 0.0, 1.0)
-			p = a_p.lerp(b_p, ease(k2, 0.4)).lerp(p, k3)
-			r = a_r.lerp(b_r, ease(k2, 0.4)).lerp(r, k3)
+			var kb := 1.0 + 2.2 * pow(k2 - 1.0, 3.0) + 1.2 * pow(k2 - 1.0, 2.0)
+			var kr := k3 * k3 * (3.0 - 2.0 * k3)
+			p = a_p.lerp(b_p, kb).lerp(p, kr)
+			r = a_r.lerp(b_r, kb).lerp(r, kr)
 	# casting: the weapon hand pushes forward, the book opens toward the target
 	var ca := ease(cast_anim, 0.6)
 	p += Vector3(-0.06, 0.06, -0.2) * ca
 	r += Vector3(-0.5, 0.1, 0.15) * ca
-	_r_pivot.position = p - Vector3(0, 0, -recoil * 0.05)
-	_r_pivot.rotation = r
+	_r_pivot.position = p - Vector3(0, 0, -recoil * 0.05) + _rp
+	_r_pivot.rotation = r + _rr
 	# left hand: the spellbook
-	var lp := Vector3(-0.27, -0.27, -0.42) + Vector3(-sin(bob) * 0.01, absf(cos(bob)) * 0.012, 0) * bob_amt
+	var lp := Vector3(-0.27, -0.31, -0.44) + Vector3(-sin(bob) * 0.01, absf(cos(bob)) * 0.012, 0) * bob_amt
 	if book_flash > 0.0:
 		lp += Vector3(0.03, 0.03, -0.04) * book_flash
 	lp += Vector3(0.08, 0.05, -0.12) * ca
-	_l_pivot.position = lp
-	_l_pivot.rotation = Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25)
-	if weave_color.a > 0.0:
+	_l_pivot.position = lp + _lp
+	_l_pivot.rotation = Vector3(0.1 - 0.3 * ca, -0.35 + 0.25 * ca, 0.25) + _lr
+	if _charging:
+		_book_light.light_color = _charge_color
+		_book_light.light_energy = 0.6 + ch * 3.5 + sin(Time.get_ticks_msec() * 0.03) * 0.3 * ch
+		_book_light.omni_range = 1.2 + ch * 1.5
+	elif weave_color.a > 0.0:
 		_book_light.light_color = weave_color
 		_book_light.light_energy = 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.4
 		if randf() < 0.4:
 			Game.I.vfx.puff(_l_pivot.global_position + Vector3(randf() - 0.5, randf(), randf() - 0.5) * 0.15, weave_color, 0.06, 0.5, Vector3(0, 0.3, 0))
 	else:
 		_book_light.light_energy = book_flash * 2.0
+		_book_light.omni_range = 1.2
 	var en = weapon.get("enchant")
 	if en is Dictionary and randf() < 0.3:
 		Game.I.vfx.puff(tip_pos() + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 0.1, Color(en.colors[0 if randf() < 0.6 else 1]), 0.05, 0.4, Vector3(0, 0.2, 0))
