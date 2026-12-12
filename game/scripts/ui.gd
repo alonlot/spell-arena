@@ -365,8 +365,12 @@ func _process(dt: float) -> void:
 				s.cd.size.y = 72.0 * clampf(cd / maxf(float(sp.cooldown), 0.01), 0.0, 1.0)
 		if g.mode == "battle":
 			wave_label.text = ("Wave %d · %d slain" % [g.wave, g.kills]) if g.wave > 0 else "The enemy gathers ..."
+		elif g.mode == "pvp":
+			wave_label.text = g.mp.score_line()
 		else:
 			wave_label.text = "Practice"
+		if g.mp.active:
+			wave_label.text += "\n%d wizards" % (g.mp.peers.size() + 1)
 		minimap.queue_redraw()
 	# fades
 	_toast_t -= dt
@@ -607,6 +611,8 @@ func _draw_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float,
 			continue
 		var q := _world_to_map(a.global_position, rect, view_min, view_size)
 		var col := Color(1.0, 0.85, 0.3) if a.dummy else (Color(1, 0.4, 0.9) if a.boss else Color(1.0, 0.25, 0.2))
+		if a is RemotePlayer:
+			col = Color(0.4, 0.8, 1.0) if a.team == g.player.team else Color(1.0, 0.5, 0.2)
 		c.draw_circle(q, (6.0 if a.boss else 4.5) * (1.3 if big else 1.0), Color(0, 0, 0, 0.7))
 		c.draw_circle(q, (4.5 if a.boss else 3.2) * (1.3 if big else 1.0), col)
 	var pp := _world_to_map(g.player.global_position, rect, view_min, view_size)
@@ -717,6 +723,7 @@ func _build_menu() -> void:
 	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
 	b2.custom_minimum_size = Vector2(320, 54)
 	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_build_mp_menu(v)
 	var b3 := _button(v, "Quit", func(): get_tree().quit())
 	b3.custom_minimum_size = Vector2(320, 54)
 	b3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -725,6 +732,42 @@ func _build_menu() -> void:
 	status_label.modulate = Color(1, 1, 1, 0.85)
 	status_label.text = "Connecting to the spell server ..."
 	v.add_child(status_label)
+
+
+## Host or join a network game. Others join with the host's address (LAN, or the internet
+## when the host forwards UDP port 7777).
+func _build_mp_menu(v: VBoxContainer) -> void:
+	var title := _label("Play with friends", 26, title_font)
+	title.modulate = GOLD
+	v.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "Your wizard name"
+	name_edit.text = "Wizard"
+	name_edit.custom_minimum_size = Vector2(220, 44)
+	row.add_child(name_edit)
+	var addr := LineEdit.new()
+	addr.placeholder_text = "Host address (for Join)"
+	addr.text = "127.0.0.1"
+	addr.custom_minimum_size = Vector2(220, 44)
+	row.add_child(addr)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 10)
+	v.add_child(row2)
+	for m in [["Host co-op", "coop"], ["Host PvP", "pvp"], ["Host practice", "practice"]]:
+		var mode: String = m[1]
+		var b := _button(row2, m[0], func():
+			var err: String = Game.I.mp.host(mode, name_edit.text)
+			if err != "":
+				set_status("[color=#ff9080]%s[/color]" % err))
+		b.custom_minimum_size = Vector2(150, 46)
+	var bj := _button(row2, "Join", func():
+		var err: String = Game.I.mp.join(addr.text.strip_edges(), name_edit.text)
+		if err != "":
+			set_status("[color=#ff9080]%s[/color]" % err))
+	bj.custom_minimum_size = Vector2(110, 46)
 
 
 func _build_pause() -> void:

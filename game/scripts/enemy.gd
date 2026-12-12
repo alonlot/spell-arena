@@ -44,6 +44,17 @@ var dead_t := 0.0
 var remove_me := false
 var ice: MeshInstance3D
 var orb_color := Color.WHITE
+var _landed := false
+var net_id := 0
+var net_opts := {}
+var aim_override := {}
+var pending_color := Color.WHITE
+var target: Actor
+var _target_t := 0.0
+var _net_pos := Vector3.ZERO
+var _net_vel := Vector3.ZERO
+var _net_has := false
+var _last_hit_dir := Vector3.ZERO
 
 
 static func rname(a: Array) -> String:
@@ -76,18 +87,25 @@ func setup(opts: Dictionary) -> void:
 	add_child(cs)
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
+	# look and name are chosen once (by the host in a network game) and kept in opts
 	if knight:
-		var t: Array = TABARDS[randi() % TABARDS.size()]
+		var li: int = opts.get("look", randi() % TABARDS.size())
+		var t: Array = TABARDS[li % TABARDS.size()]
 		rig = Rig.make("knight", Color(t[0]), Color(t[1]), "sword")
 		orb_color = Color(t[1])
-		display_name = "Sir %s %s" % [rname(KN), rname(KT)]
+		display_name = opts.get("name", "Sir %s %s" % [rname(KN), rname(KT)])
+		opts.look = li
 	else:
-		var r: Array = ["6b5a2f", "ffd060"] if dummy else ROBES[randi() % ROBES.size()]
+		var li2: int = opts.get("look", randi() % ROBES.size())
+		var r: Array = ["6b5a2f", "ffd060"] if dummy else ROBES[li2 % ROBES.size()]
 		if boss:
 			r = ["2a1a4a", "b0b0ff"]
 		rig = Rig.make("wizard", Color(r[0]), Color(r[1]), "" if dummy else "staff")
 		orb_color = Color(r[1])
-		display_name = "Training Dummy" if dummy else ("Archmage " if boss else "") + rname(SYL1) + rname(SYL2) + " " + rname(TITLES)
+		display_name = opts.get("name", "Training Dummy" if dummy else ("Archmage " if boss else "") + rname(SYL1) + rname(SYL2) + " " + rname(TITLES))
+		opts.look = li2
+	opts.name = display_name
+	net_opts = opts.duplicate()
 	rig.scale = Vector3.ONE * scale_base
 	add_child(rig)
 	mana_regen = 10.0 + tier * 2.0
@@ -138,10 +156,35 @@ func hand_pos() -> Vector3:
 	return rig.tip_pos() if rig else center()
 
 
-func get_aim() -> Dictionary:
-	var target: Actor = Game.I.player
+## The nearest living player (there can be several in a network game).
+func pick_target() -> Actor:
+	var best: Actor = Game.I.player
+	var bd := INF
+	for a in Game.I.actors:
+		if not a.alive or not (a is Player or a is RemotePlayer):
+			continue
+		var d: float = a.global_position.distance_squared_to(global_position)
+		if d < bd:
+			bd = d
+			best = a
+	return best
+
+
+func net_target(pos: Vector3, y: float, vel: Vector3) -> void:
+	_net_pos = pos
+	_net_vel = vel
+	yaw = y
+	if not _net_has:
+		global_position = pos
+		_net_has = true
+
+
+func get_aim(_max_d := 200.0) -> Dictionary:
+	if not aim_override.is_empty():
+		return aim_override
+	var tgt: Actor = target if target and is_instance_valid(target) else Game.I.player
 	var origin := hand_pos()
-	var tc := target.center()
+	var tc := tgt.center()
 	var first := {}
 	if not pending.is_empty():
 		for e in pending.get("effects", []):
@@ -152,14 +195,14 @@ func get_aim() -> Dictionary:
 	var lead := 0.0
 	if not first.is_empty():
 		lead = dist / float(first.get("speed", 30.0)) * skill
-	var point := tc + Vector3(target.velocity.x, target.velocity.y * 0.3, target.velocity.z) * lead
+	var point := tc + Vector3(tgt.velocity.x, tgt.velocity.y * 0.3, tgt.velocity.z) * lead
 	var err := (1.0 - skill) * 0.09 * dist + 0.3
 	if statuses.has("blind"):
 		err *= 4.0
 	point += Vector3(randf_range(-err, err), randf_range(-err, err) * 0.5, randf_range(-err, err))
 	if not first.is_empty() and float(first.get("gravity", 0.0)) > 0.0:
 		point.y += float(first.gravity) * dist * dist * 0.012
-	return {origin = origin, dir = (point - origin).normalized(), point = point, target = target}
+	return {origin = origin, dir = (point - origin).normalized(), point = point, target = tgt}
 
 
 func _pick_spell() -> Dictionary:
@@ -217,7 +260,7 @@ func _steer(wish: Vector3, dt: float) -> Vector3:
 
 
 func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
-	var player: Actor = Game.I.player
+	var player: Actor = target
 	var wish := Vector3.ZERO
 	if windup > 0.0:
 		windup -= dt
@@ -230,7 +273,7 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 			else:
 				Game.I.audio.play("swing", center())
 			rig.swing = 1.0
-			attack_cd = 1.35 - tier * 0.1
+			attack_cd = (0.55 if rig.combo == 0 and randf() < 0.6 else 1.35) - tier * 0.1
 		return wish
 	attack_cd -= dt
 	if dist > 2.1:
@@ -243,6 +286,8 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 		wish = Vector3(-to_p.z, 0, to_p.x) * strafe * 0.4
 	if dist < 2.7 and attack_cd <= 0.0 and can_act():
 		windup = 0.5 - tier * 0.04
+		rig.combo = 1 - rig.combo if attack_cd > -0.5 else 0
+		Game.I.audio.sfx("blade", center(), 0.35, 1.1)
 		if randf() < 0.3:
 			Game.I.audio.shout(["Have at thee!", "For the king!", "Yield, sorcerer!", "Huzzah!"][randi() % 4], center())
 	return wish
@@ -251,14 +296,30 @@ func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 func tick(dt: float) -> void:
 	if not alive:
 		dead_t += dt
+		if not _landed and dead_t > 0.75:
+			_landed = true
+			var at := global_position - rig.global_transform.basis.z * rig.fall_sign * 0.9
+			Game.I.vfx.burst(at + Vector3(0, 0.2, 0), 10, Color("8a7a66"), Color("6a5d50"), 2.5, 1.2, 1.2, Vector3.UP, 1.0,
+				{additive = false, spread = 1.2})
+			Game.I.audio.sfx("metal" if knight else "wood", at, 0.6, 0.9)
+		if dead_t > 1.6 and randf() < 0.5:
+			# the spirit leaves as the body sinks
+			Game.I.vfx.glow(global_position + Vector3(randf_range(-0.6, 0.6), 0.3, randf_range(-0.6, 0.6)), Vector3(0, 2.0, 0), orb_color, 0.25, 1.0, 0.5)
 		if dead_t > 2.6:
 			remove_me = true
 		rig.animate(dt, 0.0, false, true)
 		return
+	if Game.I.mp.puppet():
+		_puppet_tick(dt)
+		return
 	update_common(dt)
 	if not alive:
 		return
-	var player: Actor = Game.I.player
+	_target_t -= dt
+	if _target_t <= 0.0 or target == null or not is_instance_valid(target) or not target.alive:
+		_target_t = 0.5
+		target = pick_target()
+	var player: Actor = target
 	var to_p := Vector3(player.global_position.x - global_position.x, 0, player.global_position.z - global_position.z)
 	var dist := to_p.length()
 	to_p = to_p / maxf(dist, 0.001)
@@ -342,7 +403,10 @@ func tick(dt: float) -> void:
 				if float(s.manaCost) <= mana and can_act():
 					mana -= float(s.manaCost)
 					cooldowns[s.name] = float(s.cooldown) + 1.0
+					aim_override = get_aim()
+					Game.I.mp.send_enemy_cast(self, s, aim_override)
 					Game.I.spells.cast(self, s)
+					aim_override = {}
 				pending = {}
 				plate.text = display_name
 		else:
@@ -352,6 +416,10 @@ func tick(dt: float) -> void:
 				if not s.is_empty():
 					pending = s
 					windup = 0.45 if boss else 0.75 - tier * 0.05
+					var c0 := Color(s.colors[0]) if s.has("colors") else orb_color
+					var c1 := Color(s.colors[1]) if s.has("colors") and s.colors.size() > 1 else Color.WHITE
+					Game.I.spells.fx.runes(global_position, 1.3 * scale_base, c0, c1, windup + 0.35, true, Vector3.UP, 5.0, 2.0)
+					Game.I.audio.sfx("charge", center(), 0.45)
 					plate.text = display_name + "\n« " + s.name + " »"
 					if dist < 30.0:
 						Game.I.audio.shout(s.name, center())
@@ -368,13 +436,43 @@ func tick(dt: float) -> void:
 	_animate(dt)
 
 
+## In a joined game the host runs this enemy; here it only follows the host's state.
+func _puppet_tick(dt: float) -> void:
+	update_common(dt)
+	var want := _net_pos + _net_vel * 0.05
+	global_position = global_position.lerp(want, minf(1.0, dt * 12.0))
+	if global_position.distance_to(want) > 6.0:
+		global_position = want
+	velocity = _net_vel
+	rig.rotation.y = yaw
+	rig.scale = Vector3.ONE * scale_base * size_scale
+	rig.windup = windup if windup > 0.0 else 0.0
+	rig.animate(dt, Vector2(_net_vel.x, _net_vel.z).length(), can_act(), absf(_net_vel.y) < 1.5)
+	if windup > 0.0 and not knight:
+		var tip := hand_pos()
+		var d := Vfx.rand_dir()
+		Game.I.vfx.glow(tip + d * 0.9, -d * 2.6, pending_color, 0.16, 0.33, 0.2)
+	var f := clampf(hp / max_hp, 0.0, 1.0)
+	bar_fg.scale.x = maxf(0.001, f)
+	(bar_fg.mesh as QuadMesh).center_offset = Vector3(-(1.0 - f) * 0.5 / maxf(f, 0.001), 0, 0)
+	plate.text = display_name + ("  ◈%d" % int(shield) if shield > 0.0 else "")
+	if ice:
+		ice.visible = statuses.has("freeze")
+
+
 func _animate(dt: float) -> void:
 	rig.rotation.y = yaw
 	rig.scale = Vector3.ONE * scale_base * size_scale
 	rig.windup = windup if (not pending.is_empty() or knight) else 0.0
 	rig.animate(dt, Vector2(velocity.x, velocity.z).length(), can_act(), is_on_floor())
-	if windup > 0.0 and not knight and not pending.is_empty() and randf() < 0.6:
-		Game.I.vfx.puff(hand_pos(), Color(pending.colors[0]), 0.5, 0.4)
+	if windup > 0.0 and not knight and not pending.is_empty():
+		# motes spiral into the staff tip
+		var tip := hand_pos()
+		for i in 2:
+			var d := Vfx.rand_dir()
+			Game.I.vfx.glow(tip + d * 0.9, -d * 2.6, Color(pending.colors[0]), 0.16, 0.33, 0.2)
+		if randf() < 0.3:
+			Game.I.vfx.puff(tip, Color(pending.colors[0]), 0.4, 0.25)
 	var f := clampf(hp / max_hp, 0.0, 1.0)
 	bar_fg.scale.x = maxf(0.001, f)
 	(bar_fg.mesh as QuadMesh).center_offset = Vector3(-(1.0 - f) * 0.5 / maxf(f, 0.001), 0, 0)
@@ -395,15 +493,12 @@ func _on_status(t: String) -> void:
 	if t == "freeze":
 		if ice == null:
 			ice = MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(1.3, 2.2, 1.3) * scale_base
+			var bm := PrismMesh.new()
+			bm.size = Vector3(1.4, 2.4, 1.3) * scale_base
 			ice.mesh = bm
-			var m := StandardMaterial3D.new()
-			m.albedo_color = Color(0.75, 0.93, 1.0, 0.5)
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.roughness = 0.05
-			m.emission_enabled = true
-			m.emission = Color(0.16, 0.42, 0.55)
+			var m := ShaderMaterial.new()
+			m.shader = load("res://shaders/fx/ice.gdshader")
+			m.set_shader_parameter("noise_tex", Vfx.noise())
 			ice.material_override = m
 			ice.position.y = 1.0 * scale_base
 			add_child(ice)
@@ -413,8 +508,12 @@ func _on_status(t: String) -> void:
 		windup = 0.0
 
 
-func _on_hurt(_dealt: float, _source: Actor) -> void:
+func _on_hurt(_dealt: float, source: Actor) -> void:
 	Game.I.audio.play("hurt", center(), 0.6)
+	var dir := Vector3.ZERO
+	if source and is_instance_valid(source):
+		dir = global_position - source.global_position
+	rig.hit(dir)
 
 
 func _on_death(_source: Actor) -> void:
@@ -425,5 +524,6 @@ func _on_death(_source: Actor) -> void:
 	collision_layer = 0
 	if ice:
 		ice.visible = false
-	Game.I.vfx.burst(center(), 40, orb_color, Color.WHITE, 4.0, 0.7, 0.8)
+	Game.I.vfx.burst(center(), 30, orb_color, Color.WHITE, 4.0, 0.7, 0.8)
+	Game.I.vfx.shockwave(center(), orb_color, 2.0, 0.3, 0.03)
 	Game.I.on_enemy_death(self)

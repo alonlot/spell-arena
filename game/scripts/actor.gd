@@ -78,7 +78,7 @@ func damage_mul() -> float:
 
 ## Returns the damage dealt.
 func take_damage(amount: float, source: Actor = null, color := Color.WHITE, silent := false) -> float:
-	if not alive or amount <= 0.0 or invuln > 0.0:
+	if not alive or amount <= 0.0 or invuln > 0.0 or Game.I.mp.puppet():
 		return 0.0
 	if source and source != self:
 		amount *= source.damage_mul()
@@ -100,6 +100,7 @@ func take_damage(amount: float, source: Actor = null, color := Color.WHITE, sile
 			source.heal(amount * ls * 0.5, true)
 	if not silent:
 		Game.I.ui.damage_number(center() + Vector3(0, 0.6, 0), amount, color, self)
+		Game.I.mp.damage_fx(self, amount, color)
 	if hp <= 0.0:
 		hp = 0.0
 		die(source)
@@ -107,7 +108,7 @@ func take_damage(amount: float, source: Actor = null, color := Color.WHITE, sile
 
 
 func heal(n: float, silent := false) -> void:
-	if not alive or n <= 0.0:
+	if not alive or n <= 0.0 or Game.I.mp.puppet():
 		return
 	var before := hp
 	hp = minf(max_hp, hp + n)
@@ -116,7 +117,7 @@ func heal(n: float, silent := false) -> void:
 
 
 func apply_status(s: Dictionary, source: Actor) -> void:
-	if s.is_empty() or not alive:
+	if s.is_empty() or not alive or Game.I.mp.puppet():
 		return
 	var type: String = s.get("type", "")
 	if not STATUS_COLORS.has(type):
@@ -136,12 +137,19 @@ func apply_status(s: Dictionary, source: Actor) -> void:
 
 
 func knockback(dir: Vector3, force: float) -> void:
-	if not alive or force == 0.0:
+	# in a network game only the host pushes; it sends joined players their pushes
+	if not alive or force == 0.0 or Game.I.mp.puppet():
 		return
 	var k := force / (0.6 if statuses.has("shrink") else 1.0)
 	velocity.x += dir.x * k
 	velocity.z += dir.z * k
 	velocity.y += maxf(dir.y * k, absf(k) * 0.35)
+
+
+## A change of speed from a spell (pull, lift). Joined players get it from the host.
+func add_velocity(v: Vector3) -> void:
+	if not Game.I.mp.puppet():
+		velocity += v
 
 
 func add_buff(stat: String, amount: float, duration: float) -> void:

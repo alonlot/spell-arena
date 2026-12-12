@@ -256,78 +256,8 @@ func attack() -> void:
 
 
 func _strike() -> void:
-	var g: Game = Game.I
-	var d: Dictionary = Weapons.DATA[weapon.type]
-	var ench = weapon.get("enchant")
-	var aim := get_aim(90.0)
-	var spell: Dictionary = ench if ench is Dictionary else {name = "Strike", colors = ["#ffffff", "#ffd080"], effects = []}
-	if ench is Dictionary and not ench.get("onSwing", []).is_empty():
-		var cost := float(ench.get("swingMana", 0))
-		if mana >= cost:
-			mana -= cost
-			var tip := tip_pos()
-			g.spells.run_list(ench.onSwing, {caster = self, spell = spell, team = team, depth = 1, root = false,
-				pos = tip, dir = (aim.point - tip).normalized(), point = aim.point, target = aim.target, hit_actor = null})
-		else:
-			g.ui.ptt("bad", "Not enough mana for the enchantment")
-	var dmg := float(d.damage) + (float(ench.get("bonusDamage", 0)) if ench is Dictionary else 0.0)
-	if d.kind == "bow":
-		var origin := tip_pos()
-		var dir: Vector3 = aim.point - origin
-		if dir.length() < 3.0 or dir.dot(aim.fwd) < 0.0:
-			dir = aim.fwd
-		dir = dir.normalized()
-		var e := Weapons.ARROW.duplicate()
-		e.damage = dmg
-		e.knockback = float(d.knockback)
-		e.onHit = ench.get("onHit", []) if ench is Dictionary else []
-		if ench is Dictionary:
-			e.color = ench.colors[0]
-			e.trail = true
-			e.plain = false
-			e.size = 0.35
-		g.spells.add_projectile(e, {caster = self, spell = spell, team = team, depth = 1, root = false, pos = origin, dir = dir,
-			point = aim.point, target = aim.target, hit_actor = null}, origin, dir)
-		g.audio.play("bow", origin)
-		return
-	var e2 := eye()
-	var fwd := forward()
-	var flat := Vector3(fwd.x, 0, fwd.z).normalized()
-	var cos_arc := cos(deg_to_rad(float(d.arc) / 2.0))
-	var hits := 0
-	var c1 := Color(ench.colors[0]) if ench is Dictionary else Color("fff3d0")
-	var c2 := Color(ench.colors[1]) if ench is Dictionary else Color("ff4030")
-	for a in g.actors:
-		if not a.alive or a.team == team:
-			continue
-		var c: Vector3 = a.center()
-		var to := Vector3(c.x - e2.x, 0, c.z - e2.z)
-		var hd := to.length()
-		if hd - a.radius * a.size_scale > float(d.reach):
-			continue
-		if absf(c.y - (e2.y - 0.4)) > 1.6 + a.height * a.size_scale * 0.5:
-			continue
-		if hd > 0.6 and (to / hd).dot(flat) < cos_arc:
-			continue
-		if not g.spells.line_of_sight(e2, c):
-			continue
-		hits += 1
-		var point: Vector3 = Vector3(a.global_position.x, minf(c.y + 0.2, e2.y - 0.2), a.global_position.z) - flat * a.radius * 0.8
-		a.take_damage(dmg, self, c1)
-		a.knockback(flat, float(d.knockback))
-		g.vfx.burst(point, 14, c1, c2, 5.0, 0.5, 0.3, flat, 0.8)
-		if ench is Dictionary and not ench.get("onHit", []).is_empty():
-			g.spells.run_list(ench.onHit, {caster = self, spell = spell, team = team, depth = 1, root = false, pos = point,
-				dir = flat, point = point, target = a, hit_actor = a})
-	if hits > 0:
-		g.audio.play("clang" if d.style != "chop" else "chop", e2)
-		g.vfx.shake = minf(1.0, g.vfx.shake + 0.15)
-		recoil = 0.5
-	else:
-		var h := g.spells.ray(e2, e2 + fwd * (float(d.reach) + 0.6))
-		if not h.is_empty():
-			g.audio.play("thud", h.position)
-			g.vfx.burst(h.position - fwd * 0.1, 10, Color("b8a888"), Color("6a6050"), 3.0, 0.6, 0.4, Vector3.ZERO, 1.0, {additive = false, gravity = 8.0})
+	Weapons.strike(self, weapon)
+	Game.I.mp.send_strike(weapon)
 
 
 # ---------------------------------------------------------------- per frame
@@ -466,6 +396,8 @@ func _view(dt: float) -> void:
 func _on_hurt(_dealt: float, _source: Actor) -> void:
 	Game.I.ui.hurt_flash()
 	Game.I.audio.play("hurt", center(), 0.5)
+	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.2)
+	recoil = 1.0
 
 
 func _on_death(source: Actor) -> void:

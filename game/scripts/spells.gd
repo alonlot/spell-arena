@@ -138,6 +138,7 @@ func cast(caster: Actor, spell: Dictionary) -> void:
 	var aim := caster.get_aim()
 	if caster == Game.I.player:
 		Game.I.player.cast_anim = 1.0
+		Game.I.mp.send_cast(spell, aim)
 	Game.I.audio.cast_sound(spell, aim.origin)
 	fx.cast_flourish(caster, aim.origin, aim.dir, spell)
 	var ctx := {caster = caster, spell = spell, team = caster.team, depth = 1, root = true,
@@ -799,10 +800,10 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 		if a.team != z.ctx.team:
 			if pull != 0.0 and d > 0.3:
 				var k := pull * 1.1 * dt / maxf(0.6, d / R + 0.4)
-				a.velocity.x += dx / d * k
-				a.velocity.z += dz / d * k
+				a.add_velocity(Vector3(dx / d * k, 0, dz / d * k))
 			if lift > 0.0:
-				a.velocity.y = minf(lift * 0.6, a.velocity.y + lift * dt * 3.0)
+				var vy := minf(lift * 0.6, a.velocity.y + lift * dt * 3.0)
+				a.add_velocity(Vector3(0, vy - a.velocity.y, 0))
 			if tick:
 				var dps := float(e.get("dps", 8.0))
 				if dps > 0.0:

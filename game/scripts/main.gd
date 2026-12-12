@@ -37,6 +37,14 @@ func _ready() -> void:
 	if args.has("autotest") or args.has("dbg"):
 		var at: Node = load("res://scripts/%s.gd" % ("autotest_dbg" if args.has("dbg") else "autotest")).new()
 		add_child(at)
+	if args.has("mptest"):
+		add_child(load("res://scripts/mptest.gd").new())
+	if args.has("host"):
+		var err: String = game.mp.host(args["host"], args.get("name", "Host"), int(args.get("port", "7777")))
+		if err != "":
+			push_error(err)
+	if args.has("join"):
+		game.mp.join(args["join"], args.get("name", "Guest"), int(args.get("port", "7777")))
 	if args.has("start"):
 		game.start(args["start"])
 		if args.has("pos"):

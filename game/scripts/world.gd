@@ -21,6 +21,7 @@ func build(quality: int = 2) -> void:
 	_build_environment(quality)
 	_build_terrain()
 	_build_water()
+	_build_mist(quality)
 
 
 # ---------------------------------------------------------------- environment
@@ -94,6 +95,56 @@ func _build_environment(quality: int) -> void:
 	sun.light_volumetric_fog_energy = 1.4
 	add_child(sun)
 	sun.look_at_from_position(Vector3.ZERO, -SUN_DIR, Vector3.UP)
+
+
+# ---------------------------------------------------------------- mist
+## Low mist over the river and the lake and between the trees of the woods. These are fog
+## volumes, so they need volumetric fog (quality 2 and up). Lower qualities get height fog only.
+func _build_mist(quality: int) -> void:
+	env.fog_height = 1.5
+	env.fog_height_density = 0.012
+	if quality < 2:
+		return
+	var tex := NoiseTexture3D.new()
+	tex.width = 64
+	tex.height = 32
+	tex.depth = 64
+	tex.seamless = true
+	var n := FastNoiseLite.new()
+	n.frequency = 0.05
+	n.fractal_octaves = 3
+	tex.noise = n
+	var water := FogMaterial.new()
+	water.density = 0.45
+	water.albedo = Color(0.86, 0.9, 0.95)
+	water.height_falloff = 0.9
+	water.edge_fade = 0.7
+	water.density_texture = tex
+	var wood := water.duplicate() as FogMaterial
+	wood.density = 0.22
+	wood.albedo = Color(0.8, 0.86, 0.82)
+	wood.height_falloff = 0.35
+	# river: boxes along its bends
+	var x := -125.0
+	while x < 125.0:
+		var z := TD.river_z(x + 7.0)
+		var dz := TD.river_z(x + 14.0) - TD.river_z(x)
+		_mist(Vector3(x + 7.0, TD.WATER_Y + 1.0, z), Vector3(18.0, 3.0, 12.0), atan2(-dz, 14.0), water, RenderingServer.FOG_VOLUME_SHAPE_BOX)
+		x += 14.0
+	_mist(Vector3(TD.LAKE.x, TD.WATER_Y + 1.2, TD.LAKE.z), Vector3(TD.LAKE.r * 2.3, 3.5, TD.LAKE.r * 2.3), 0.0, water, RenderingServer.FOG_VOLUME_SHAPE_CYLINDER)
+	for f in TD.FORESTS:
+		var h := TD.height_at(f.x, f.z)
+		_mist(Vector3(f.x, h + 2.0, f.z), Vector3(f.r * 1.7, 7.0, f.r * 1.7), 0.0, wood, RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID)
+
+
+func _mist(pos: Vector3, size: Vector3, yaw: float, mat: FogMaterial, shape: int) -> void:
+	var v := FogVolume.new()
+	v.shape = shape
+	v.size = size
+	v.material = mat
+	v.position = pos
+	v.rotation.y = yaw
+	add_child(v)
 
 
 # ---------------------------------------------------------------- terrain

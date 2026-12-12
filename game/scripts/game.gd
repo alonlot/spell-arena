@@ -19,6 +19,7 @@ var ui: UI
 var audio: GameAudio
 var net: Net
 var voice: Voice
+var mp: MP
 var presets := {}
 var kits: Array = []
 var defensive_names: Array = []
@@ -27,7 +28,7 @@ var enchant_cost := 30.0
 
 var paused := false
 var state := "menu"     # menu | playing | paused | dead
-var mode := "menu"      # battle | practice
+var mode := "menu"      # battle | practice | pvp
 var slots: Array = []
 var slot_used: Array = []
 var selected := 0
@@ -73,6 +74,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	add_child(net)
 	voice = Voice.new()
 	add_child(voice)
+	mp = MP.new()
+	mp.name = "MP"
+	add_child(mp)
 	player = Player.new()
 	player.name = "Player"
 	main.add_child(player)
@@ -159,15 +163,19 @@ func start(m: String) -> void:
 	spells.clear()
 	ui.clear_numbers()
 	player.reset(structures.spawn_points.castle if m == "practice" else structures.spawn_points.village)
+	player.team = 0
 	player.set_weapon({type = "staff", enchant = null})
 	player.practice_immortal = m == "practice"
+	player.camera.rotation.z = 0.0
 	player.camera.current = true
 	wave = 0
 	kills = 0
 	intermission = 6.0 if m == "battle" else 0.0
 	respawns.clear()
 	_reset_pickups()
-	if m == "practice":
+	if m == "pvp" and not mp.puppet():
+		player.global_position = spawn_point(20.0, 60.0)
+	if m == "practice" and not mp.puppet():
 		for p in structures.dummy_spots:
 			_spawn_dummy(p)
 	book_open = false
@@ -177,15 +185,15 @@ func start(m: String) -> void:
 	state = "playing"
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	ui.feed("Knights and wizards march on Castle Greywatch. Speak your first spell!" if m == "battle"
-		else "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take).")
+	ui.feed({"battle": "Knights and wizards march on Castle Greywatch. Speak your first spell!",
+		"pvp": "The arena is open. Every wizard for themselves!"}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
 
 
 func pause() -> void:
 	if state != "playing":
 		return
 	state = "paused"
-	paused = true
+	paused = not mp.active
 	ptt_up()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_screen("pause")
@@ -199,6 +207,7 @@ func resume() -> void:
 
 
 func to_menu() -> void:
+	mp.leave()
 	state = "menu"
 	mode = "menu"
 	paused = false
@@ -228,6 +237,7 @@ func spawn_bot(opts: Dictionary) -> Enemy:
 	b.global_position = opts.pos
 	b.setup(opts)
 	actors.append(b)
+	mp.register_enemy(b)
 	vfx.burst(b.center(), 50, b.orb_color, Color.WHITE, 5.0, 0.9, 0.7)
 	vfx.ring(b.global_position + Vector3(0, 0.1, 0), b.orb_color, 2.5, 0.6)
 	return b
@@ -317,10 +327,32 @@ func on_enemy_death(bot: Enemy) -> void:
 
 
 func on_player_death(source: Actor) -> void:
+	if mp.active:
+		mp.on_local_death(source)
+	on_player_death_named(source.display_name if source and "display_name" in source else "mysterious forces")
+
+
+func on_player_death_named(by: String) -> void:
 	state = "dead"
 	ptt_up()
 	_dead_t = 1.8
-	_death_source = source.display_name if source is Enemy else "mysterious forces"
+	_death_source = by
+	if mp.active:
+		ui.feed("You fall. You rise again in %d seconds." % int(MP.RESPAWN))
+
+
+## Network games: back on your feet after a death.
+func respawn_local(pos: Vector3) -> void:
+	print("net: respawn at ", pos.snapped(Vector3.ONE * 0.1))
+	var team := player.team
+	player.reset(pos)
+	player.team = team
+	player.camera.rotation.z = 0.0
+	player.camera.position.y = player.height * 0.92
+	state = "playing"
+	if not book_open and not map_open and not typing:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	ui.show_screen("hud")
 
 
 # ---------------------------------------------------------------- weapons
@@ -681,7 +713,8 @@ func _physics_process(dt: float) -> void:
 	if state == "menu":
 		_menu_camera()
 		return
-	if state != "playing" and state != "dead":
+	# a network game goes on while one player looks at the pause menu
+	if state != "playing" and state != "dead" and not (state == "paused" and mp.active):
 		return
 	var ctl := state == "playing" and not typing and not book_open
 	var mv := Vector2.ZERO
@@ -689,10 +722,12 @@ func _physics_process(dt: float) -> void:
 		mv = Input.get_vector("left", "right", "fwd", "back")
 	player.tick(dt, mv, ctl and Input.is_action_pressed("sprint"), ctl and Input.is_action_pressed("jump"))
 	for a in actors.duplicate():
-		if a != player:
+		if a is Enemy:
 			a.tick(dt)
+	mp.tick(dt)
 	for a in actors.duplicate():
-		if a != player and a.remove_me:
+		if a is Enemy and a.remove_me:
+			mp.enemy_removed(a)
 			actors.erase(a)
 			a.queue_free()
 	if mouse_held and ctl and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -703,8 +738,8 @@ func _physics_process(dt: float) -> void:
 			(" · " + near.weapon.enchant.name) if near.weapon.get("enchant") else ""])
 	else:
 		ui.prompt("")
-	if mode == "battle" and state == "playing":
-		var enemies := actors.filter(func(a): return a.team != player.team).size()
+	if mode == "battle" and not mp.puppet() and (state == "playing" or mp.active):
+		var enemies := actors.filter(func(a): return a is Enemy).size()
 		if intermission > 0.0:
 			intermission -= dt
 			if intermission <= 0.0:
@@ -712,10 +747,12 @@ func _physics_process(dt: float) -> void:
 		elif enemies == 0:
 			intermission = 5.0
 			if wave > 0:
-				ui.feed("✦ [b]Wave %d cleared![/b] You recover." % wave)
+				mp.feed_all("✦ [b]Wave %d cleared![/b] You recover." % wave)
 				player.heal(35.0)
 				player.mana = player.max_mana
-	if mode == "practice":
+				for rp in mp.peers.values():
+					rp.heal(35.0)
+	if mode == "practice" and not mp.puppet():
 		for r in respawns.duplicate():
 			r.t -= dt
 			if r.t <= 0.0:
@@ -725,7 +762,7 @@ func _physics_process(dt: float) -> void:
 		_dead_t -= dt
 		player.camera.rotation.z = lerpf(player.camera.rotation.z, 0.5, dt * 2.0)
 		player.camera.position.y = lerpf(player.camera.position.y, 0.4, dt * 2.0)
-		if _dead_t <= 0.0 and _dead_t > -1.0:
+		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active:
 			_dead_t = -5.0
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			ui.game_over("Slain by [b]%s[/b]\nWave %d · %d foes defeated\n%d spells in your spellbook" % [_death_source, wave, kills, book.size()])
