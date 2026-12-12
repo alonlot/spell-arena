@@ -116,6 +116,14 @@ func _ready() -> void:
 	print("sounds ready in %d ms, %d sample groups, %d generated sounds" % [Time.get_ticks_msec() - t0, _bank.size(), ng])
 
 
+func _exit_tree() -> void:
+	# stop everything so no playback holds a stream when the game quits
+	for c in get_children():
+		if c is AudioStreamPlayer3D or c is AudioStreamPlayer:
+			c.stop()
+			c.stream = null
+
+
 # ---------------------------------------------------------------- bank and buses
 func _load_bank() -> void:
 	var old := {}
