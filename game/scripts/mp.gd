@@ -715,8 +715,11 @@ func _add_remote(id: int, pos: Vector3) -> void:
 func _enemy_list() -> Array:
 	var elist := []
 	for eid in enemies:
-		var e: Enemy = enemies[eid]
-		if is_instance_valid(e) and e.alive:
+		var ev = enemies[eid]
+		if not is_instance_valid(ev):
+			continue
+		var e: Enemy = ev
+		if e.alive:
 			var o: Dictionary = e.net_opts.duplicate()
 			o.pos = e.global_position
 			elist.append([eid, o])
@@ -946,10 +949,16 @@ func tick(dt: float) -> void:
 func _tick_enemies(dt: float, hn: float) -> void:
 	_snap_clock.update(dt)
 	var rt := hn - _snap_clock.delay
-	for id in enemies:
-		var e: Enemy = enemies[id]
+	for id in enemies.keys():
+		var ev = enemies[id]
+		if not is_instance_valid(ev):
+			# freed locally (for example when a dungeon closes): forget it
+			enemies.erase(id)
+			_etracks.erase(id)
+			continue
+		var e: Enemy = ev
 		var tr: Track = _etracks.get(id)
-		if tr == null or tr.empty() or not is_instance_valid(e):
+		if tr == null or tr.empty():
 			continue
 		tr.update(dt)
 		var st := tr.at(rt)
@@ -1056,9 +1065,10 @@ func _make_snapshot() -> Dictionary:
 		pl[id] = [rp.hp, rp.shield, rp.alive, _status_pack(rp)]
 	var en := []
 	for id in enemies:
-		var e: Enemy = enemies[id]
-		if not is_instance_valid(e):
+		var ev = enemies[id]
+		if not is_instance_valid(ev):
 			continue
+		var e: Enemy = ev
 		var pc := ""
 		if not e.pending.is_empty() and e.pending.has("colors"):
 			pc = e.pending.colors[0]
@@ -1091,9 +1101,10 @@ func snap(s: Dictionary) -> void:
 			a.shield_time = 0.5
 		_apply_statuses(a, row[3])
 	for row in s.e:
-		var e: Enemy = enemies.get(row[0])
-		if e == null or not is_instance_valid(e):
+		var ev = enemies.get(row[0])
+		if ev == null or not is_instance_valid(ev):
 			continue
+		var e: Enemy = ev
 		var tr: Track = _etracks.get(row[0])
 		if tr == null:
 			tr = Track.new()
@@ -1513,10 +1524,11 @@ func send_enemy_cast(e: Enemy, spell: Dictionary, aim: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func ecast(id: int, spell_json: String, origin: Vector3, dir: Vector3, point: Vector3) -> void:
-	var e: Enemy = enemies.get(id)
+	var ev = enemies.get(id)
 	var spell = JSON.parse_string(spell_json)
-	if e == null or not is_instance_valid(e) or not (spell is Dictionary):
+	if ev == null or not is_instance_valid(ev) or not (spell is Dictionary):
 		return
+	var e: Enemy = ev
 	spell = _sanitize(spell)
 	if spell.is_empty():
 		return
@@ -1562,11 +1574,11 @@ func enemy_removed(e: Enemy) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func egone(id: int) -> void:
-	var e: Enemy = enemies.get(id)
+	var ev = enemies.get(id)
 	enemies.erase(id)
 	_etracks.erase(id)
-	if e and is_instance_valid(e):
-		e.remove_me = true
+	if ev != null and is_instance_valid(ev):
+		(ev as Enemy).remove_me = true
 
 
 ## Host: damage numbers and flinches for everyone.
