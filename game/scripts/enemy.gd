@@ -63,6 +63,9 @@ var _panic_dir := Vector3.FORWARD
 var creature := ""
 var elite := false
 var ai: CreatureAI
+## Pathfinding (Nav.follow): this walker's path, and the push away from walkers too close (Nav).
+var route: Nav.Route
+var sep := Vector3.ZERO
 
 
 static func rname(a: Array) -> String:
@@ -345,6 +348,22 @@ func _steer(wish: Vector3, dt: float) -> Vector3:
 	return wish
 
 
+## Walk toward dest along a navigation path (Nav.follow): the wish velocity, or Vector3.INF when there
+## is no navigation mesh here yet (then the caller steers straight, the old way).
+func nav_wish(dest: Vector3, spd: float, dt: float, jump_v := 0.0) -> Vector3:
+	var nv: Nav = Game.I.nav
+	if nv == null:
+		return Vector3.INF
+	if route == null:
+		route = Nav.Route.new()
+	return nv.follow(self, route, dest, spd, dt, jump_v)
+
+
+## Is it walking a path and getting somewhere (then it is not lost, even out of sight)?
+func nav_progressing() -> bool:
+	return route != null and route.progressing(Game.I.time)
+
+
 func _update_knight(dt: float, dist: float, to_p: Vector3) -> Vector3:
 	var player: Actor = target
 	var wish := Vector3.ZERO
@@ -431,7 +450,9 @@ func tick(dt: float) -> void:
 			los_t = 0.3
 			has_los = Game.I.spells.line_of_sight(eye(), player.center())
 		var hs0 := Vector2(velocity.x, velocity.z).length()
-		if not has_los or (knight and dist > 3.0 and hs0 < 1.0):
+		if nav_progressing() and hs0 > 1.0:
+			lost_t = maxf(0.0, lost_t - dt)   # out of sight, but on its way along a path
+		elif not has_los or (knight and dist > 3.0 and hs0 < 1.0):
 			lost_t += dt
 		else:
 			lost_t = maxf(0.0, lost_t - dt * 2.0)
@@ -441,8 +462,12 @@ func tick(dt: float) -> void:
 	if knight and active:
 		wish = _update_knight(dt, dist, to_p)
 		if wish.length_squared() > 0.0:
-			wish = wish.normalized() * 6.0 * speed_mul() * (0.3 if windup > 0.0 else 1.0)
-			wish = _steer(wish, dt)
+			var spd := 6.0 * speed_mul() * (0.3 if windup > 0.0 else 1.0)
+			var nw := nav_wish(player.global_position, spd, dt, 8.2) if dist > 2.1 and windup <= 0.0 else Vector3.INF
+			if nw != Vector3.INF:
+				wish = nw
+			else:
+				wish = _steer(wish.normalized() * spd + sep * spd * 0.5, dt)
 		var hs := Vector2(velocity.x, velocity.z).length()
 		stuck_t = stuck_t + dt if hs < 1.0 and wish.length_squared() > 1.0 else 0.0
 		if stuck_t > 0.5 and is_on_floor():
@@ -455,6 +480,8 @@ func tick(dt: float) -> void:
 			strafe *= -1.0
 			strafe_t = randf_range(0.8, 2.6)
 		var side := Vector3(-to_p.z, 0, to_p.x) * strafe
+		# out of sight or out of range: walk a path toward the foe (to see it again)
+		var chase := not has_los or dist > keep_range + 4.0
 		if not has_los:
 			wish = to_p + side * 0.6
 		elif dist > keep_range + 4.0:
@@ -489,7 +516,11 @@ func tick(dt: float) -> void:
 		if wish.length_squared() > 0.0:
 			wish = wish.normalized() * 5.2 * speed_mul() * (0.85 if boss else 1.0)
 		if wish.length_squared() > 0.0 and dodge_t <= 0.25:
-			wish = _steer(wish, dt)
+			var nw := nav_wish(player.global_position, 5.2 * speed_mul() * (0.85 if boss else 1.0), dt, 8.2) if chase else Vector3.INF
+			if nw != Vector3.INF:
+				wish = nw
+			else:
+				wish = _steer(wish + sep * 2.5, dt)
 		var hs := Vector2(velocity.x, velocity.z).length()
 		stuck_t = stuck_t + dt if hs < 1.0 and wish.length_squared() > 1.0 else 0.0
 		if (stuck_t > 0.4 or randf() < 0.002) and is_on_floor():

@@ -67,6 +67,8 @@ var _fade_mats: Array = []
 var _chunks: Array = []
 var _roots: Array = []
 var _was_alive := true
+var _dt := 1.0 / 60.0
+var _nav_used := false
 
 
 func setup(enemy: Enemy, opts: Dictionary) -> void:
@@ -126,6 +128,8 @@ func tick(dt: float) -> void:
 	e.update_common(dt)
 	if not e.alive:
 		return
+	_dt = dt
+	_nav_used = false
 	for k in cds:
 		cds[k] -= dt
 	_snd_t -= dt
@@ -167,8 +171,8 @@ func tick(dt: float) -> void:
 			e.target = null
 			e._target_t = 1.5
 			wish = _nav(home, speed)
-	if wish.length_squared() > 0.01 and fly <= 0.0 and state != "leap":
-		wish = e._steer(wish, dt)
+	if wish.length_squared() > 0.01 and fly <= 0.0 and state != "leap" and not _nav_used:
+		wish = e._steer(wish + e.sep * speed * 0.5, dt)
 	_stuck(dt, wish)
 	if fly > 0.0:
 		_fly_integrate(dt, wish, tgt)
@@ -254,8 +258,14 @@ func _owner_actor() -> Actor:
 	return null
 
 
-## Toward dest: straight when it can see it, else along the spawner's waypoints.
+## Toward dest along a navigation path (Nav); with no mesh here (yet), or for flyers: straight when it
+## can see it, else along the spawner's waypoints.
 func _nav(dest: Vector3, spd: float) -> Vector3:
+	if fly <= 0.0 and state != "leap":
+		var nw := e.nav_wish(dest, spd, _dt, 0.0 if d.get("heavy", false) else 7.0)
+		if nw != Vector3.INF:
+			_nav_used = true
+			return nw
 	var to := _flat(dest - e.global_position)
 	if path.size() >= 2 and to.length() > 2.0:
 		var eye := e.global_position + Vector3(0, 0.8, 0)
@@ -366,7 +376,7 @@ func _behave(dt: float, t: Actor) -> Vector3:
 				return _nav(t.global_position, speed)
 			return _side(dir) * speed * 0.5
 		"leaper":
-			if dist > 4.5 and dist < 10.0 and _ready(1, 4.0) and e.is_on_floor():
+			if dist > 4.5 and dist < 10.0 and _straight_to(t) and _ready(1, 4.0) and e.is_on_floor():
 				_start(1, 0.35, "leap_start", 0.5)
 				return Vector3.ZERO
 			if dist < r and _ready(0, 0.75):
@@ -400,7 +410,7 @@ func _behave(dt: float, t: Actor) -> Vector3:
 			if not d.get("small", false) and not queen and dist > 7.0 and dist < 22.0 and float(cds.get(2, 0.0)) <= 0.0 \
 					and Game.I.spells.line_of_sight(e.eye(), t.center()) and _ready(2, 5.5):
 				_start(2, 0.5, "web", 0.7)
-			elif dist > 3.5 and dist < (6.0 if d.get("small", false) else 11.0) and _ready(1, 5.0) and e.is_on_floor() and not queen:
+			elif dist > 3.5 and dist < (6.0 if d.get("small", false) else 11.0) and not queen and _straight_to(t) and _ready(1, 5.0) and e.is_on_floor():
 				_start(1, 0.3, "leap_start", 0.5)
 				return Vector3.ZERO
 			elif dist < r and _ready(0, 0.9 if not queen else 1.6):
@@ -443,6 +453,25 @@ func _behave(dt: float, t: Actor) -> Vector3:
 	return _approach(t, dist, r, speed)
 
 
+## Nothing in the way to t (the path to it has no corner, or there is no path): leaps go straight.
+func _straight_to(t: Actor) -> bool:
+	var nv: Nav = Game.I.nav
+	if nv == null or e.route == null or e.route.pts.is_empty():
+		return true
+	return nv.straight(e.route) or Game.I.spells.line_of_sight(e.center(), t.center())
+
+
+## The way to go toward t: along its path when it has one (hops and dashes follow the corners).
+func _way_to(t: Actor) -> Vector3:
+	var to := _flat(t.global_position - e.global_position)
+	if fly <= 0.0:
+		var nw := e.nav_wish(t.global_position, speed, _dt, 0.0)
+		if nw != Vector3.INF and nw.length_squared() > 0.01:
+			_nav_used = true
+			return _flat(nw).normalized()
+	return to.normalized() if to.length_squared() > 0.0001 else e.forward()
+
+
 func _side(dir: Vector3) -> Vector3:
 	return Vector3(-dir.z, 0, dir.x) * circle_dir
 
@@ -474,7 +503,7 @@ func _pack(dt: float, t: Actor, dist: float, dir: Vector3, r: float) -> Vector3:
 			state = ""
 			cds[1] = randf_range(1.6, 3.0)
 			circle_dir *= -1.0 if randf() < 0.3 else 1.0
-		return dir * speed * 1.1
+		return _way_to(t) * speed * 1.1
 	# pick an attack slot around the prey: wolves spread out by angle
 	var mates := 0
 	var idx := 0
@@ -515,7 +544,7 @@ func _slime(dt: float, t: Actor, dist: float, dir: Vector3, r: float) -> Vector3
 		state_t = randf_range(0.7, 1.3) * (0.8 if size_level > 0 else 1.0)
 		_start(0 if dist < r * 2.5 else 5, 0.3, "squash", 0.4)
 	if not e.is_on_floor():
-		return dir * speed * 1.3
+		return _flat(e.velocity).normalized() * speed * 1.3 if _flat(e.velocity).length_squared() > 0.25 else dir * speed * 1.3
 	return Vector3.ZERO
 
 
@@ -931,7 +960,7 @@ func _slime_hop(t: Actor) -> void:
 		return
 	var dir := e.forward()
 	if t and is_instance_valid(t):
-		dir = _flat(t.global_position - e.global_position).normalized()
+		dir = _way_to(t)
 	e.velocity = dir * speed * 1.6 + Vector3(0, 6.5 - size_level * 0.8, 0)
 	state = "hop"
 	state_t = randf_range(0.8, 1.2)

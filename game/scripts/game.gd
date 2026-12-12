@@ -24,6 +24,8 @@ var net: Net
 var voice: Voice
 var mp: MP
 var dungeon: Dungeon
+## Pathfinding for the AI (navigation meshes of the valley and the dungeon).
+var nav: Nav
 var presets := {}
 var kits: Array = []
 var defensive_names: Array = []
@@ -102,6 +104,10 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	dungeon = Dungeon.new()
 	add_child(dungeon)
 	dungeon.setup(self)
+	nav = Nav.new()
+	nav.name = "Nav"
+	add_child(nav)
+	nav.build_valley(main)
 	player = Player.new()
 	player.name = "Player"
 	main.add_child(player)

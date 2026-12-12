@@ -311,6 +311,8 @@ func _build(id: String, s: int, lvl: int) -> void:
 	kit = DungeonKit.new()
 	root = kit.build(gen, game.main, quality())
 	kit.boss_extras(gen.rooms[gen.boss_room])
+	if game.nav:
+		game.nav.bake_dungeon(root)   # pathfinding mesh, baked on a worker thread (host only)
 	rooms_state.clear()
 	for r in gen.rooms:
 		rooms_state.append("cleared" if r.kind in ["start", "treasure", "secret"] else "idle")
@@ -337,6 +339,8 @@ func close() -> void:
 	root = null
 	gen = null
 	kit = null
+	if game.nav:
+		game.nav.clear_dungeon()
 	if active != "" and not game.mp.puppet():
 		for rid in mobs:
 			for e in mobs[rid]:
