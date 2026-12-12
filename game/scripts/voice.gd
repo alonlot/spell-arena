@@ -7,8 +7,8 @@ extends Node
 ## The capture has one reader, so the frames are read here once per frame and handed to every
 ## user: the spell listener, and voice chat (mic_frames, while tap is on).
 ## Echo guard: while other players' voices come out of the speakers, echo_gate (set by voice
-## chat) raises the level a phrase needs, and a phrase that starts during their speech must be
-## clearly louder than it, so their words cannot cast spells.
+## chat, see VoiceChat.EchoGuard) raises the level a phrase needs, and a phrase that starts during
+## their speech must be louder than it, so their words cannot cast spells.
 ## Tests: "--fakemic speech[:pitch]" or "--fakemic file.wav" feeds a made-up voice (or a 16-bit
 ## WAV, looped) instead of the microphone, also headless.
 
@@ -135,13 +135,18 @@ func _process(_dt: float) -> void:
 	if Time.get_ticks_msec() < _hold_until:
 		vad.reset()
 		return
+	spell_feed(buf, rate)
+
+
+## The spell listener's share of the microphone: phrases to heard(), echo of voice chat left out.
+func spell_feed(buf: PackedVector2Array, rate: float) -> void:
 	vad.gate = echo_gate
 	var was := vad.speaking
 	for pcm in vad.feed(buf, rate):
 		# a phrase that began while the others spoke must be clearly louder than their echo
-		if _phrase_echo > 0.0 and vad.phrase_rms < _phrase_echo * 2.0:
+		if _phrase_echo > 0.0 and vad.phrase_rms < _phrase_echo * 1.2:
 			echo_drops += 1
-			print("voice: a phrase heard during voice chat was taken for echo (%.3f < %.3f)" % [vad.phrase_rms, _phrase_echo * 2.0])
+			print("voice: a phrase heard during voice chat was taken for echo (%.3f < %.3f)" % [vad.phrase_rms, _phrase_echo * 1.2])
 			continue
 		heard.emit(pcm)
 	if vad.speaking and not was:

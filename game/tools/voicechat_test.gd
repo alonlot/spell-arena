@@ -4,7 +4,9 @@ extends SceneTree
 ##      ADPCM -> back. Prints the SNR and the cost in ms per second of audio.
 ##   2. the resampler: a 1 kHz tone keeps its level, a 12 kHz tone is damped.
 ##   3. the hearing curve: 5 m clearly louder than 30 m, silence at 40 m and beyond (the dungeons).
-##   4. a speaker's jitter buffer, in real time, with 10% of the packets lost and some late:
+##   4. the echo guard: another player's voice coming back from the speakers into the mic must not
+##      start spell phrases; my own voice must still be heard while they talk.
+##   5. a speaker's jitter buffer, in real time, with 10% of the packets lost and some late:
 ##      it keeps playing, fills the holes, and never waits more than 300 ms.
 
 var fails := 0
@@ -24,6 +26,7 @@ func _check(ok: bool, what: String) -> void:
 
 
 func _initialize() -> void:
+	seed(3)
 	var a := OS.get_cmdline_user_args()
 	var src := PackedFloat32Array()
 	var rate := 48000.0
@@ -45,6 +48,7 @@ func _initialize() -> void:
 	_codec(src, rate, what)
 	_resampler()
 	_curve()
+	_echo()
 	# the jitter buffer test runs in _process (real time)
 	var s16 := _to16(VoiceCodec.speech(4.0, 48000.0, 180.0, 9), 48000.0)
 	var enc := VoiceCodec.new()
@@ -174,6 +178,81 @@ func _curve() -> void:
 	_check(VoiceChat.gain_at(250.0) == 0.0, "a dungeon (250 m below the valley) is not heard")
 
 
+## Scale a signal so its loud (speech) parts have this RMS.
+func _at_level(x: PackedFloat32Array, want: float) -> PackedFloat32Array:
+	var s := 0.0
+	var n := 0
+	for i in range(0, x.size() - 960, 960):
+		var r := VoiceCodec.rms(x.slice(i, i + 960))
+		if r > 0.01:
+			s += r
+			n += 1
+	var k := want / maxf(s / maxi(n, 1), 1e-6)
+	var out := PackedFloat32Array()
+	out.resize(x.size())
+	for i in x.size():
+		out[i] = x[i] * k
+	return out
+
+
+## Runs a microphone signal through the spell listener while another voice plays (out = what the
+## speakers play, 48 kHz), with voice chat's echo guard learning as in the game.
+## Returns the phrases heard. guard = the echo guard on.
+func _listen(mic: PackedFloat32Array, out: PackedFloat32Array, guard: bool) -> Array:
+	var v := Voice.new()
+	var eg := VoiceChat.EchoGuard.new()
+	var got := []
+	v.heard.connect(func(pcm: PackedByteArray): got.append(snappedf(pcm.size() / 32000.0, 0.1)))
+	var lvl := 0.0
+	var i := 0
+	var n := 960   # 20 ms
+	while i + n <= mic.size():
+		# voice chat's estimate: the loudness of what it plays, peaks held about 0.3 s
+		lvl = maxf(lvl * exp(-0.02 / 0.3), VoiceCodec.rms(out.slice(i, i + n)))
+		eg.feed(VoiceCodec.rms(mic.slice(i, i + n)), lvl)
+		v.echo_gate = eg.gate(lvl) if guard else 0.0
+		var st := PackedVector2Array()
+		st.resize(n)
+		for j in n:
+			st[j] = Vector2(mic[i + j], mic[i + j])
+		v.spell_feed(st, 48000.0)
+		i += n
+	v.free()
+	return got
+
+
+func _echo() -> void:
+	var sec := 11.0
+	var friend := _at_level(VoiceCodec.speech(sec, 48000.0, 120.0, 11), 0.08)   # what the speakers play
+	var me := _at_level(VoiceCodec.speech(sec, 48000.0, 210.0, 12), 0.07)       # my voice at the mic
+	# I start speaking after 4 s of theirs (the guard has heard the room by then)
+	var late := PackedFloat32Array()
+	late.resize(me.size())
+	for i in range(192000, me.size()):
+		late[i] = me[i - 192000]
+	var none := PackedFloat32Array()
+	none.resize(friend.size())
+	var alone := _listen(late, none, true)
+	for coupling: float in [0.0, 0.05, 0.15, 0.3, 0.45]:
+		# the echo arrives about 30 ms later at the microphone, with the room's noise
+		var echo := PackedFloat32Array()
+		echo.resize(friend.size())
+		var both := PackedFloat32Array()
+		both.resize(friend.size())
+		for i in friend.size():
+			var e := friend[maxi(0, i - 1440)] * coupling + randf_range(-0.002, 0.002)
+			echo[i] = e
+			both[i] = e + late[i]
+		var raw := _listen(echo, friend, false)
+		var guarded := _listen(echo, friend, true)
+		var mine := _listen(both, friend, true)
+		print("echo guard, speakers to mic x%.2f: echo alone gives %d phrases without the guard, %d with it; my voice over theirs: %d phrases %s (alone: %d %s)" % [
+			coupling, raw.size(), guarded.size(), mine.size(), mine, alone.size(), alone])
+		_check(guarded.is_empty(), "echo (x%.2f) starts no spell phrase" % coupling)
+		if coupling < 0.4:
+			_check(mine.size() >= alone.size() - 1 and mine.size() > 0, "my own voice is still heard while the other talks (x%.2f)" % coupling)
+
+
 func _process(_dt: float) -> bool:
 	f += 1
 	if f == 2:
@@ -204,8 +283,8 @@ func _process(_dt: float) -> bool:
 	max_buf = maxi(max_buf, sp.buffered())
 	if sent >= pkts.size() and now > pkts.size() * 0.02 + 0.6:
 		var st := sp.stats
-		print("jitter buffer: %d packets, got %d, %d lost (filled %d), %d pushed, %d dropped as too late, %d stops, most waiting %d ms" % [
-			pkts.size(), st.rx, st.lost, st.filled, st.pushed, st.dropped, st.ends, max_buf / 16])
+		print("jitter buffer: %d packets, got %d, %d lost (filled %d), %d pushed, %d dropped as too late, %d stops (%d ran dry), most waiting %d ms" % [
+			pkts.size(), st.rx, st.lost, st.filled, st.pushed, st.dropped, st.ends, st.underruns, max_buf / 16])
 		_check(st.filled > 0, "lost packets are filled")
 		_check(st.pushed >= st.rx * 0.9, "the voice keeps playing")
 		_check(max_buf <= VoiceChat.MAX_BUFFER + VoiceCodec.FRAME * 2, "never much more than 300 ms waits")

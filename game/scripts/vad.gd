@@ -69,7 +69,7 @@ func _chunk(c: PackedFloat32Array) -> PackedByteArray:
 	var rms := sqrt(sum / c.size())
 	level = rms
 	var on := maxf(maxf(floor_rms * 3.2, ABS_MIN), gate)
-	var off := maxf(maxf(floor_rms * 2.0, ABS_MIN * 0.7), gate * 0.7)
+	var off := maxf(maxf(floor_rms * 2.0, ABS_MIN * 0.7), gate * 0.75)
 	if _calib > 0:
 		_calib -= 1
 		floor_rms = lerpf(floor_rms, rms, 0.3)

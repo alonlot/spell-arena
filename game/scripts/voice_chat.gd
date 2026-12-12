@@ -32,16 +32,21 @@ extends Node
 ##
 ## Echo without headphones
 ##   Other players' voices come out of the speakers and back into the microphone. echo_level is
-##   the loudness of the voices we play now (after distance and volume). While it is up, the
-##   open mic gate and the spell listener (Voice.echo_gate) need a clearly higher level, and a
-##   hands-free phrase that starts during their speech must be twice as loud as that guess.
-##   Received voice is never sent on. The "Headphones" option turns the guard off.
+##   the loudness of the voices we play now (after distance and volume, peaks held 0.3 s).
+##   EchoGuard learns how much of it comes back into the mic: it starts at a pessimistic 0.5,
+##   follows the ratio of the mic's level to theirs (down quickly, up slowly), and falls while
+##   voices play and the mic stays quiet, so headphones bring it down by themselves.
+##   Gate = echo_level x coupling x margin: while it is up, the open mic gate and the spell
+##   listener (Voice.echo_gate) need a level above it, and a hands-free phrase that starts during
+##   their speech must be louder than it. Received voice is never sent on. The "Headphones"
+##   option turns the guard off.
 
 const RANGE := 40.0          # silent beyond this (m)
 const FULL := 3.0            # full volume up to this (m)
 const FADE := 25.0           # the last stretch fades to silence
 const RELAY_RANGE := 48.0    # the host does not forward a voice to players farther than this
-const START_FRAMES := 4      # jitter buffer: 80 ms before a phrase starts to play
+const START_FRAMES := 4      # jitter buffer: 80 ms before a phrase starts to play ...
+const MAX_START := 8         # ... up to 160 ms on a connection where the voice runs dry mid-phrase
 const MAX_BUFFER := 4800     # at most 300 ms waiting (16 kHz samples); older audio is dropped
 const LOW := 480             # below 30 ms in the player and nothing queued: fade out
 const RAMP := 40             # 2.5 ms fades at every seam
@@ -52,7 +57,6 @@ const PRE := 3               # open mic: 60 ms sent from before the voice began
 const ABS_MIN := 0.012       # open mic: quietest voice level
 const RATE_MAX := 60.0       # host: voice frames per second from one player
 const BURST := 20.0
-const ECHO_K := 0.6          # guessed loudest coupling from the speakers back into the mic
 const OCCLUDED_GAIN := 0.55  # a wall in the way: about -5 dB
 const MUFFLED := 0.25        # low-pass coefficient behind a wall (about 900 Hz at 16 kHz)
 const MODES := ["open", "ptt", "off"]
@@ -68,6 +72,7 @@ var loss := 0.0              # tests: drop this share of the voice packets that 
 var sending := false
 var mic_level := 0.0
 var echo_level := 0.0
+var guard := EchoGuard.new()
 var diag := {sent = 0, sent_bytes = 0, got = 0, relayed = 0, relay_culled = 0, rate_drops = 0, bad = 0,
 	lost_sim = 0, cpu_us = 0, cpu_frames = 0, cpu_max_us = 0}
 
@@ -87,6 +92,35 @@ var _ray_t := 0.0
 var _mic_us := 0
 
 
+# ================================================================ echo guard
+## How much of the voices we play comes back into the microphone, learned while they play.
+## feed() once per 20 ms microphone frame: mic = its RMS, out = echo_level.
+class EchoGuard:
+	const MARGIN := 1.6
+	var coupling := 0.5        # pessimistic until it has heard the room
+	var noise := 0.003
+	var mic_held := 0.0        # the mic's level with the same 0.3 s peak hold as echo_level
+
+	func feed(mic: float, out: float) -> void:
+		mic_held = maxf(mic, mic_held * 0.936)
+		if out < 0.004:
+			noise = lerpf(noise, mic, 0.05 if mic < noise else 0.002)
+			return
+		var m := mic_held - noise
+		if m < noise * 1.5:
+			if out > 0.02:
+				coupling *= 0.99   # voices play loud, the mic stays quiet: little comes back
+		else:
+			# the ratio while both sound: down quickly, up slowly and by small steps (a loud mic
+			# over their voice is mostly our own speech, not echo)
+			var r := clampf(m / out, 0.0, coupling * 1.25 + 0.005)
+			coupling = lerpf(coupling, r, 0.03 if r < coupling else 0.003)
+		coupling = clampf(coupling, 0.02, 1.5)
+
+	func gate(out: float) -> float:
+		return out * coupling * MARGIN
+
+
 # ================================================================ a voice we hear
 class Speaker:
 	var id := 0
@@ -104,8 +138,11 @@ class Speaker:
 	var level := 0.0           # loudness of the voice now, before gain
 	var talk_t := -10.0
 	var rx_t := -10.0
+	var stop_t := -10.0
+	var start_frames := VoiceChat.START_FRAMES
+	var calm_t := 0.0
 	var badge: Sprite3D = null
-	var stats := {rx = 0, lost = 0, filled = 0, dropped = 0, ends = 0, culled = 0, pushed = 0, level_sum = 0.0, level_n = 0}
+	var stats := {rx = 0, lost = 0, filled = 0, dropped = 0, ends = 0, underruns = 0, culled = 0, pushed = 0, level_sum = 0.0, level_n = 0}
 
 	func ok() -> bool:
 		return node != null and is_instance_valid(node) and gen != null
@@ -175,6 +212,11 @@ class Speaker:
 		if fr.is_empty():
 			return
 		var seam := start or gap > 0 or (queue.is_empty() and not playing)
+		if not playing and queue.is_empty() and not start and gap <= VoiceChat.FILL_MAX and now - stop_t < 0.3:
+			# it ran dry in the middle of a phrase (a late packet): wait a little longer next time
+			stats.underruns += 1
+			start_frames = mini(start_frames + 1, VoiceChat.MAX_START)
+			calm_t = now
 		if gap > 0 and gap <= VoiceChat.FILL_MAX and not start and stats.rx > 1:
 			# lost packets: fade what was playing to silence, keep the time, then go on
 			stats.lost += gap
@@ -198,8 +240,11 @@ class Speaker:
 		if not ok():
 			return
 		if not playing:
-			if queue.size() >= VoiceChat.START_FRAMES or (not queue.is_empty() and now - rx_t > 0.1):
+			if queue.size() >= start_frames or (not queue.is_empty() and now - rx_t > 0.1):
 				playing = true
+				if now - calm_t > 10.0 and start_frames > VoiceChat.START_FRAMES:
+					start_frames -= 1   # a calm connection: back toward 80 ms
+					calm_t = now
 			else:
 				return
 		while not queue.is_empty() and gen.get_frames_available() >= VoiceCodec.FRAME:
@@ -217,6 +262,7 @@ class Speaker:
 			out_v = 0.0
 			lp = 0.0
 			playing = false
+			stop_t = now
 			stats.ends += 1
 
 	func _push(fr, seam: bool) -> void:
@@ -405,7 +451,7 @@ func _process(dt: float) -> void:
 		_badge(sp, now)
 	echo_level = echo * volume
 	if v:
-		v.echo_gate = 0.0 if headphones else echo_level * ECHO_K
+		v.echo_gate = 0.0 if headphones else guard.gate(echo_level)
 	var us := Time.get_ticks_usec() - t0 + _mic_us
 	_mic_us = 0
 	diag.cpu_us += us
@@ -517,7 +563,8 @@ func _frame(fr: PackedFloat32Array) -> void:
 	_seq = (_seq + 1) & 0xFFFF
 	var r := VoiceCodec.rms(fr)
 	mic_level = r
-	var gate := 0.0 if headphones else echo_level * ECHO_K
+	guard.feed(r, echo_level)
+	var gate := 0.0 if headphones else guard.gate(echo_level)
 	var want := false
 	var g := Game.I
 	var spell_ptt := g != null and g.ptt_held
@@ -525,7 +572,7 @@ func _frame(fr: PackedFloat32Array) -> void:
 		want = spell_ptt or (Input.is_action_pressed("voice_talk") and not _typing())
 	elif mode == "open":
 		var on := maxf(maxf(_floor * 3.0, ABS_MIN), gate)
-		var off := maxf(maxf(_floor * 2.0, ABS_MIN * 0.7), gate * 0.8)
+		var off := maxf(maxf(_floor * 2.0, ABS_MIN * 0.7), gate * 0.75)
 		if not _open:
 			_floor = lerpf(_floor, r, 0.2 if r < _floor else 0.01)
 			_loud = _loud + 1 if r > on else 0

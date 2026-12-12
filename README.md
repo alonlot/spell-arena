@@ -107,6 +107,22 @@ How it works: the host owns the enemies, all damage, status effects, shields and
 - **Your weapon.** The others see the weapon in your hand and the glow of its enchantment.
 - **Custom looks and sounds.** A spell's particle layers, surface formulas and shape travel inside its JSON (checked and size-limited like everything else). Its generated sound files are sent once per spell (at most 150 KB, checked as mp3, rate limited).
 
+### Voice chat
+
+Network games have proximity voice chat: you hear each wizard from where they stand. A voice is at full volume up to 3 m, then quieter (5 m -3 dB, 10 m -7 dB, 20 m -12 dB, 30 m -17 dB) and silent from 40 m. It is panned left or right by direction, and muffled and a little quieter behind a wall or a hill. Players in a dungeon are far below the vale, so the vale does not hear them. In the lobby everybody hears everybody (no positions yet). A small speaker sign shows above a wizard who speaks, and the line above your spell bar shows your microphone (live, muted, off) and who speaks.
+
+| Mode (pause menu or lobby) | What it does |
+|---|---|
+| Open mic (default) | Sends when you speak (it learns your room's noise, keeps 400 ms after you stop, so words are not cut) |
+| Push to talk | Hold **C** to talk |
+| Off | Sends and hears nothing |
+
+Holding **V** (the spell key) also sends your voice in every mode except Off, so the others hear your incantations. **N** mutes your microphone. The pause menu has the voice volume, a mute box for each player, and **I use headphones**.
+
+Use headphones. Without them the other players' voices come out of your speakers and back into your microphone. The game guards against it (while it plays other voices, your microphone needs a clearly louder voice to open, and a spoken spell name that starts while they speak must be clearly louder than them), so their words do not cast your spells and do not loop back. But it is a guess of how loud your speakers are, not an echo canceller: loud speakers next to the microphone can still send some of their voices back, and while a friend talks you may need to speak a little louder to cast by voice. Tick **I use headphones** to turn the guard off.
+
+The voice is 16 kHz, 4-bit ADPCM (about 70 kbit/s for each player while they speak; Godot has no Opus), sent through the host on its own channel, so it never slows the game messages. The host checks who sent it, its size and rate, and sends it only to players within about 48 m. Lost packets are faded over, not clicked.
+
 ## Spell looks and sounds
 
 Each of the 13 elements (fire, ice, lightning, arcane, nature, shadow, holy, water, earth, wind, void, blood, chaos) has its own particles, light, trail, decal (scorch, frost, crater, moss, splat), and sound layers. Claude can also set:
@@ -146,6 +162,7 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | **Esc** | Pause |
 | **T** | Chat (network game) |
 | Hold **backtick** (`` ` ``) | Scoreboard (network game) |
+| Hold **C** / **N** | Voice chat: push to talk / mute your microphone (network game) |
 
 **Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
 
@@ -237,7 +254,9 @@ game/scripts/spell_sounds.gd Downloads, caches and plays the generated spell sou
 game/scripts/spell_lights.gd Pool of real lights shared by all spells
 game/scripts/mp.gd           Multiplayer (host, join, lobby, chat, sync, lag compensation)
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
-game/scripts/voice.gd        Microphone push-to-talk
+game/scripts/voice.gd        Microphone push-to-talk (and the one reader of the microphone)
+game/scripts/voice_chat.gd   Proximity voice chat (sending, host relay, 3D voices, echo guard)
+game/scripts/voice_codec.gd  Voice chat codec (16 kHz IMA ADPCM, resampler, test voice)
 game/shaders/                Terrain, water, foliage wind, grass, banners
 game/assets/                 Textures, HDR sky, 3D models, fonts (see game/assets/CREDITS.md)
 game/tools/                  Asset scripts: download (Poly Haven), Blender model builders, screenshot test
@@ -253,6 +272,10 @@ tools/shot.sh out.png --start practice       # renders one screenshot (Linux, ne
 # (also with --host pvp or --host practice)
 godot --headless --path . -- --host coop --mptest host
 godot --headless --path . -- --join 127.0.0.1 --mptest client
+# (both sides also talk through a made-up microphone with 10% packet loss and check the voice chat;
+# a third process "-- --join 127.0.0.1 --mptest vlisten" checks that the host relays one guest to another)
+# voice chat codec, resampler, hearing curve and jitter buffer (add -- --wav speech.wav for a real voice)
+godot --headless --path . -s tools/voicechat_test.gd
 # the same with lag: a proxy adds 60 ms each way, the client joins through it
 python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
 godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
@@ -287,5 +310,6 @@ Server side: `npm test` (spell schema, custom looks, prompt size).
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
 - The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
 - The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).
+- Voice chat was tested with made-up and synthetic (espeak) voices and simulated packet loss, not with real microphones over the internet. ADPCM is plain next to Opus (about 26 dB SNR on speech) and uses more bandwidth: when 8 players near each other all talk at once, each player downloads about 0.5 Mbit/s and the host uploads about 4 Mbit/s. The echo guard is a level guess, not an echo canceller: use headphones.
 - Speech-to-text was tested with a synthetic voice. With a real voice in a noisy room, it can mishear words. You can see the words it heard on the screen, and you can type with **Enter**.
 - Browser version: the vale has about 490k triangles. A normal desktop GPU is fine.
