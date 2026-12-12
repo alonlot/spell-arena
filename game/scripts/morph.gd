@@ -285,11 +285,11 @@ func _build_claws() -> void:
 		# in the rest pose (T-pose, palms down) the fingers point out to the side: claws follow them
 		for k in 3:
 			var mi := MeshInstance3D.new()
-			mi.mesh = _claw_mesh(0.24, 0.026, 1.1)
+			mi.mesh = _claw_mesh(0.34, 0.036, 1.15)     # ART: larger, so they read at play distance
 			mi.material_override = mat_horn
 			# body frame: right hand fingers along +X
 			var y := Basis(Vector3(0, 0, 1), -PI / 2.0 * side)          # mesh +Y -> out along the fingers
-			mi.transform = Transform3D(y, Vector3(side * 0.12, 0.015, (k - 1) * 0.028))
+			mi.transform = Transform3D(y, Vector3(side * 0.12, 0.015, (k - 1) * 0.034))
 			h.add_child(mi)
 			claws.append(mi)
 	if fp:
@@ -298,7 +298,7 @@ func _build_claws() -> void:
 			var hand: Node3D = pl.fp_hand(side > 0.0)
 			for k in 3:
 				var mi := MeshInstance3D.new()
-				mi.mesh = _claw_mesh(0.17, 0.018, 1.2)
+				mi.mesh = _claw_mesh(0.2, 0.021, 1.2)
 				mi.material_override = mat_horn
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				hand.add_child(mi)
@@ -327,7 +327,7 @@ func _tick_fp_claws(grow: float) -> void:
 
 
 func _build_horns() -> void:
-	var h := _bone_holder("Head", Vector3(0, 0.12, -0.04))
+	var h := _bone_holder("Head", Vector3(0, 0.05, -0.01))     # ART: at the temples, under a hat's brim
 	if h == null:
 		h = Node3D.new()
 		root.add_child(h)
@@ -335,7 +335,7 @@ func _build_horns() -> void:
 	for side in [1.0, -1.0]:
 		var mi := MeshInstance3D.new()
 		# dark at the root, ivory toward the point, a breath of the element's color
-		mi.mesh = MorphParts.horn(side, 2.7, 0.62, 0.07, Color(0.16, 0.12, 0.1).lerp(c1.darkened(0.5), 0.2),
+		mi.mesh = MorphParts.horn(side, 2.9, 0.8, 0.09, Color(0.16, 0.12, 0.1).lerp(c1.darkened(0.5), 0.2),
 			Color(0.88, 0.82, 0.7).lerp(c3, 0.12))
 		mi.material_override = mat_horn
 		h.add_child(mi)

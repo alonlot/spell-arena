@@ -9,7 +9,9 @@ extends Node3D
 ## Owners drive it with the legacy fields and animate(): windup > 0 = charging (cast or raised weapon),
 ## swing set to 1 = a blow lands, dead_t >= 0 = dead, dead_t = -1 again = alive. Statuses (freeze,
 ## burn, stun, levitate) are read from the parent Actor. New calls: play_cast(), play_swing(),
-## push(dir, force), set_status(t, on), set_weapon(name, enchant_color), is_down().
+## push(dir, force), set_status(t, on), set_weapon(name, enchant_color), is_down(), aim_hold(seconds).
+## While casting, the upper body and the weapon arm aim at look_at_point (RigMod); casts and blows wind up
+## and follow through (lean and twist springs), hits jolt the body, and a body at rest breathes.
 
 const SK := "Armature/Skeleton3D"
 const ANIMS := "res://assets/models/chars/char_anims.glb"
@@ -40,6 +42,8 @@ const PROFILES := {
 const UPPER := ["spine_01", "spine_02", "spine_03", "neck_01", "Head", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r",
 	"lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
 const FINGERS := ["index", "middle", "ring", "pinky", "thumb"]
+## Action clips during which the upper body aims at look_at_point.
+const AIM_ACTS := ["cast_enter", "cast_idle", "cast_shoot", "throw", "bow_aim", "bow_shoot"]
 const KNOCKDOWN_FORCE := 13.0
 const FLY_FORCE := 9.0
 ## Natural speed of each locomotion clip (m/s) for the blend space.
@@ -123,6 +127,14 @@ var loco_scale := 1.0
 var _grip_lh: BoneAttachment3D
 ## Model variant to load instead of the kind's own ("wizard_hood" ...; "" = by kind). Set before adding.
 var variant := ""
+# springs of the upper body: lean (forward +), twist (right shoulder forward +), flinch from hits
+var _sp_lean := 0.0
+var _sp_lean_v := 0.0
+var _sp_twist := 0.0
+var _sp_twist_v := 0.0
+var _sp_flinch := 0.0
+var _sp_flinch_v := 0.0
+var _aim_t := 0.0
 
 
 static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
@@ -169,7 +181,8 @@ func _build() -> void:
 		over["c_robe"] = CharMats.tinted("c_robe", robe)
 		over["c_hat"] = CharMats.tinted("c_hat", robe.darkened(0.1))
 		over["c_robe_trim"] = CharMats.tinted("c_robe_trim", trim.lerp(Color(0.85, 0.7, 0.4), 0.45))
-		over["c_eye"] = CharMats.plain(trim, 0.3, 0.0, trim, 3.0)
+		# eyes: a dark iris with a glint of the wizard's color, not a lamp
+		over["c_eye"] = CharMats.plain(trim.darkened(0.45), 0.12, 0.0, trim, 0.9)
 		over["c_gem"] = CharMats.plain(trim, 0.1, 0.0, trim, 3.0)
 	var scene: PackedScene = load(MODELS % _variant)
 	model = scene.instantiate()
@@ -429,6 +442,7 @@ func set_weapon(weapon_name_s: String, enchant_color := Color(0, 0, 0, 0)) -> vo
 	_enchant_light = null
 	if weapon_name_s == "":
 		mod.fists.clear()
+		mod.weapon_axis = Vector3.ZERO
 		return
 	weapon = Weapons.model(weapon_name_s)
 	var right := _grip_lh == null
@@ -441,6 +455,9 @@ func set_weapon(weapon_name_s: String, enchant_color := Color(0, 0, 0, 0)) -> vo
 		holder.transform = _grip_transform(true)
 	holder.add_child(weapon)
 	_add_meshes(weapon)
+	# the weapon's long axis in the hand bone's space, so a cast can tilt it toward the target
+	mod.weapon_axis = (holder.transform.basis * weapon.transform.basis * Vector3.UP).normalized() if right else Vector3.ZERO
+	mod.weapon_tilt = 0.55 if weapon_name_s == "staff" else 0.25
 	_set_fist("r", right)
 	_set_fist("l", kind == "knight" or profile.get("guard", false) or not right)
 	if enchant_color.a > 0.0:
@@ -487,6 +504,7 @@ func hit(dir: Vector3, color := Color.WHITE) -> void:
 		d = -global_transform.basis.z
 	hit_local = (global_transform.basis.inverse() * d.normalized()).normalized()
 	hit_t = 1.0
+	_sp_flinch_v += 7.5 + randf() * 2.0
 	_flash_t = 0.12
 	_flash_mat.albedo_color = Color(color.r, color.g, color.b, 0.0).lerp(Color(1, 1, 1, 0), 0.4)
 	if kind == "dummy":
@@ -516,8 +534,21 @@ func push(dir: Vector3, force: float) -> void:
 ## Start a cast (for joined players' wizards, whose owner sends no wind-up).
 func play_cast() -> void:
 	_play_act("cast_shoot", false, 0.5)
+	_release_kick()
 	if cast_glow:
 		cast_glow.light_energy = 4.0
+
+
+## Keep the upper body aimed at look_at_point for a while (a beam held on a target).
+func aim_hold(seconds: float) -> void:
+	_aim_t = maxf(_aim_t, seconds)
+
+
+## The spell leaves: the chest snaps forward past rest and springs back, the staff side comes through.
+func _release_kick() -> void:
+	_sp_lean_v += 4.2
+	_sp_twist_v += 3.2
+	_aim_t = maxf(_aim_t, 0.6)
 
 
 ## A weapon blow (same as setting swing to 1).
@@ -694,17 +725,40 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 		hit_t = maxf(0.0, hit_t - dt * 4.0)
 	var hl := Vector3(-hit_local.x, 0, -hit_local.z)    # model space (the model is turned by PI)
 	mod.flinch_axis = Vector3.UP.cross(hl).normalized() if hl.length() > 0.1 else Vector3.RIGHT
-	mod.flinch = sin(hit_t * PI * 0.5) * 0.5 if not frozen else 0.0
+	if not frozen:
+		_tick_springs(dt, want)
+	mod.flinch = _sp_flinch
+	mod.lean = _sp_lean
+	mod.twist = _sp_twist
+	# aim the upper body and the weapon arm while casting (and a moment after), and through a held beam
+	_aim_t = maxf(0.0, _aim_t - dt)
+	var owner_actor := get_parent() as Actor
+	if owner_actor and owner_actor.channeling > 0.0:
+		_aim_t = maxf(_aim_t, 0.2)
+	var casting := _charging or (AIM_ACTS.has(_act) and _act_t < _act_len) or _aim_t > 0.0
+	var aim_ok := casting and look_at_point != Vector3.INF and _kd_t <= 0.0 and want in ["loco", "fall", "land", "levitate"]
+	if not frozen:
+		mod.aim_w = move_toward(mod.aim_w, 1.0 if aim_ok else 0.0, dt * (6.0 if aim_ok else 2.5))
+		mod.arm_w = 0.0 if _grip_lh != null else (0.85 if weapon_name in ["staff", ""] else 0.55)
+		var rest := want == "loco" and absf(_loco_pos) < 0.4 and _act_w < 0.2 and not _charging
+		mod.idle_w = move_toward(mod.idle_w, 1.0 if rest else 0.0, dt * 2.0)
+	else:
+		mod.idle_w = 0.0
 	var look_ok := look_at_point != Vector3.INF and want == "loco" and not frozen
 	mod.look_w = move_toward(mod.look_w, 0.8 if look_ok else 0.0, dt * 3.0)
 	if look_at_point != Vector3.INF:
 		mod.look_point = skeleton.global_transform.affine_inverse() * look_at_point
+		mod.aim_point = mod.look_point
 	mod.cloth = not frozen
 	if cast_glow:
 		var tip := tip_pos()
 		cast_glow.global_position = tip
 		cast_glow.light_energy = lerpf(cast_glow.light_energy, (2.5 + sin(anim * 25.0)) if _charging else 0.4, minf(1.0, dt * 6.0))
 	_finish(dt)
+	if swing > 0.9 and _prev_swing < 0.5 and dead_t < 0.0:
+		# a blow lands: the body follows the weapon through
+		_sp_twist_v += 6.0
+		_sp_lean_v += 2.4
 	_prev_swing = swing
 	_prev_windup = windup
 	swing = maxf(0.0, swing - dt / 0.35)
@@ -746,6 +800,7 @@ func _drive_actions(_dt: float, speed: float, active: bool) -> void:
 		_charging = false
 		if active:
 			_play_act("cast_shoot" if randf() < 0.75 else "throw", false, 0.55)
+			_release_kick()
 			if cast_glow:
 				cast_glow.light_energy = 6.0
 		else:
@@ -759,6 +814,37 @@ func _drive_actions(_dt: float, speed: float, active: bool) -> void:
 			elif melee or weapon_name == "staff":
 				combo = 1 - combo
 				_play_act("sword_a" if combo == 0 else "sword_b", speed < 1.2, 0.75)
+
+
+## Upper-body springs. Targets: a wind-up leans back and turns the staff side away (anticipation);
+## a knight's raised blade turns the shoulders back before the blow. Kicks come from releases, blows, hits.
+func _tick_springs(dt: float, want: String) -> void:
+	var lean_t := 0.0
+	var twist_t := 0.0
+	if _charging:
+		lean_t = -0.08
+		twist_t = -0.2
+	elif kind == "knight" and _act.begins_with("sword") and _act_t < 0.3 and windup > 0.0:
+		twist_t = -0.22
+		lean_t = -0.04
+	if want != "loco":
+		lean_t = 0.0
+		twist_t = 0.0
+	var steps := int(ceil(dt / 0.012))
+	var h := dt / maxf(1.0, float(steps))
+	for _i in steps:
+		_sp_lean_v += ((lean_t - _sp_lean) * 140.0) * h
+		_sp_lean_v *= maxf(0.0, 1.0 - 11.0 * h)
+		_sp_lean += _sp_lean_v * h
+		_sp_twist_v += ((twist_t - _sp_twist) * 120.0) * h
+		_sp_twist_v *= maxf(0.0, 1.0 - 10.0 * h)
+		_sp_twist += _sp_twist_v * h
+		_sp_flinch_v += (-_sp_flinch * 260.0) * h
+		_sp_flinch_v *= maxf(0.0, 1.0 - 13.0 * h)
+		_sp_flinch += _sp_flinch_v * h
+	_sp_lean = clampf(_sp_lean, -0.4, 0.45)
+	_sp_twist = clampf(_sp_twist, -0.5, 0.6)
+	_sp_flinch = clampf(_sp_flinch, -0.25, 0.6)
 
 
 func _gather_statuses() -> Dictionary:
@@ -799,6 +885,16 @@ func _animate_dead(dt: float, st: Dictionary) -> void:
 	mod.hip_yaw = 0.0
 	mod.look_w = 0.0
 	mod.flinch = 0.0
+	mod.aim_w = 0.0
+	mod.idle_w = 0.0
+	mod.lean = 0.0
+	mod.twist = 0.0
+	_sp_lean = 0.0
+	_sp_twist = 0.0
+	_sp_flinch = 0.0
+	_sp_lean_v = 0.0
+	_sp_twist_v = 0.0
+	_sp_flinch_v = 0.0
 	if st.has("freeze") and dead_t < 0.05:
 		tree.set("parameters/ts/scale", 0.0)
 	if _dead_mode == "fly" and dead_t < 1.0:

@@ -6,7 +6,8 @@ class_name CharMats
 const TEX := "res://assets/textures/chars/%s_%s.jpg"
 const WTEX := "res://assets/src/textures/%s/%s_%s.jpg"
 ## Cloth is drawn from both sides (open robes, capes and sleeves).
-const CLOTH := ["c_robe", "c_robe_trim", "c_tabard", "c_trim", "c_cape", "c_hat", "c_dark_cloth", "c_plume", "c_beard", "c_fur", "c_straw",
+const CLOTH := ["c_robe", "c_robe_trim", "c_tabard", "c_trim", "c_cape", "c_hat", "c_dark_cloth", "c_plume", "c_beard", "c_beard_white",
+	"c_beard_dark", "c_fur", "c_straw",
 	"c_rag", "c_rag_red", "c_lich_robe", "c_lich_trim", "c_hood", "c_leaf", "c_socket", "c_ear_in", "c_bat_skin"]
 
 static var _cache := {}
@@ -79,9 +80,12 @@ static func _make(mat_name: String) -> Material:
 		"c_dark_cloth": return pbr("wool", 0.35, Color(0.16, 0.13, 0.12))
 		"c_leather": return pbr("leather", 0.3, Color(0.85, 0.75, 0.7))
 		"c_fur": return pbr("wool", 0.12, Color(0.75, 0.68, 0.6), 1.0)
-		"c_skin": return plain(Color(0.72, 0.53, 0.43), 0.55)
-		"c_beard": return plain(Color(0.6, 0.58, 0.55), 0.95)
-		"c_eye": return plain(Color(0.5, 0.9, 1.0), 0.3, 0.0, Color(0.5, 0.9, 1.0), 6.0)
+		"c_skin": return skin(false)
+		"c_face": return skin(true)
+		"c_beard": return hair(Color(0.78, 0.76, 0.72))
+		"c_beard_white": return hair(Color(1.0, 0.99, 0.95))
+		"c_beard_dark": return hair(Color(0.4, 0.3, 0.22))
+		"c_eye": return plain(Color(0.25, 0.45, 0.6), 0.15, 0.0, Color(0.5, 0.9, 1.0), 0.8)
 		"c_gem": return plain(Color(0.4, 0.8, 1.0), 0.1, 0.0, Color(0.4, 0.8, 1.0), 2.5)
 		"c_brass": return plain(Color(0.86, 0.64, 0.33), 0.3, 1.0)
 		"c_visor": return plain(Color(0.015, 0.015, 0.015), 0.8)
@@ -148,6 +152,49 @@ static func _make(mat_name: String) -> Material:
 			lm.roughness = 0.8
 			return lm
 	return null
+
+
+## Skin of the wizards. face: the painted face (tools/make_face_textures.py, planar UVs on the head);
+## otherwise plain skin in the same tone (hands, neck, the back of the head). A soft rim and a warm
+## backlight stand in for light scattering under the skin.
+static func skin(face: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	if face:
+		m.albedo_texture = tex(TEX % ["face", "diff"])
+		var n := tex(TEX % ["face", "nor_gl"])
+		if n:
+			m.normal_enabled = true
+			m.normal_texture = n
+			m.normal_scale = 0.7
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	else:
+		m.albedo_color = Color8(186, 128, 98)
+	m.roughness = 0.62
+	m.rim_enabled = true
+	m.rim = 0.25
+	m.rim_tint = 0.7
+	m.backlight_enabled = true
+	m.backlight = Color(0.32, 0.1, 0.05)
+	return m
+
+
+## Beards and brows: strands clumped into locks (tools/make_face_textures.py), tinted grey, white or
+## brown. The beard's UVs are metric (one unit is one metre).
+static func hair(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex(TEX % ["hair", "diff"])
+	m.albedo_color = c
+	var n := tex(TEX % ["hair", "nor_gl"])
+	if n:
+		m.normal_enabled = true
+		m.normal_texture = n
+	m.roughness = 0.78
+	m.uv1_scale = Vector3(1.0 / 0.06, 1.0 / 0.12, 1.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.rim_enabled = true
+	m.rim = 0.3
+	m.rim_tint = 0.3
+	return m
 
 
 ## Material swaps for a creature body: tint and trim colors pick the glow of eyes and cracks.
