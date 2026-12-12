@@ -17,10 +17,26 @@ const MODELS := "res://assets/models/chars/%s.glb"
 const LOOPS := ["idle", "idle_sword", "idle_shield", "walk", "jog", "sprint", "jump_loop", "cast_idle", "stun", "levitate", "panic", "crouch_idle"]
 ## Long weapons held upright in the fist; the rest are held like a sword.
 const POLES := ["staff", "spear", "bow"]
-const FULL := ["sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch"]
-const ACTS := ["cast_enter", "cast_idle", "cast_shoot", "throw", "sword_a", "sword_b", "sword_c", "hit_chest", "hit_head", "stagger", "shield_bash", "block", "punch"]
+const FULL := ["sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch", "slam", "roar", "zombie_scratch",
+	"hook", "jab", "leap_start", "leap_land"]
+const ACTS := ["cast_enter", "cast_idle", "cast_shoot", "throw", "sword_a", "sword_b", "sword_c", "hit_chest", "hit_head", "stagger", "shield_bash", "block", "punch",
+	"slam", "roar", "zombie_scratch", "hook", "jab", "bow_aim", "bow_shoot", "leap_start", "leap_land"]
 const BASES := ["loco", "fall", "land", "stun", "levitate", "panic", "knockdown", "get_up", "death", "death_fly",
-	"sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch"]
+	"sword_a", "sword_b", "sword_c", "stagger", "shield_bash", "throw", "punch", "slam", "roar", "zombie_scratch", "hook", "jab",
+	"leap_start", "leap_air", "leap_land", "hover"]
+## Creature bodies on the humanoid skeleton (tools/blender/make_creatures.py) and how they move:
+## loco = [[clip, natural speed m/s], ...] for the blend space; guard = shield arm held up; left = weapon in
+## the left hand; heavy = big pushes do not knock it down; legacy = cast and swing from windup/swing (wizards).
+const PROFILES := {
+	"skeleton": {loco = [["idle_sword", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]], guard = true},
+	"skeleton_archer": {loco = [["idle", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]], left = true},
+	"bone_lord": {loco = [["idle_sword", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]], heavy = true},
+	"lich": {loco = [["hover", 0.0], ["hover", 1.6], ["hover", 4.0], ["hover", 6.6]], legacy = true, heavy = true},
+	"wraith": {loco = [["hover", 0.0], ["hover", 1.6], ["hover", 4.0], ["hover", 6.6]], float = true},
+	"ghoul": {loco = [["zombie_idle", 0.0], ["zombie_walk", 1.3], ["prowl", 4.6], ["prowl", 7.0]]},
+	"golem": {loco = [["idle", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]], heavy = true},
+	"treant": {loco = [["zombie_idle", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]], heavy = true},
+}
 const UPPER := ["spine_01", "spine_02", "spine_03", "neck_01", "Head", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r",
 	"lowerarm_l", "lowerarm_r", "hand_l", "hand_r"]
 const FINGERS := ["index", "middle", "ring", "pinky", "thumb"]
@@ -99,6 +115,12 @@ var _wobble_v := Vector2.ZERO
 var _pivot: Node3D
 var _enchant := Color(0, 0, 0, 0)
 var _enchant_light: OmniLight3D
+## Creature bodies: the profile above (empty for knights and wizards), a full-body state the owner holds
+## (leap_air, get_up, ...; "" = none), the scale the stride speeds are divided by.
+var profile := {}
+var force_base := ""
+var loco_scale := 1.0
+var _grip_lh: BoneAttachment3D
 
 
 static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
@@ -130,7 +152,10 @@ func _build() -> void:
 		_build_dummy()
 		return
 	var over := {}
-	if kind == "knight":
+	profile = PROFILES.get(kind, {})
+	if not profile.is_empty():
+		over = CharMats.creature_overrides(kind, tint, trim)
+	elif kind == "knight":
 		over["c_tabard"] = CharMats.tinted("c_tabard", tint)
 		over["c_cape"] = CharMats.tinted("c_cape", tint.darkened(0.25))
 		over["c_plume"] = CharMats.tinted("c_plume", tint.lightened(0.1))
@@ -157,14 +182,18 @@ func _build() -> void:
 	mod.setup(skeleton)
 	_grip_r = _attach("hand_r", _grip_transform(true))
 	_grip_l = _attach("lowerarm_l", _shield_transform())
-	if kind == "knight":
+	if profile.get("left", false):
+		_grip_lh = _attach("hand_l", _grip_transform(false))
+	if kind == "knight" or profile.get("guard", false):
 		var sh := Mats.model("res://assets/models/kite_shield.glb")
 		sh.scale = Vector3.ONE * 0.75
+		if kind != "knight":
+			CharMats.rust(sh)
 		_grip_l.get_child(0).add_child(sh)
 		shield = sh
 		_add_meshes(sh)
 	set_weapon(weapon_name)
-	if kind != "knight":
+	if kind != "knight" and (profile.is_empty() or profile.get("legacy", false)):
 		cast_glow = OmniLight3D.new()
 		cast_glow.light_color = trim
 		cast_glow.light_energy = 0.4
@@ -251,9 +280,15 @@ static func _anim_node(clip: String, backward := false) -> AnimationNodeAnimatio
 	return a
 
 
-static func _tree_root(idle: String) -> AnimationNodeBlendTree:
-	if _roots.has(idle):
-		return _roots[idle]
+static func _tree_root(idle: String, loco_set: Array = [], guard_on := false) -> AnimationNodeBlendTree:
+	var key := idle if loco_set.is_empty() else idle + "|" + str(loco_set) + str(guard_on)
+	if _roots.has(key):
+		return _roots[key]
+	if loco_set.is_empty():
+		loco_set = []
+		for e in LOCO:
+			loco_set.append([idle if e[0] == "idle" else e[0], e[1]])
+		guard_on = idle == "idle_sword"
 	var root := AnimationNodeBlendTree.new()
 	# base: locomotion and whole-body states
 	var base := AnimationNodeStateMachine.new()
@@ -262,10 +297,11 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	bs.min_space = -7.0
 	bs.max_space = 8.0
 	bs.sync = true
-	for e in LOCO:
-		var clip: String = idle if e[0] == "idle" else e[0]
+	for k in loco_set.size():
+		var e: Array = loco_set[k]
+		var clip: String = e[0]
 		bs.add_blend_point(_anim_node(clip), e[1])
-		if e[1] > 0.0 and e[0] != "sprint":
+		if e[1] > 0.0 and k < loco_set.size() - 1:
 			bs.add_blend_point(_anim_node(clip, true), -e[1])
 	loco.add_node("bs", bs)
 	var lts := AnimationNodeTimeScale.new()
@@ -275,10 +311,13 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	base.add_node("loco", loco)
 	var clips := {fall = "jump_loop", land = "jump_land", stun = "stun", levitate = "levitate", panic = "panic",
 		knockdown = "knockback", get_up = "get_up", death = "death", death_fly = "knockback"}
+	var lib := _library()
 	for s in BASES:
 		if s == "loco":
 			continue
 		var clip2: String = clips.get(s, s)
+		if not lib.has_animation(clip2):
+			clip2 = "idle"
 		var nd := _anim_node(clip2)
 		if s == "get_up":
 			var gt := AnimationNodeBlendTree.new()
@@ -295,7 +334,7 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	# action layer (upper body)
 	var act := AnimationNodeStateMachine.new()
 	for s in ACTS:
-		act.add_node(s, _anim_node(s))
+		act.add_node(s, _anim_node(s if lib.has_animation(s) else "cast_idle"))
 	_connect_all(act, ACTS, 0.15)
 	var t := AnimationNodeStateMachineTransition.new()
 	t.switch_mode = AnimationNodeStateMachineTransition.SWITCH_MODE_AT_END
@@ -319,7 +358,7 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	root.add_node("ts", ts)
 	root.connect_node("upper", 0, "base")
 	root.connect_node("upper", 1, "act")
-	if idle == "idle_sword":
+	if guard_on:
 		# shield bearers keep the shield arm in a guard over everything else
 		var guard := AnimationNodeBlend2.new()
 		guard.filter_enabled = true
@@ -333,7 +372,7 @@ static func _tree_root(idle: String) -> AnimationNodeBlendTree:
 	else:
 		root.connect_node("ts", 0, "upper")
 	root.connect_node("output", 0, "ts")
-	_roots[idle] = root
+	_roots[key] = root
 	return root
 
 
@@ -351,14 +390,17 @@ static func _connect_all(sm: AnimationNodeStateMachine, names: Array, xfade: flo
 func _setup_tree() -> void:
 	tree = AnimationTree.new()
 	tree.add_animation_library("", _library())
-	tree.tree_root = _tree_root("idle_sword" if kind == "knight" else "idle")
+	if profile.is_empty():
+		tree.tree_root = _tree_root("idle_sword" if kind == "knight" else "idle")
+	else:
+		tree.tree_root = _tree_root(String(profile.loco[0][0]), profile.loco, profile.get("guard", false))
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	model.add_child(tree)
 	tree.active = true
 	_base_pb = tree.get("parameters/base/playback")
 	_act_pb = tree.get("parameters/act/playback")
 	tree.set("parameters/upper/blend_amount", 0.0)
-	if kind == "knight":
+	if _has_guard():
 		tree.set("parameters/guard/blend_amount", 1.0)
 	tree.set("parameters/ts/scale", 1.0)
 	_base_pb.start("loco")
@@ -385,17 +427,18 @@ func set_weapon(weapon_name_s: String, enchant_color := Color(0, 0, 0, 0)) -> vo
 		mod.fists.clear()
 		return
 	weapon = Weapons.model(weapon_name_s)
-	var holder: Node3D = _grip_r.get_child(0)
+	var right := _grip_lh == null
+	var holder: Node3D = (_grip_r if right else _grip_lh).get_child(0)
 	if weapon_name_s in POLES:
-		holder.transform = _grip_transform(true, 30.0, 50.0)
+		holder.transform = _grip_transform(right, 30.0, 50.0)
 		if weapon_name_s == "staff":
 			weapon.position.y = 0.1       # hold the staff a little below its middle
 	else:
 		holder.transform = _grip_transform(true)
 	holder.add_child(weapon)
 	_add_meshes(weapon)
-	_set_fist("r", true)
-	_set_fist("l", kind == "knight")
+	_set_fist("r", right)
+	_set_fist("l", kind == "knight" or profile.get("guard", false) or not right)
 	if enchant_color.a > 0.0:
 		_enchant_light = OmniLight3D.new()
 		_enchant_light.light_color = enchant_color
@@ -458,7 +501,7 @@ func push(dir: Vector3, force: float) -> void:
 		var l := global_transform.basis.inverse() * dir
 		_wobble_v += Vector2(l.z, -l.x).normalized() * minf(force, 20.0) * 0.4
 		return
-	if force >= KNOCKDOWN_FORCE and dead_t < 0.0 and _kd_t <= 0.0:
+	if force >= KNOCKDOWN_FORCE * (3.0 if profile.get("heavy", false) else 1.0) and dead_t < 0.0 and _kd_t <= 0.0:
 		_kd_t = 2.4
 		var l2 := global_transform.basis.inverse() * Vector3(dir.x, 0, dir.z)
 		if l2.length() > 0.1:
@@ -503,6 +546,20 @@ func _play_act(clip: String, full: bool, length := -1.0) -> void:
 	var a: Animation = _lib.get_animation(clip) if _lib.has_animation(clip) else null
 	_act_len = length if length > 0.0 else (a.length if a else 0.5)
 	_act_full = full
+
+
+func _has_guard() -> bool:
+	return kind == "knight" or profile.get("guard", false)
+
+
+## Creatures: play an action clip (upper body, or the whole body when standing still if full).
+func play_clip(clip: String, full := false, length := -1.0) -> void:
+	_play_act(clip, full, length)
+
+
+## Creatures: stop the action layer (an aimed bow put down).
+func stop_clip() -> void:
+	_stop_act()
 
 
 func _stop_act() -> void:
@@ -557,11 +614,13 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 		_air_t += dt
 	_land_t = maxf(0.0, _land_t - dt)
 	# swings and casts from the legacy fields
-	if not frozen:
+	if not frozen and (profile.is_empty() or profile.get("legacy", false)):
 		_drive_actions(dt, speed, active)
 	# choose the base state
 	var want := "loco"
-	if _kd_t > 1.55:
+	if force_base != "" and _kd_t <= 0.0 and not st.has("stun"):
+		want = force_base
+	elif _kd_t > 1.55:
 		want = "knockdown"
 	elif _kd_t > 0.0:
 		want = "get_up"
@@ -585,7 +644,8 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 	var fwd := -global_transform.basis.z
 	var right := global_transform.basis.x
 	var hv := Vector3(_vel.x, 0, _vel.z)
-	var sp := speed
+	var sp := speed / loco_scale
+	hv /= loco_scale
 	var lf := hv.dot(fwd)
 	var ls := hv.dot(right)
 	var yaw_t := 0.0
@@ -619,7 +679,7 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 	_act_w = move_toward(_act_w, 1.0 if act_on else 0.0, dt * (7.0 if act_on else 4.0))
 	if not frozen:
 		tree.set("parameters/upper/blend_amount", _act_w)
-		if kind == "knight":
+		if _has_guard():
 			var gw := 0.0 if want in ["knockdown", "get_up", "stun", "stagger", "levitate", "panic"] else 0.85
 			_guard_w = move_toward(_guard_w, gw, dt * 3.0)
 			tree.set("parameters/guard/blend_amount", _guard_w)
@@ -729,7 +789,7 @@ func _animate_dead(dt: float, st: Dictionary) -> void:
 	dead_t += dt
 	_act_w = move_toward(_act_w, 0.0, dt * 5.0)
 	tree.set("parameters/upper/blend_amount", _act_w)
-	if kind == "knight":
+	if _has_guard():
 		_guard_w = move_toward(_guard_w, 0.0, dt * 5.0)
 		tree.set("parameters/guard/blend_amount", _guard_w)
 	mod.hip_yaw = 0.0

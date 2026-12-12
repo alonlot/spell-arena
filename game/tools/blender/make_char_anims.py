@@ -16,6 +16,7 @@ UAL1 = os.path.join(SRC, 'ual1', 'Animation Library[Standard]', 'Unreal Engine',
 UAL2 = os.path.join(SRC, 'ual2', 'Universal Animation Library 2 [Standard]', 'Unreal-Godot', 'UAL2_Standard.glb')
 OUT = os.path.join(ROOT, 'assets', 'models', 'chars')
 FPS = 30
+TAU = math.pi * 2.0
 
 # name: (loop, [(library, clip, speed)], overlay)
 CLIPS = {
@@ -50,6 +51,22 @@ CLIPS = {
     'roll': (False, [(1, 'Roll', 1.0)], None),
     'punch': (False, [(1, 'Punch_Cross', 1.0)], None),
     'crouch_idle': (True, [(1, 'Crouch_Idle_Loop', 1.0)], None),
+    # creatures (skeletons, ghouls, wraiths, golems, treants, liches)
+    'zombie_idle': (True, [(2, 'Zombie_Idle_Loop', 1.0)], None),
+    'zombie_walk': (True, [(2, 'Zombie_Walk_Fwd_Loop', 1.0)], None),
+    'zombie_scratch': (False, [(2, 'Zombie_Scratch', 1.0)], None),
+    'crouch_walk': (True, [(1, 'Crouch_Fwd_Loop', 1.0)], None),
+    'prowl': (True, [(1, 'Sprint_Loop', 1.0)], 'prowl'),
+    'leap_start': (False, [(2, 'NinjaJump_Start', 1.0)], None),
+    'leap_air': (True, [(2, 'NinjaJump_Idle_Loop', 1.0)], None),
+    'leap_land': (False, [(2, 'NinjaJump_Land', 1.0)], None),
+    'hover': (True, [(1, 'Idle_Loop', 1.0)], 'hover'),
+    'bow_aim': (True, [(1, 'Idle_Loop', 1.0)], 'bow'),
+    'bow_shoot': (False, [(1, 'Idle_Loop', 2.4)], 'bow_shoot'),
+    'slam': (False, [(1, 'Idle_Loop', 1.6)], 'slam'),
+    'roar': (False, [(1, 'Idle_Loop', 1.15)], 'roar'),
+    'hook': (False, [(2, 'Melee_Hook', 1.0), (2, 'Melee_Hook_Rec', 1.0)], None),
+    'jab': (False, [(1, 'Punch_Jab', 1.0)], None),
 }
 
 
@@ -126,10 +143,107 @@ def overlay(kind, arm, P, t):
         rot_about(P, descendants(arm, 'neck_01'), q, P['neck_01'].translation.copy())
         q2 = Quaternion(Vector((1, 0, 0)), 0.12)
         rot_about(P, descendants(arm, 'spine_03'), q2, P['spine_03'].translation.copy())
+    elif kind in CREATURE_OVERLAYS:
+        CREATURE_OVERLAYS[kind](arm, P, t)
     elif kind == 'daze':
         # slow head roll on top of the hunched sway
         q = Quaternion(Vector((0, 1, 0)), 0.18 * math.sin(t * 2.6))
         rot_about(P, descendants(arm, 'neck_01'), q, P['neck_01'].translation.copy())
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _bend(arm, P, bone, axis, ang):
+    q = Quaternion(Vector(axis), ang)
+    rot_about(P, descendants(arm, bone), q, P[bone].translation.copy())
+
+
+def _reach(arm, P, side, upper, fore, w):
+    aim_bone(arm, P, 'upperarm_' + side, Vector(upper), w)
+    aim_bone(arm, P, 'lowerarm_' + side, Vector(fore), w)
+
+
+def ov_prowl(arm, P, t):
+    # a beast's lope: the back bent low, arms swinging down to the ground in step with the legs
+    ph = t / (20.0 / 30.0) * TAU
+    _bend(arm, P, 'spine_01', (1, 0, 0), 0.55)
+    _bend(arm, P, 'neck_01', (1, 0, 0), -0.45)
+    for side, s in (('l', 1.0), ('r', -1.0)):
+        sw = math.sin(ph + (0.0 if s > 0 else math.pi))
+        _reach(arm, P, side, (s * 0.25, -0.35 * sw - 0.1, -0.9), (s * 0.15, -0.7 * sw - 0.35, -0.75), 0.85)
+
+
+def ov_hover(arm, P, t):
+    # floating with claws reaching forward, swaying slowly
+    om = TAU / 2.5        # Idle_Loop lasts 2.5 s: the sway loops with it
+    sw = math.sin(t * om)
+    _bend(arm, P, 'spine_01', (1, 0, 0), 0.18 + 0.04 * sw)
+    _bend(arm, P, 'neck_01', (1, 0, 0), 0.12)
+    for side, s in (('l', 1.0), ('r', -1.0)):
+        k = math.sin(t * om + (0.0 if s > 0 else 1.3))
+        _reach(arm, P, side, (s * 0.45, -0.75, -0.35 + 0.08 * k), (s * 0.2, -0.95, -0.05 + 0.12 * k), 0.85)
+    for side in ('l', 'r'):
+        # legs trail back and hang loose
+        aim_bone(arm, P, 'thigh_' + side, Vector((0, 0.35, -1)), 0.7)
+        aim_bone(arm, P, 'calf_' + side, Vector((0, 0.6, -1)), 0.7)
+
+
+def _bow_pose(arm, P, w, pull):
+    # left arm holds the bow out at the target; the right hand draws the string to the chin
+    _bend(arm, P, 'spine_01', (0, 0, 1), 0.5 * w)
+    _bend(arm, P, 'neck_01', (0, 0, 1), -0.45 * w)
+    _reach(arm, P, 'l', (0.25, -1.0, 0.12), (0.18, -1.0, 0.1), w)
+    aim_bone(arm, P, 'upperarm_r', Vector((-0.35, 0.35 + 0.5 * pull, 0.08)), w)
+    el = P['lowerarm_r'].translation
+    chin = P['Head'].translation + Vector((-0.02, -0.12 + 0.2 * (1 - pull), -0.06))
+    aim_bone(arm, P, 'lowerarm_r', chin - el, w)
+
+
+def ov_bow(arm, P, t):
+    _bow_pose(arm, P, 1.0, 1.0)
+
+
+def ov_bow_shoot(arm, P, t):
+    # release: the drawing hand snaps back and opens, then returns to the string
+    pull = 1.0 + 0.35 * math.sin(min(1.0, t / 0.25) * math.pi)
+    _bow_pose(arm, P, 1.0, min(1.3, pull) if t < 0.25 else max(0.2, 1.0 - (t - 0.25) * 2.0))
+
+
+def ov_slam(arm, P, t):
+    # both fists raised overhead, then smashed down in front (impact at ~0.62 s)
+    up = _smooth(t / 0.5)
+    down = _smooth((t - 0.5) / 0.14)
+    back = _smooth((t - 1.05) / 0.4)
+    w = (1.0 - back)
+    bend = (-0.25 * up + 0.85 * down) * w
+    _bend(arm, P, 'spine_01', (1, 0, 0), bend)
+    for side, s in (('l', 1.0), ('r', -1.0)):
+        if down <= 0.0:
+            _reach(arm, P, side, (s * 0.25, 0.15, 1.0), (s * 0.12, 0.35, 1.0), up * w)
+        else:
+            u = Vector((s * 0.25, 0.15, 1.0)).lerp(Vector((s * 0.12, -0.8, -0.45)), down)
+            f = Vector((s * 0.12, 0.35, 1.0)).lerp(Vector((s * 0.05, -0.55, -0.85)), down)
+            _reach(arm, P, side, u, f, w)
+    for side in ('l', 'r'):
+        aim_bone(arm, P, 'thigh_' + side, Vector((0, -0.35, -1)), 0.5 * down * w)
+        aim_bone(arm, P, 'calf_' + side, Vector((0, 0.25, -1)), 0.5 * down * w)
+
+
+def ov_roar(arm, P, t):
+    # chest out, arms flung wide, head thrown back, shaking
+    k = _smooth(t / 0.35) * (1.0 - _smooth((t - 1.6) / 0.45))
+    tr = 0.03 * math.sin(t * 40.0) * k
+    _bend(arm, P, 'spine_01', (1, 0, 0), -0.3 * k)
+    _bend(arm, P, 'neck_01', (1, 0, 0), -0.5 * k + tr)
+    for side, s in (('l', 1.0), ('r', -1.0)):
+        _reach(arm, P, side, (s * 0.85, -0.25, 0.4 + tr), (s * 0.7, -0.45, 0.65), k)
+
+
+CREATURE_OVERLAYS = {'prowl': ov_prowl, 'hover': ov_hover, 'bow': ov_bow, 'bow_shoot': ov_bow_shoot,
+                     'slam': ov_slam, 'roar': ov_roar}
 
 
 def bake(name, loop, parts, kind, tgt, src, lib1, lib2, fbx_fps):

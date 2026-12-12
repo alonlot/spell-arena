@@ -85,6 +85,10 @@ loudness-matches the takes). Generated categories:
 - Voices (wordless): `grunt`, `pain`, `death`, `chant`, `whisper`
 - Interface: `page`, `forged`, `horn`, `fanfare`, `pickup`, `enchant`, `heartbeat`, `fizzle`
 - Ambience loops: `amb_wind`, `amb_forest`, `amb_river`, `amb_torch`, `amb_battle`
+- Creatures (prompts in `game/tools/gen_creature_sfx.py`): `bone_rattle`, `bone_collapse`, `bone_rise`, `ghoul_snarl`,
+  `wraith_wail`, `spider_hiss`, `spider_skitter`, `web_shot`, `acid_spit`, `queen_screech`, `wolf_growl`, `wolf_bite`,
+  `wolf_howl`, `golem_rumble`, `golem_slam`, `slime_squelch`, `bat_screech`, `bat_flap`, `treant_creak`, `boss_roar`,
+  `lich_laugh`
 
 ## Sound effects (CC0), https://opengameart.org
 
@@ -133,3 +137,14 @@ Generated for this game with the ElevenLabs sound generation API (the prompts ar
 - Skeleton, base body mesh and animations: Universal Animation Library and Universal Animation Library 2 by Quaternius (CC0), https://quaternius.com, downloaded from https://opengameart.org. Clips are retargeted and baked into `models/chars/char_anims.glb` by `game/tools/blender/make_char_anims.py`.
 - Armor, robes, hoods, hats, beards, capes and the training dummy are built on that body by `game/tools/blender/make_skinned_chars.py`.
 - Character textures in `textures/chars/` are made by `game/tools/make_char_textures.py` from: ambientCG Chainmail004 (CC0, https://ambientcg.com); Poly Haven poly_wool_herringbone, rough_linen, velour_velvet, brown_leather, hessian_230 (CC0, https://polyhaven.com); steel and dark steel are procedural.
+
+## Creatures
+
+- Humanoid creatures (skeleton warrior and archer, bone lord, lich, wraith, ghoul, golem, treant, bone pile) are built
+  on the same Quaternius UAL2 body and skeleton (CC0) by `game/tools/blender/make_creatures.py`; extra clips (crawl,
+  prowl, leap, hover, bow, slam, roar, hook) are made from the Quaternius clips by `make_char_anims.py`.
+- Beasts (dire wolf, cave bat, spider parts) are modelled in code by `game/tools/blender/make_beasts.py`; no third-party
+  meshes. Slimes are drawn in code (`game/scripts/creature_rig.gd`).
+- Creature materials use the Poly Haven (CC0) textures listed above (white_plaster_rough_01 for bone, metal_plate for
+  rust, rock_face and mossy_rock for stone, bark_brown_02 for bark) and the character textures; fur, chitin patterns,
+  stone cracks, wraith cloth and slime jelly are shaders in `game/scripts/char_mats.gd` and `creature_rig.gd`.
