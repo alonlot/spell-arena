@@ -1521,6 +1521,7 @@ func _build_book_tools(right: VBoxContainer) -> void:
 	book_code.selecting_enabled = true
 	book_code.visible = false
 	book_code.add_theme_font_size_override("font_size", 14)
+	book_code.add_theme_color_override("font_uneditable_color", Color(0.25, 0.14, 0.05))
 	right.add_child(book_code)
 	book_msg = _rich(17)
 	book_msg.add_theme_color_override("default_color", Color(0.3, 0.17, 0.06))

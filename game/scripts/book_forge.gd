@@ -45,9 +45,11 @@ func setup(p: Player, book: Node3D) -> void:
 	_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_glow_mat.no_depth_test = false
 	_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# a glow at the page's edges; the middle stays clear so the ink can be read
 	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 1))
+	g.add_point(0.62, Color(1, 1, 1, 0))
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
 	tex.fill = GradientTexture2D.FILL_RADIAL
@@ -198,7 +200,7 @@ func _process(dt: float) -> void:
 				if _shown_ink >= _ink.length():
 					_shown_ink = 0.0   # the page fills, then a fresh line of ink starts again
 					_ink = _make_ink(_ink)
-			a = 0.32 + 0.12 * sin(_state_t * 5.0)
+			a = 0.5 + 0.2 * sin(_state_t * 5.0)
 			var wrote := int(_shown_words) + int(_shown_ink) != before
 			_scratch_t -= dt
 			if wrote and on_creator and _scratch_t <= 0.0:
@@ -247,11 +249,11 @@ func _write_pages() -> void:
 		"writing":
 			left = "\n\n\nThe forge writes\nyour words:\n\n\"%s\"" % _words.left(int(_shown_words)).left(90)
 			right = _ink.left(int(_shown_ink))
-			ink_col = INK.lerp(_color, 0.35)
+			ink_col = INK.lerp(_color.darkened(0.4), 0.3)
 		"bind":
 			left = "\n\n\nThe page binds:\n\n%s" % _msg
 			right = _ink
-			ink_col = INK.lerp(_color, 0.6)
+			ink_col = INK.lerp(_color.darkened(0.3), 0.55)
 		"fade":
 			var k := clampf(_state_t / 1.6, 0.0, 1.0)
 			left = "\n\n\nThe ink fades.\n\n%s" % _msg.left(120)

@@ -774,7 +774,8 @@ func _view(dt: float) -> void:
 		_book_light.omni_range = 1.2 + ch * 1.5
 	elif weave_color.a > 0.0:
 		_book_light.light_color = weave_color
-		_book_light.light_energy = 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.4
+		# soft: a strong light washes the white pages out and the forge's ink cannot be read
+		_book_light.light_energy = 0.4 + sin(Time.get_ticks_msec() * 0.012) * 0.15
 		if randf() < 0.4:
 			Game.I.vfx.puff(_l_pivot.global_position + Vector3(randf() - 0.5, randf(), randf() - 0.5) * 0.15, weave_color, 0.06, 0.5, Vector3(0, 0.3, 0))
 	else:

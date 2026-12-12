@@ -77,6 +77,7 @@ func _run() -> void:
 	await _shot("bind")
 	await _wait(1.2)
 	g.stop_tutorial(false)
+	g.trade.set_process(false)   # no network game here: keep the offer on screen
 	g.trade._got_offer(7, "Aldric", JSON.stringify(g.presets.holyDome), false)
 	g.show_page(1, false)
 	await _wait(0.6)
@@ -84,6 +85,9 @@ func _run() -> void:
 	g.ui.type_edit.text = "corona temp"
 	await _wait(0.4)
 	await _shot("offer")
+	if OS.get_cmdline_user_args().has("--short"):
+		quit(0)   # --short: only the forge, bind and offer shots
+		return
 	g.close_typebox("")
 	g.trade.incoming.clear()
 	g.trade._refresh()
