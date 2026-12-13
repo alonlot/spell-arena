@@ -170,6 +170,24 @@ func _cast(k: String, at: Vector3) -> void:
 	print("TRAILER t=%.2f cast %s (%s) ok=%s" % [t, sp.name, sp.get("meaning", ""), ok])
 
 
+## Speaks words into the game's real spell flow (on_spoken: the book writes, binds, turns the page, shows
+## the card and casts). The forge server is stood in for by the trailer spell k, ready after secs.
+func _forge_say(words: String, k: String, secs: float) -> void:
+	var g := Game.I
+	g.forge_hook = func(_w: String) -> Dictionary:
+		await get_tree().create_timer(secs).timeout
+		print("TRAILER t=%.2f forged %s" % [t, k])
+		return {spell = _spell(k), source = "claude", ms = secs * 1000.0}
+	if not g.ux_event.is_connected(_on_ux):
+		g.ux_event.connect(_on_ux)
+	g.player.cooldowns.clear()
+	g.on_spoken(words)
+
+
+func _on_ux(what: String, _data: Dictionary) -> void:
+	print("TRAILER t=%.2f ux %s" % [t, what])
+
+
 func _foe(pos: Vector3, opts := {}) -> Enemy:
 	var o := {pos = pos, tier = 1, knight = true}
 	o.merge(opts, true)
@@ -219,9 +237,10 @@ func _shot_village() -> void:
 	]
 
 
-## First person: say a spell, Claude forges it, it is cast.
+## First person: say a spell, the book writes it (the real forge-wait), it binds and is cast.
+## Timed to the narration: "...and the book writes the spell for you. In Latin, of course."
 func _shot_speak() -> void:
-	dur = 6.0
+	dur = 11.0
 	_start("practice", "day")
 	var g := Game.I
 	var d: Vector3 = g.structures.dummy_spots[1]
@@ -230,20 +249,40 @@ func _shot_speak() -> void:
 	g.player.pitch += 0.05
 	_external(false)
 	g.show_page(0, false)
-	_at(0.2, func(): g.ui.ptt("live", "[i]listening ...[/i]"); g.player.book_read = 1.2)
-	_at(1.4, func(): g.ui.ptt("live", "» \"a beam of light from the heavens\""))
-	_at(2.2, func(): g._weave_begin("✧ Weaving \"a beam of light from the heavens\" ...", Color("ffd36b")))
-	_at(3.6, func():
-		g._weave_end()
-		var sp := _spell("beam")
-		g.ui.card(sp, "claude", 5600.0, false)
-		g.ui.ptt("ok", "✦ [b]%s[/b]  [i]%s[/i]" % [sp.name, sp.meaning])
-		_cast("beam", target))
+	_at(0.3, func(): g.ui.ptt("live", "[i]listening ...[/i]"); g.player.book_read = 1.2)
+	_at(1.6, func(): g.ui.ptt("live", "» \"a beam of light from the heavens\""))
+	_at(2.3, func(): _aim(target); _forge_say("a beam of light from the heavens", "beam", 3.6))
 
 
-## Five custom spells at the training dummies (side and close shots).
+## "In my day, a wizard studied for forty years... to cast one small fireball." A sad little orb
+## (forged by Claude from "one very small, sad, slow little fireball") wobbles at a training dummy.
+func _shot_fizzle() -> void:
+	dur = 7.0
+	_start("practice", "day")
+	_external(true)
+	var g := Game.I
+	var d: Vector3 = g.structures.dummy_spots[0]
+	var target := _g(d.x, d.z, 1.1, d.y + 3.0)
+	var to_d := Vector3(d.x, 0, d.z)
+	var hp := _g(d.x + 8.0, d.z + 3.0, 0.0, d.y + 3.0)
+	_place(hp, target)
+	var fwd := (to_d - Vector3(hp.x, 0, hp.z)).normalized()
+	var side := fwd.cross(Vector3.UP)
+	var mid := (hp + target) * 0.5
+	keys = [
+		[0.0, hp - fwd * 3.0 + side * 2.6 + Vector3(0, 2.0, 0), hp + fwd * 2.0 + Vector3(0, 1.4, 0)],
+		[3.6, hp - fwd * 2.2 + side * 2.0 + Vector3(0, 1.8, 0), hp + fwd * 2.5 + Vector3(0, 1.4, 0)],
+		[3.61, mid + side * 5.5 + Vector3(0, 1.4, 0), mid + Vector3(0, 1.1, 0)],
+		[7.0, mid + side * 4.2 + fwd * 1.5 + Vector3(0, 1.3, 0), target + Vector3(0, -0.1, 0)],
+	]
+	_at(0.2, func(): g.player.book_read = 3.5)
+	_at(4.2, func(): _cast("tiny", target))
+
+
+## Four custom spells at the training dummies, on the narration: "Spears of black ice. Burning ravens.
+## A whole galaxy that eats things. ... Fine. Why not." (the paper crane)
 func _shot_montage() -> void:
-	dur = 15.0
+	dur = 10.0
 	_start("practice", "day")
 	_external(true)
 	var g := Game.I
@@ -261,26 +300,52 @@ func _shot_montage() -> void:
 	var side := -(hp - mid).normalized().cross(Vector3.UP)   # toward the open, northern part of the yard
 	keys = [
 		[0.0, hp + side * 5.0 + Vector3(0, 2.2, 3.5), mid + Vector3(0, 1.2, 0)],
-		[3.0, hp + side * 4.0 + Vector3(0, 1.8, 2.0), mid + Vector3(0, 1.2, 0)],
-		[3.01, mid + side * 9.0 + Vector3(-2.0, 2.5, 0), mid + Vector3(0, 1.0, 0)],
-		[6.0, mid + side * 7.5 + Vector3(-4.0, 3.5, 0), mid + Vector3(0, 1.0, 0)],
-		[6.01, hp + Vector3(0, 9.0, 0) + side * 6.0, mid],
-		[9.0, hp + Vector3(0, 12.0, 0) + side * 3.0, mid],
-		[9.01, (hp + mid) * 0.5 + side * 7.0 + Vector3(0, 1.6, 0), mid + Vector3(0, 1.4, 0)],
-		[12.0, (hp + mid) * 0.5 + side * 5.0 + Vector3(0, 2.4, 0), mid + Vector3(0, 1.4, 0)],
-		[12.01, hp + (hp - mid).normalized() * 6.0 + Vector3(0, 2.0, 0), mid + Vector3(0, 1.5, 0)],
-		[15.0, hp + (hp - mid).normalized() * 4.0 + Vector3(0, 2.6, 0), mid + Vector3(0, 1.5, 0)],
+		[2.3, hp + side * 4.2 + Vector3(0, 1.9, 2.3), mid + Vector3(0, 1.2, 0)],
+		[2.31, mid + side * 9.0 + Vector3(-2.0, 2.5, 0), mid + Vector3(0, 1.0, 0)],
+		[3.9, mid + side * 8.2 + Vector3(-3.0, 3.0, 0), mid + Vector3(0, 1.0, 0)],
+		[3.91, hp + Vector3(0, 9.0, 0) + side * 6.0, mid],
+		[7.5, hp + Vector3(0, 12.0, 0) + side * 3.0, mid],
+		[7.51, hp + (hp - mid).normalized() * 6.0 + Vector3(0, 2.0, 0), mid + Vector3(0, 1.5, 0)],
+		[10.0, hp + (hp - mid).normalized() * 4.5 + Vector3(0, 2.5, 0), mid + Vector3(0, 1.5, 0)],
 	]
-	_at(0.4, func(): _cast("spear", tg.call(0)))
-	_at(3.4, func(): _cast("ravens", tg.call(1)))
-	_at(6.3, func(): _cast("galaxy", mid + Vector3(0, 0.5, 0)))
-	_at(9.3, func(): _cast("whip", tg.call(2)))
-	_at(12.3, func(): _cast("crane", tg.call(3)))
+	_at(0.3, func(): _cast("spear", tg.call(0)))
+	_at(2.45, func(): _cast("ravens", tg.call(1)))
+	_at(4.1, func(): _cast("galaxy", mid + Vector3(0, 0.5, 0)))
+	_at(7.7, func(): _cast("crane", tg.call(3)))
 
 
-## The newer kinds: a mirror shield against wizards, a spectral legion, a veil of shadow, wings.
+## "You may ask for a thousand swords. The book will give you twenty-four." The real forge made
+## Mille Gladii Sacri (Thousand Holy Swords): 24 homing blades. First person while it is spoken and
+## written, then from behind as the blades find a squad of knights.
+func _shot_swords() -> void:
+	dur = 10.5
+	_start("practice", "day")
+	var g := Game.I
+	var hp := _g(-2.0, -46.0, 0.0, 12.0)
+	var fdir := Vector3(0, 0, -1)
+	_place(hp, hp + fdir * 10.0 + Vector3(0, 1.0, 0))
+	for i in 6:
+		var fp := hp + fdir * (15.0 + (i % 2) * 2.5) + Vector3(-5.0 + i * 2.0, 0, 0)
+		_foe(_g(fp.x, fp.z, 0.0, 12.0))
+	_external(false)
+	g.show_page(0, false)
+	var words := "a thousand divine swords, homing to my enemies"
+	_at(0.3, func(): g.ui.ptt("live", "[i]listening ...[/i]"); g.player.book_read = 1.2)
+	_at(1.3, func(): g.ui.ptt("live", "» \"%s\"" % words))
+	_at(1.9, func(): _aim(hp + fdir * 14.0 + Vector3(0, 1.0, 0)); _forge_say(words, "swords", 3.2))
+	_at(5.5, func(): _external(true))
+	keys = [
+		[0.0, hp + Vector3(1.6, 2.4, 3.2), hp + fdir * 12.0 + Vector3(0, 1.0, 0)],
+		[5.5, hp + Vector3(1.6, 2.4, 3.2), hp + fdir * 12.0 + Vector3(0, 1.0, 0)],
+		[8.0, hp + Vector3(2.4, 3.2, 1.0), hp + fdir * 14.0 + Vector3(0, 1.0, 0)],
+		[10.5, hp + fdir * 5.0 + Vector3(5.5, 3.0, 0), hp + fdir * 15.5 + Vector3(0, 1.0, 0)],
+	]
+
+
+## The newer kinds, on the narration: "Shields that throw spells back. Copies of yourself, to confuse
+## your enemies. Creatures that fight for you. Wings, if you must."
 func _shot_kinds() -> void:
-	dur = 13.0
+	dur = 10.5
 	_start("practice", "day")
 	_external(true)
 	var g := Game.I
@@ -294,43 +359,49 @@ func _shot_kinds() -> void:
 	var side := Vector3(1, 0, 0)
 	keys = [
 		[0.0, hp + side * 4.5 + Vector3(0, 1.8, 3.0), hp + fdir * 6.0 + Vector3(0, 1.2, 0)],
-		[3.2, hp + side * 3.5 + Vector3(0, 2.0, 1.8), hp + fdir * 6.0 + Vector3(0, 1.2, 0)],
-		[3.21, hp + side * -6.0 + Vector3(0, 3.0, -3.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
-		[6.4, hp + side * -5.0 + Vector3(0, 4.0, -1.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
-		[6.41, hp + side * 7.0 + Vector3(0, 2.2, -6.0), hp + Vector3(0, 1.0, 0)],
-		[9.6, hp + side * 6.0 + Vector3(0, 2.8, -4.0), hp + Vector3(0, 1.0, 0)],
-		[9.61, hp + side * 5.0 + Vector3(0, 1.4, 2.5), hp + Vector3(0, 2.4, 0)],
-		[13.0, hp + side * 4.0 + Vector3(0, 3.5, 4.5), hp + Vector3(0, 4.0, -2.0)],
+		[2.5, hp + side * 3.8 + Vector3(0, 2.0, 2.0), hp + fdir * 6.0 + Vector3(0, 1.2, 0)],
+		[2.51, hp + side * -6.0 + Vector3(0, 3.0, -3.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
+		[5.9, hp + side * -5.0 + Vector3(0, 4.0, -1.0), hp + fdir * 9.0 + Vector3(0, 0.8, 0)],
+		[5.91, hp + side * 7.0 + Vector3(0, 2.2, -6.0), hp + Vector3(0, 1.0, 0)],
+		[8.0, hp + side * 6.2 + Vector3(0, 2.6, -4.5), hp + Vector3(0, 1.0, 0)],
+		[8.01, hp + side * 5.0 + Vector3(0, 1.4, 2.5), hp + Vector3(0, 2.4, 0)],
+		[10.5, hp + side * 4.0 + Vector3(0, 3.5, 4.5), hp + Vector3(0, 4.0, -2.0)],
 	]
-	_at(0.3, func(): _cast("mirror", hp + fdir * 10.0 + Vector3(0, 1, 0)))
-	_at(3.5, func(): _cast("legion", hp + fdir * 10.0))
-	_at(6.7, func(): _cast("veil", hp + fdir * 10.0))
-	_at(9.8, func(): _cast("phoenix", hp + fdir * 12.0 + Vector3(0, 2, 0)))
-	_at(10.6, func(): Input.action_press("jump"))
-	_at(12.4, func(): Input.action_release("jump"))
+	_at(0.2, func(): _cast("mirror", hp + fdir * 10.0 + Vector3(0, 1, 0)))
+	_at(2.65, func(): _cast("legion", hp + fdir * 10.0))
+	_at(6.05, func(): _cast("wolves", hp + fdir * 10.0))
+	_at(8.1, func(): _cast("phoenix", hp + fdir * 12.0 + Vector3(0, 2, 0)))
+	_at(8.6, func(): Input.action_press("jump"))
+	_at(10.3, func(): Input.action_release("jump"))
 
 
-## Battle at the castle gate: knights and wizards charge, a meteor falls.
+## "Bring your friends. They can hear you when you are close. A pity, because you will scream."
+## Three friendly wizards beside the player at the castle gate; knights charge; a meteor at "scream".
 func _shot_battle() -> void:
-	dur = 8.0
+	dur = 7.0
 	_start("battle", "day")
 	_external(true)
+	var g := Game.I
 	var gate := _g(0.0, -30.0, 0.0, 14.0)
 	_place(gate + Vector3(0, 0, -1.0), gate + Vector3(0, 1.0, 20.0))
+	for i in 3:
+		var fx: float = [-3.0, 2.6, 5.2][i]
+		_foe(_g(gate.x + fx, gate.z - 0.5 - (i % 2) * 1.2, 0.0, 30.0), {team = 0, knight = false, tier = 1, kit = g.kits[0][i % g.kits[0].size()]})
 	for i in 9:
 		var x := -9.0 + i * 2.3 + randf_range(-0.6, 0.6)
-		var z := -2.0 + randf_range(-3.0, 3.0) + (i % 3) * 2.0
+		var z := 8.0 + randf_range(-3.0, 3.0) + (i % 3) * 2.0
 		if i % 3 == 2:
-			_foe(_g(x, z, 0.0, 30.0), {knight = false, tier = 0, kit = Game.I.kits[0][i % Game.I.kits[0].size()]})
+			_foe(_g(x, z, 0.0, 30.0), {knight = false, tier = 0, kit = g.kits[0][i % g.kits[0].size()]})
 		else:
 			_foe(_g(x, z, 0.0, 30.0))
 	keys = [
-		[0.0, gate + Vector3(-9.0, 5.5, -3.0), gate + Vector3(0, 0.5, 18.0)],
-		[8.0, gate + Vector3(-6.0, 3.2, 3.5), gate + Vector3(0, 0.5, 18.0)],
+		[0.0, gate + Vector3(-1.0, 2.6, -6.5), gate + Vector3(1.0, 1.4, 4.0)],
+		[3.6, gate + Vector3(-2.5, 3.2, -5.0), gate + Vector3(0.5, 1.2, 8.0)],
+		[3.61, gate + Vector3(-9.0, 5.5, -3.0), gate + Vector3(0, 0.5, 18.0)],
+		[7.0, gate + Vector3(-7.0, 4.0, 1.5), gate + Vector3(0, 0.5, 18.0)],
 	]
 	_at(1.0, func(): _cast("ravens", gate + Vector3(-2, 1.2, 14.0)))
-	_at(3.0, func(): _cast("meteor", gate + Vector3(0, 0, 22.0)))
-	_at(5.6, func(): _cast("whip", gate + Vector3(3, 1.0, 11.0)))
+	_at(4.3, func(): _cast("meteor", gate + Vector3(0, 0, 20.0)))
 
 
 ## Night in the village: a lantern wisp and fire light the street.
@@ -421,9 +492,10 @@ func _shot_dungeon() -> void:
 	g.dungeon._activate(r)
 	_external(false)
 	g.ui.visible = false
-	_at(1.0, func(): _cast("lantern", c + Vector3(0, 2.0, 0)))
-	_at(2.6, func(): _cast("galaxy", c + Vector3(0, 0.8, 0)))
-	_at(5.2, func(): _cast("whip", c + Vector3(1.5, 1.0, 0)))
+	# "...go down into the crypts. Take a light. Take two."
+	_at(1.8, func(): _cast("whip", c + Vector3(1.5, 1.0, 0)))
+	_at(5.0, func(): _cast("lantern", c + Vector3(0, 2.0, 0)))
+	_at(6.6, func(): _cast("lantern", c + Vector3(-2.5, 2.2, 1.5)))
 
 
 ## Dusk: the castle, a last great spell.

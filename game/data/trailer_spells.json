@@ -3522,5 +3522,478 @@
   },
   "createdAt": 1797072184984,
   "meaning": "Legion of Bones"
+ },
+ "swords": {
+  "name": "Mille Gladii Sacri",
+  "meaning": "Thousand Holy Swords",
+  "flavor": "A thousand blades of pale light wake at once and turn toward the unrighteous. None of them miss.",
+  "incantation": "a thousand divine swords homing to my enemies",
+  "element": "holy",
+  "colors": [
+   "#fff1b8",
+   "#d9b45a"
+  ],
+  "vfx": {
+   "intensity": 1.4,
+   "trail": "sparks",
+   "sky": "golden",
+   "sfx": "choir",
+   "core": "crystal",
+   "impact": "burst",
+   "density": 1.3,
+   "trailLength": 1.6,
+   "glow": 1.6,
+   "accent": "#fffdf2",
+   "charge": 0.8,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "star",
+     "motion": "implode",
+     "count": 60,
+     "life": 0.6,
+     "speed": 6,
+     "spread": 0.5,
+     "radius": 2.5,
+     "size": [
+      0.12,
+      0.03
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 4,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "spark",
+     "motion": "trail",
+     "rate": 70,
+     "life": 0.5,
+     "speed": 1,
+     "spread": 0.3,
+     "radius": 0.3,
+     "size": [
+      0.1,
+      0.02
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 3,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "mote",
+     "motion": "orbit",
+     "rate": 30,
+     "life": 0.8,
+     "speed": 3,
+     "spread": 0.5,
+     "radius": 0.6,
+     "size": [
+      0.06,
+      0.02
+     ],
+     "colors": [
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 5,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 2,
+      "range": 4
+     }
+    },
+    {
+     "phase": "impact",
+     "kind": "shard",
+     "motion": "fountain",
+     "count": 50,
+     "life": 1.2,
+     "speed": 9,
+     "spread": 0.8,
+     "radius": 0.3,
+     "size": [
+      0.16,
+      0.05
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": 5,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 6,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto",
+     "light": {
+      "energy": 4,
+      "range": 8
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c2, c1, smoothstep(0.2, 0.9, fres)) * (0.85 + 0.3 * stripes(p.y * 7.0 + t * 4.0, 3.0))",
+    "alpha": "0.9 + 0.1 * fres",
+    "glow": "1.4 + 2.2 * fres + 0.4 * pulse(t, 2.0)",
+    "distort": "0.05 * sin(p.y * 12.0 + t * 6.0)"
+   },
+   "form": [
+    {
+     "prim": "blade",
+     "pos": [
+      0,
+      0,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.35,
+      1.1,
+      0.12
+     ],
+     "color": "c1",
+     "material": "core",
+     "spin": 0.5
+    },
+    {
+     "prim": "ring",
+     "pos": [
+      0,
+      0.35,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": 0.35,
+     "color": "c3",
+     "material": "glass",
+     "spin": 2
+    }
+   ]
+  },
+  "manaCost": 74,
+  "cooldown": 12,
+  "power": 174,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#fff1b8",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 24,
+    "spread": 360,
+    "speed": 22,
+    "size": 0.5,
+    "damage": 5,
+    "gravity": 0,
+    "homing": 0.9,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 4,
+    "knockback": 6,
+    "path": "straight",
+    "shape": "blade",
+    "trail": true,
+    "status": null,
+    "onHit": [],
+    "onExpire": []
+   }
+  ],
+  "sound": {
+   "cast": "a rising choir of bells as a thousand steel blades are drawn from their scabbards at once",
+   "impact": "bright ringing clang and chime of many blades striking metal",
+   "flight": "many blades whistling through air with soft silver chimes"
+  },
+  "cast_anim": {
+   "style": "raise",
+   "duration": 1.2
+  },
+  "createdAt": 1797146009982
+ },
+ "tiny": {
+  "name": "Globulus Tristis",
+  "meaning": "Sad Little Orb",
+  "flavor": "It was meant to be a fireball. It tried its best. It is very sorry about the smoke.",
+  "incantation": "one very small, sad, slow little fireball",
+  "element": "fire",
+  "colors": [
+   "#e0703a",
+   "#7a3a2a"
+  ],
+  "vfx": {
+   "intensity": 0.6,
+   "trail": "smoke",
+   "sky": "none",
+   "sfx": "crackle",
+   "core": "soft",
+   "impact": "burst",
+   "density": 0.5,
+   "trailLength": 0.8,
+   "glow": 0.7,
+   "accent": "#ffd08a",
+   "charge": 0.2,
+   "layers": [
+    {
+     "phase": "cast",
+     "kind": "ember",
+     "motion": "burst",
+     "count": 6,
+     "life": 0.6,
+     "speed": 1.2,
+     "spread": 0.4,
+     "radius": 0.3,
+     "size": [
+      0.08,
+      0.03
+     ],
+     "colors": [
+      "c1",
+      "c3"
+     ],
+     "alpha": 1,
+     "fade": "linear",
+     "gravity": -1,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "smoke",
+     "motion": "trail",
+     "rate": 14,
+     "life": 1.4,
+     "speed": 0.3,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.25,
+      0.6
+     ],
+     "colors": [
+      "#6a5a52",
+      "c2"
+     ],
+     "alpha": 0.35,
+     "fade": "late",
+     "gravity": 0,
+     "drag": 1,
+     "turbulence": 0.6,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto"
+    },
+    {
+     "phase": "flight",
+     "kind": "ember",
+     "motion": "fall",
+     "rate": 8,
+     "life": 0.9,
+     "speed": 0.4,
+     "spread": 0.6,
+     "radius": 0.3,
+     "size": [
+      0.05,
+      0.02
+     ],
+     "colors": [
+      "c1"
+     ],
+     "alpha": 1,
+     "fade": "flicker",
+     "gravity": 2,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 2,
+     "blend": "add",
+     "orient": "auto"
+    },
+    {
+     "phase": "impact",
+     "kind": "ash",
+     "motion": "fountain",
+     "count": 14,
+     "life": 1.1,
+     "speed": 1.8,
+     "spread": 0.5,
+     "radius": 0.3,
+     "size": [
+      0.12,
+      0.06
+     ],
+     "colors": [
+      "#8a7a6a",
+      "c2"
+     ],
+     "alpha": 0.6,
+     "fade": "linear",
+     "gravity": 3,
+     "drag": 1,
+     "turbulence": 0,
+     "spin": 0,
+     "glow": 1.5,
+     "blend": "alpha",
+     "orient": "auto",
+     "light": {
+      "energy": 1,
+      "range": 3
+     }
+    }
+   ],
+   "surface": {
+    "color": "mix(c2, c1, smoothstep(0.2, 0.9, r + 0.3 * fbm(p * 3.0 + vec3(0, t * 0.8, 0))))",
+    "glow": "0.7 + 1.2 * fres + 0.2 * pulse(t, 0.8)",
+    "distort": "0.12 * noise(p * 4.0 + t * 0.5)"
+   }
+  },
+  "manaCost": 10,
+  "cooldown": 0.8,
+  "power": 6,
+  "effects": [
+   {
+    "type": "projectile",
+    "color": "#e0703a",
+    "delay": 0,
+    "repeat": 1,
+    "interval": 0.25,
+    "count": 1,
+    "spread": 0,
+    "speed": 6,
+    "size": 0.45,
+    "damage": 4,
+    "gravity": 0.3,
+    "homing": 0,
+    "bounces": 0,
+    "pierce": false,
+    "lifetime": 3,
+    "knockback": 2,
+    "path": "straight",
+    "shape": "orb",
+    "trail": true,
+    "status": null,
+    "onHit": [
+     {
+      "type": "explosion",
+      "color": "#e0703a",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "fire",
+      "at": "aim",
+      "radius": 1.2,
+      "damage": 2,
+      "knockback": 3,
+      "status": null
+     }
+    ],
+    "onExpire": [
+     {
+      "type": "explosion",
+      "color": "#e0703a",
+      "delay": 0,
+      "repeat": 1,
+      "interval": 0.25,
+      "style": "fire",
+      "at": "aim",
+      "radius": 0.8,
+      "damage": 0,
+      "knockback": 0,
+      "status": null
+     }
+    ]
+   }
+  ],
+  "sound": {
+   "cast": "a small sigh and a damp match sputtering out",
+   "impact": "tiny wet fizzle and a soft, apologetic pop",
+   "flight": "faint wobbly crackle with a drooping whistle"
+  },
+  "cast_anim": {
+   "style": "push",
+   "duration": 0.6,
+   "keys": [
+    {
+     "t": 0,
+     "arm": {
+      "pitch": 0.4,
+      "yaw": 0,
+      "roll": 0
+     },
+     "staff": {
+      "pitch": 0,
+      "yaw": 0,
+      "roll": 0
+     },
+     "body": {
+      "lean": 0.05,
+      "twist": 0
+     },
+     "ease": "out"
+    },
+    {
+     "t": 1,
+     "arm": {
+      "pitch": 0.1,
+      "yaw": 0,
+      "roll": 0
+     },
+     "staff": {
+      "pitch": 0,
+      "yaw": 0,
+      "roll": 0
+     },
+     "body": {
+      "lean": 0.15,
+      "twist": 0
+     },
+     "ease": "inout"
+    }
+   ]
+  },
+  "createdAt": 1797146039790
  }
 }

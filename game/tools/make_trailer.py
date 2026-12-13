@@ -18,26 +18,34 @@ CINZEL = os.path.join(GAME, 'assets/fonts/Cinzel.ttf')
 GARAMOND = os.path.join(GAME, 'assets/fonts/EBGaramond.ttf')
 MUSIC = os.path.join(GAME, 'assets/music/boss_fantasy_choir_3.ogg')
 
-# shot, seconds, captions: (start, end, text, kind) with kind "title" | "line" | "name:<meaning>"
+# The narrator: an old wizard by the fire (ElevenLabs text-to-speech, one file per line in
+# tools/trailer_voice/<voice>_<line>.mp3; the lines are in tools/trailer_voice/lines.json).
+VOICE_DIR = os.path.join(GAME, 'tools/trailer_voice')
+VOICE = os.environ.get('TRAILER_VOICE', 'george')
+NARR_AT = 0.5   # a line starts this far into its shot
+
+# shot, seconds, captions, narration line: captions are (start, end, text, kind) with kind
+# "line" | "name:<meaning>"; times are in the shot (the narration's word times are in the comments)
 SHOTS = [
-    ('vale', 7.0, [(2.0, 6.6, 'Every wizard needs a spell.', 'line')]),
-    ('village', 4.5, []),
-    ('speak', 6.0, [(0.3, 2.1, 'Say any spell.', 'line'), (2.3, 3.9, 'Claude forges it.', 'line'), (4.1, 5.9, 'Cast it.', 'line')]),
-    ('montage', 15.0, [(0.9, 2.9, 'Hasta Glaciei Nigri', 'name:Spear of Black Ice'),
-                       (3.9, 5.9, 'Corvi Ardentes', 'name:Burning Ravens'),
-                       (6.8, 8.8, 'Galaxia Vorax', 'name:Devouring Galaxy'),
-                       (9.8, 11.8, 'Flagellum Fulminis', 'name:Lightning Whip'),
-                       (12.8, 14.8, 'Grus Chartacea', 'name:Paper Crane')]),
-    ('kinds', 13.0, [(0.8, 3.0, 'Clipeus Speculi', 'name:Mirror Shield'),
-                     (4.0, 6.2, 'Legio Spectralis', 'name:Spectral Legion'),
-                     (7.2, 9.4, 'Velum Umbrae', 'name:Veil of Shadow'),
-                     (10.3, 12.8, 'Ala Phoenicis', 'name:Wing of the Phoenix')]),
-    ('battle', 8.0, [(0.6, 3.4, 'Defend the castle.', 'line')]),
-    ('night', 6.0, [(0.6, 3.4, 'Light up the night.', 'line')]),
-    ('dungeon', 8.0, [(0.6, 3.6, 'Delve into the crypts.', 'line')]),
-    ('finale', 7.0, []),
+    ('vale', 7.0, [], 'vale'),                     # Ahh. Another apprentice. Sit, sit. Mind the cat.
+    ('fizzle', 7.0, [(4.4, 6.9, 'Globulus Tristis', 'name:Sad Little Orb')], 'village'),   # ...one small fireball@5.9
+    ('speak', 11.0, [], 'speak'),                  # the card in the game shows the name; In Latin@6.3
+    ('montage', 10.0, [(0.5, 2.2, 'Hasta Glaciei Nigri', 'name:Spear of Black Ice'),
+                       (2.6, 3.8, 'Corvi Ardentes', 'name:Burning Ravens'),
+                       (4.3, 7.0, 'Galaxia Vorax', 'name:Devouring Galaxy'),
+                       (7.9, 9.9, 'Grus Chartacea', 'name:Paper Crane')], 'montage'),
+    ('swords', 10.5, [(5.8, 9.0, 'Mille Gladii Sacri', 'name:Thousand Holy Swords (24)')], 'swords'),   # twenty-four@6.1
+    ('kinds', 10.5, [(0.4, 2.4, 'Clipeus Speculi', 'name:Mirror Shield'),
+                     (2.8, 5.8, 'Legio Spectralis', 'name:Spectral Legion'),
+                     (6.2, 7.9, 'Lupi Umbrae', 'name:Shadow Wolves'),
+                     (8.3, 10.4, 'Ala Phoenicis', 'name:Wing of the Phoenix')], 'kinds'),
+    ('ctf', 11.0, [], 'ctf'),
+    ('battle', 7.0, [], 'battle'),                 # scream@5.9
+    ('dungeon', 8.0, [], 'dungeon'),               # Take a light@5.3, Take two@6.8
+    ('finale', 7.0, [], None),
 ]
-END_CARD = 5.5
+END_NARR = [('finale', 0.5), ('cat', 6.2)]   # over the end card: "Spell Arena. Speak... and it is so." / the cat
+END_CARD = 8.5
 FADE = 0.3
 
 
@@ -78,9 +86,25 @@ def captions(caps):
     return out
 
 
+def voice_file(line):
+    return os.path.join(VOICE_DIR, f'{VOICE}_{line}.mp3')
+
+
+def duration(path):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path],
+                       capture_output=True, text=True, check=True)
+    return float(r.stdout.strip())
+
+
 def edit(out):
     parts = []
-    for shot, dur, caps in SHOTS:
+    narr = []   # (absolute start, file)
+    at = 0.0
+    shots = [s for s in SHOTS if os.path.exists(os.path.join(out, s[0] + '.avi'))]
+    for shot, dur, caps, line in SHOTS:
+        if (shot, dur, caps, line) not in shots:
+            print('TRAILER no clip for', shot, '(left out)', flush=True)
+    for shot, dur, caps, line in shots:
         src = os.path.join(out, shot + '.avi')
         seg = os.path.join(out, shot + '_cut.mp4')
         vf = [f'scale={W}:{H}:flags=lanczos', f'fps={FPS}', f'trim=0:{dur}', 'setpts=PTS-STARTPTS',
@@ -90,13 +114,18 @@ def edit(out):
                         '-c:v', 'libx264', '-crf', '18', '-preset', 'medium', '-pix_fmt', 'yuv420p',
                         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', seg], check=True)
         parts.append(seg)
-    # end card: title on black
+        if line:
+            narr.append((at + NARR_AT, voice_file(line)))
+        at += dur
+    # end card: title on black, the narrator says the name and the last line
     card = os.path.join(out, 'end_cut.mp4')
     d = END_CARD
+    for line, t0 in END_NARR:
+        narr.append((at + t0, voice_file(line)))
     vf = ','.join([
-        f"drawtext=fontfile='{CINZEL}':text='SPELL ARENA':fontsize=110:fontcolor=0xf4e4bc:alpha='{alpha(0.4, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.36",
-        f"drawtext=fontfile='{GARAMOND}':text='{esc('Speak it. Claude forges it. Cast it.')}':fontsize=40:fontcolor=0xd8c8a0:alpha='{alpha(1.2, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.36+150",
-        f"drawtext=fontfile='{GARAMOND}':text='{esc('The named spells in this video were forged by Claude from short phrases.')}':fontsize=24:fontcolor=0x9a8a70:alpha='{alpha(2.0, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.88",
+        f"drawtext=fontfile='{CINZEL}':text='SPELL ARENA':fontsize=110:fontcolor=0xf4e4bc:alpha='{alpha(0.5, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.34",
+        f"drawtext=fontfile='{GARAMOND}':text='{esc('Speak... and it is so.')}':fontsize=44:fontcolor=0xd8c8a0:alpha='{alpha(3.2, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.34+150",
+        f"drawtext=fontfile='{GARAMOND}':text='{esc('The named spells in this video were forged by Claude from short phrases.')}':fontsize=24:fontcolor=0x9a8a70:alpha='{alpha(4.0, d - 0.2, 0.8)}':x=(w-text_w)/2:y=h*0.88",
     ])
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=0x080604:s={W}x{H}:r={FPS}:d={d}',
                     '-f', 'lavfi', '-i', f'anullsrc=r=48000:cl=stereo', '-t', str(d), '-vf', vf,
@@ -108,12 +137,27 @@ def edit(out):
             f.write(f"file '{p}'\n")
     body = os.path.join(out, 'body.mp4')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-c', 'copy', body], check=True)
-    total = sum(s[1] for s in SHOTS) + END_CARD
+    total = at + END_CARD
+    # the narration: every line at its time, a little warmth of a small stone room
+    voice = os.path.join(out, 'narration.wav')
+    ins, fc, labels = [], [], []
+    for k, (t0, f) in enumerate(narr):
+        ins += ['-i', f]
+        ms = int(t0 * 1000)
+        fc.append(f'[{k}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={ms}|{ms}[n{k}]')
+        labels.append(f'[n{k}]')
+    fc.append(''.join(labels) + f'amix=inputs={len(labels)}:normalize=0,apad=whole_dur={total},'
+              f'aecho=0.9:0.6:35|70:0.14|0.07,volume=1.25[v]')
+    subprocess.run(['ffmpeg', '-v', 'error', '-y'] + ins + ['-filter_complex', ';'.join(fc), '-map', '[v]',
+                    '-t', str(total), voice], check=True)
     final = os.path.join(out, 'spell_arena_trailer.mp4')
-    # music over the game sound (the game sound a little lower, so the choir carries the cut)
-    fc = (f"[1:a]atrim=0:{total},asetpts=PTS-STARTPTS,volume=0.9,afade=in:0:d=1.5,afade=out:st={total - 4}:d=4[m];"
-          f"[0:a]volume=0.75[g];[g][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', body, '-i', MUSIC, '-filter_complex', fc,
+    # music and game sound go down while the old wizard speaks (sidechain on the narration)
+    fc = (f"[1:a]atrim=0:{total},asetpts=PTS-STARTPTS,volume=0.75,afade=in:0:d=1.5,afade=out:st={total - 4}:d=4[m];"
+          f"[0:a]volume=0.65[g];[g][m]amix=inputs=2:duration=first:normalize=0[bed];"
+          f"[2:a]asplit=2[v1][v2];"
+          f"[bed][v1]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=450:makeup=1[duck];"
+          f"[duck][v2]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000[a]")
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', body, '-i', MUSIC, '-i', voice, '-filter_complex', fc,
                     '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', final], check=True)
     print('TRAILER', final, f'{total:.1f} s')
 
@@ -125,7 +169,7 @@ def main():
     if '--only' in sys.argv:
         only = sys.argv[sys.argv.index('--only') + 1].split(',')
     if '--edit' not in sys.argv:
-        for shot, dur, _ in SHOTS:
+        for shot, dur, _, _ in SHOTS:
             avi = os.path.join(out, shot + '.avi')
             if (only and shot in only) or (not only and not os.path.exists(avi)):
                 render(out, shot, dur)

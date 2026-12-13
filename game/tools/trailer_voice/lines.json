@@ -1,0 +1,20 @@
+{
+ "model": "eleven_v3 (ElevenLabs text-to-speech)",
+ "voices": {
+  "george": "JBFqnCBsd6RMkjVDRZzb",
+  "bill": "pqHfZKP75CvOlQylNhV4"
+ },
+ "lines": {
+  "vale": "[slowly] Ahh. Another apprentice. [chuckles] Sit, sit. Mind the cat.",
+  "village": "In my day, a wizard studied for forty years... to cast one small fireball.",
+  "speak": "Now? You just say what you want, and the book writes the spell for you. [sighs] In Latin, of course. Latin makes everything sound important.",
+  "montage": "Spears of black ice. Burning ravens. A whole galaxy that eats things. [pause] Fine. Why not.",
+  "swords": "Yes, yes, you may ask for a thousand swords. [chuckles] The book will give you twenty-four. The book has met people like you.",
+  "kinds": "Shields that throw spells back. Copies of yourself, to confuse your enemies. Creatures that fight for you. Wings, if you must.",
+  "ctf": "Two castles. Two flags. Carry theirs home... [whispers] or just pull it toward you with magic. [normal] It is not cheating. I checked.",
+  "battle": "Bring your friends. They can hear you when you are close. A pity, because you will scream.",
+  "dungeon": "And when you feel brave, go down into the crypts. [pause] Take a light. [chuckles] Take two.",
+  "finale": "Spell Arena. [slowly] Speak... and it is so.",
+  "cat": "[pause] Now. Where is that cat?"
+ }
+}
