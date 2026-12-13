@@ -56,6 +56,8 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 
 - Cinzel by Natanael Gama
 - EB Garamond by Georg Duffner and Octavio Pardo
+- IM FELL English (roman and italic) by Igino Marini: the spellbook's text
+- UnifrakturMaguntia by j. 'mach' wust and Peter Wiegel: the spell names in the spellbook
 
 ## Made for this game
 

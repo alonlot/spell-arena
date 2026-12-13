@@ -310,6 +310,10 @@ func _build_book() -> void:
 	book.scale = Vector3.ONE * 0.85
 	var leather: Material = Mats.get_mat("leather")
 	var paper := Mats.plain(Color(0.93, 0.88, 0.74), 0.9)
+	# an old hand: IM Fell (a 1670s printer's type) for the text, blackletter for the spell's name
+	var body_font: Font = load("res://assets/fonts/IMFellEnglish.ttf")
+	var name_font: Font = load("res://assets/fonts/UnifrakturMaguntia.ttf")
+	var quote_font: Font = load("res://assets/fonts/IMFellEnglish-Italic.ttf")
 	for s in [-1.0, 1.0]:
 		var cover := MeshInstance3D.new()
 		var cb := BoxMesh.new()
@@ -329,7 +333,8 @@ func _build_book() -> void:
 		book.add_child(pages)
 		var lbl := Label3D.new()
 		lbl.pixel_size = 0.00028
-		lbl.font_size = 40
+		lbl.font = body_font
+		lbl.font_size = 44
 		lbl.modulate = Color(0.25, 0.14, 0.06)
 		lbl.outline_size = 0
 		lbl.width = 520
@@ -344,16 +349,18 @@ func _build_book() -> void:
 		book.add_child(lbl)
 		if s < 0.0:
 			_page_left = lbl
+			lbl.font = quote_font   # the left page is the spell's words: italic, like a handwritten note
 			# the spell's name, big, at the top of the left page (label space: +y is up the page)
 			_page_title = lbl.duplicate()
-			_page_title.font_size = 66
+			_page_title.font = name_font
+			_page_title.font_size = 70
 			_page_title.transform = Transform3D(Basis(), Vector3(0, 0.072, 0.0004))
 			_page_title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 			lbl.add_child(_page_title)
 		else:
 			_page_right = lbl
 			_page_foot = lbl.duplicate()
-			_page_foot.font_size = 30
+			_page_foot.font_size = 32
 			_page_foot.transform = Transform3D(Basis(), Vector3(0, -0.092, 0.0004))
 			_page_foot.modulate = Color(0.25, 0.14, 0.06, 0.75)
 			lbl.add_child(_page_foot)
