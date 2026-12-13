@@ -1981,6 +1981,7 @@ static func _sanitize(sp: Dictionary) -> Dictionary:
 	if not SpellSounds.valid_id(sp.get("soundId", "")):
 		out.erase("soundId")
 	out.erase("soundUrls")
+	_castfx_clean(out, sp)   # CASTFX hook
 	out.manaCost = float(sp.get("manaCost", 20))
 	out.cooldown = float(sp.get("cooldown", 1))
 	var budget := [60]
@@ -2289,3 +2290,75 @@ func _trade_slain(victim: int, source: Actor) -> void:
 	var t: SpellTrade = get_node_or_null("Trade")
 	if t and mode == "pvp":
 		t.wizard_slain(victim, t.pid_of(source))
+
+
+# ================================================================ CASTFX: a wizard waiting for the forge (forge_motes.gd)
+## The forge-wait state of each wizard ("start" with the element guessed from the words, then "bind" with the
+## spell's color or "fail"), so the others see motes gather at that wizard's staff before a new spell comes.
+const FORGING_STATES := ["start", "bind", "fail"]
+var _forging_t := {}         # host: peer -> [tokens, last time] (at most a few per second)
+
+
+## My wizard's forge state changed (ForgeMotes of the local player calls this).
+func send_forging(st: String, kind: String, c: Color) -> void:
+	if not active or phase != "game" or dedicated:
+		return
+	if is_host:
+		_to_all(&"rforging_show", [1, st, kind, c])
+	else:
+		rforging.rpc_id(1, st, kind, c)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func rforging(st: String, kind: String, c: Color) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host or phase != "game" or not peers.has(id) or not _forging_ok(id):
+		return
+	if not FORGING_STATES.has(st):
+		return
+	var k := ElementGuess.clean(kind)
+	var col := Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0)
+	_show_forging(id, st, k, col)
+	for pid in info:
+		if pid != 1 and pid != id:
+			rforging_show.rpc_id(pid, id, st, k, col)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rforging_show(id: int, st: String, kind: String, c: Color) -> void:
+	if FORGING_STATES.has(st):
+		_show_forging(id, st, ElementGuess.clean(kind), Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0))
+
+
+func _show_forging(id: int, st: String, kind: String, c: Color) -> void:
+	var rp: RemotePlayer = peers.get(id)
+	if rp == null or not is_instance_valid(rp):
+		return
+	var m := ForgeMotes.of(rp)
+	match st:
+		"start":
+			m.begin(kind)
+		"bind":
+			m.bind(c)
+		"fail":
+			m.fail()
+
+
+func _forging_ok(id: int) -> bool:
+	var t := now()
+	var b: Array = _forging_t.get(id, [6.0, t])
+	b[0] = minf(6.0, float(b[0]) + (t - float(b[1])) * 2.0)
+	b[1] = t
+	_forging_t[id] = b
+	if float(b[0]) < 1.0:
+		return false
+	b[0] = float(b[0]) - 1.0
+	return true
+
+
+## A spell from another computer: its cast animation, cleaned again (see _sanitize).
+static func _castfx_clean(out: Dictionary, sp: Dictionary) -> void:
+	out.erase("cast_anim")
+	var ca = Rules.norm_cast_anim(sp.get("cast_anim"))
+	if ca != null:
+		out.cast_anim = ca

@@ -131,6 +131,7 @@ static func raw_spell(incantation: String) -> Dictionary:
 		effects.append(_effect("", text))
 	var nm := latin_name(element, effects[0])
 	return {"name": nm, "meaning": latin_meaning(nm), "element": element, "effects": effects,
+		"cast_anim": {"style": CastAnim.style_for({"element": element, "effects": effects})},   # CASTFX
 		"flavor": "Forged offline from raw keywords: the spell server could not be reached."}
 
 

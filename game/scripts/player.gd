@@ -768,6 +768,7 @@ func _view(dt: float) -> void:
 		lr = lr.lerp(READ_ROT, read_k)
 	_l_pivot.position = lp + _lp
 	_l_pivot.rotation = lr + _lr
+	CastAnim.apply_fp(self)   # CASTFX hook: the spell's own cast animation on the arms
 	if _charging:
 		_book_light.light_color = _charge_color
 		_book_light.light_energy = 0.25 + ch * 0.9 + sin(Time.get_ticks_msec() * 0.03) * 0.12 * ch

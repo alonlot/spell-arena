@@ -183,11 +183,14 @@ func cast(caster: Actor, spell: Dictionary) -> void:
 		if not charging.is_empty():
 			_release_charge()
 		var dur := charge_time(spell)
+		CastAnim.on_cast(caster, spell, dur)   # CASTFX hook: the spell's cast animation (a visual; the release time stays)
 		if dur > 0.0:
 			charging = {caster = caster, spell = spell, t = 0.0, dur = dur, st = fx.charge_begin(spell, dur)}
 			pl.charge_begin(dur, Color(spell.colors[0]) if spell.has("colors") else Color.WHITE)
 			Game.I.audio.sfx("charge", pl.hand_pos(), 0.35 + dur, clampf(1.3 - dur, 0.7, 1.2))
 			return
+	else:
+		CastAnim.on_cast(caster, spell, 0.0)   # CASTFX hook: joined players, NPC wizards (their release is now)
 	_cast_now(caster, spell)
 
 
