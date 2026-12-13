@@ -874,10 +874,12 @@ func _beam_return(b: Dictionary, refl: Actor, from: Vector3, c: Actor) -> Vector
 	var node2: Node3D = b.ret
 	node2.visible = true
 	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
-	node2.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis(Vector3.RIGHT, PI / 2.0), from + dir * L * 0.5)
+	# thinner than the beam and a little above it, so the beam going in and the part coming back read as two
 	var w := float(b.e.get("width", 0.3)) * 0.5 * (1.0 + sin(b.t * 50.0) * 0.12)
-	(node2.get_child(0) as Node3D).scale = Vector3(w * 1.1, L, w * 1.1)
-	(node2.get_child(1) as Node3D).scale = Vector3(w * 1.7, L, w * 1.7)
+	var lift := Vector3(0, clampf(w * 2.2, 0.2, 0.6), 0) * clampf(L / 3.0, 0.0, 1.0)
+	node2.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis(Vector3.RIGHT, PI / 2.0), from + dir * L * 0.5 + lift)
+	(node2.get_child(0) as Node3D).scale = Vector3(w * 0.6, L, w * 0.6)
+	(node2.get_child(1) as Node3D).scale = Vector3(w * 1.0, L, w * 1.0)
 	b.ret_mat.set_shader_parameter("length_m", L)
 	b.ret_mat.set_shader_parameter("alpha", 1.0)
 	var vfx: Vfx = Game.I.vfx

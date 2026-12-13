@@ -567,12 +567,25 @@ var cam: Camera3D
 
 func snap(prefix: String, name: String, from: Vector3, at: Vector3) -> void:
 	cam.look_at_from_position(from, at, Vector3.UP)
-	await process_frame
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await process_frame
 	await RenderingServer.frame_post_draw
 	var img := root.get_viewport().get_texture().get_image()
 	var path := "%s_%s.png" % [prefix, name]
 	img.save_png(path)
 	print("S3SHOT saved ", path)
+	RenderingServer.render_loop_enabled = false
+
+
+## A point on the ground at `ahead` m in front of the start and `right` m to the side.
+func at_spot(ahead: float, right: float) -> Vector3:
+	var p := base + fwd * ahead + side * right
+	return ground(p.x, p.z)
+
+
+var fwd := Vector3(0, 0, -1)
+var side := Vector3(1, 0, 0)
 
 
 func _shots() -> void:
@@ -587,11 +600,25 @@ func _shots() -> void:
 	cam.current = true
 	g.player.fp_root().visible = false
 	g.player.practice_immortal = true
-	base = open_ground(40.0, 60.0)
-	var side := Vector3(1, 0, 0)
+	# the practice yard: from the start toward the training dummy (bare ground, no tall grass); frames are not drawn
+	# while the scene plays, only for the pictures
+	RenderingServer.render_loop_enabled = false
+	var dummy: Actor = null
+	for x in g.actors:
+		if x.get("dummy") == true:
+			dummy = x
+	base = ground(g.player.global_position.x, g.player.global_position.z)
+	if dummy:
+		var d := dummy.global_position - base
+		d.y = 0.0
+		if d.length() > 1.0:
+			fwd = d.normalized()
+		base = ground(dummy.global_position.x - fwd.x * 12.0, dummy.global_position.z - fwd.z * 12.0)
+	side = fwd.cross(Vector3.UP).normalized()
+	var up := Vector3.UP
 	# 1. fire spirits fighting a skeleton next to the caster
 	await clear_enemies()
-	var foe := creature("skeleton", ground(base.x, base.z - 8.0))
+	var foe := creature("skeleton", at_spot(7.0, 1.0))
 	await wait(3)
 	stand(base, foe.center())
 	var sp := spell_of("fire", [{"type": "summon", "kind": "creature", "creature": "spirit", "count": 3, "duration": 20, "at": "self"}])
@@ -599,10 +626,10 @@ func _shots() -> void:
 	for i in 30 * 3:
 		await physics_frame
 		foe.hp = foe.max_hp
-	await snap(prefix, "1_fire_spirits", base + side * 6.5 + Vector3(0, 2.4, -2.0), base + Vector3(0, 1.2, -4.0))
+	await snap(prefix, "1_fire_spirits", base + fwd * 1.0 + side * 7.0 + up * 3.6, base + fwd * 4.0 + up * 1.0)
 	# 2. a foe held in the air on the tether
 	await clear_enemies()
-	var w := creature("ghoul", ground(base.x, base.z - 8.0))
+	var w := creature("ghoul", at_spot(8.0, 0.0))
 	await wait(3)
 	hold_still(w, 4.0)
 	stand(base, w.center())
@@ -611,16 +638,16 @@ func _shots() -> void:
 	g.player.mana = g.player.max_mana
 	g.cast_spell(spell_of("arcane", [{"type": "grab", "mode": "hold", "duration": 3.0, "force": 0, "strength": 0.8}]))
 	await wait_s(1.3)
-	await snap(prefix, "2_grab_hold", base + side * 5.5 + Vector3(0, 1.6, 1.0), base + Vector3(0, 1.8, -3.0))
+	await snap(prefix, "2_grab_hold", base - fwd * 1.5 + side * 5.5 + up * 3.0, base + fwd * 2.5 + up * 1.6)
 	# 3. a fire beam cut at a reflecting shield and sent back at its caster
 	await clear_enemies()
-	var caster := g.spawn_bot({pos = ground(base.x, base.z - 11.0), dummy = true})
+	var caster := g.spawn_bot({pos = at_spot(9.0, 0.0), dummy = true})
 	await wait(3)
 	stand(base, caster.center())
 	g.player.set_shield(80.0, 8.0, true, Color("ffe08a"))
 	g.player.set_meta("shield_cols", [Color("ffe08a"), Color.WHITE])
 	cast_from(caster, {"type": "beam", "duration": 2.0, "range": 30, "width": 0.5, "dps": 20}, "fire", caster.eye(), g.player.center())
 	await wait_s(0.7)
-	await snap(prefix, "3_reflect_beam", base + side * 7.5 + Vector3(0, 2.2, -4.0), base + Vector3(0, 1.2, -5.5))
+	await snap(prefix, "3_reflect_beam", base + fwd * 4.5 + side * 8.0 + up * 3.5, base + fwd * 4.5 + up * 1.2)
 	print("S3SHOT DONE")
 	quit(0)
