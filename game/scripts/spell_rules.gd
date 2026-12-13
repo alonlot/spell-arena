@@ -8,14 +8,14 @@ extends RefCounted
 ## Used with preload (no class_name): const Rules := preload("res://scripts/spell_rules.gd")
 
 const EFFECT_TYPES := ["projectile", "beam", "explosion", "zone", "chain", "rain", "wall", "summon", "heal", "shield", "blink", "buff", "light",
-	"barrier", "support", "illusion", "morph"]
+	"barrier", "support", "illusion", "morph", "grab"]
 const STATUS_TYPES := ["burn", "poison", "freeze", "slow", "stun", "levitate", "blind", "shrink", "weaken"]
 const SHAPES := ["orb", "shard", "spear", "ring", "cube", "star", "disc", "crescent", "bird", "meteor", "blade", "bolt", "skull"]
 const PATHS := ["straight", "wave", "spiral", "zigzag", "boomerang"]
 const BUFF_STATS := ["speed", "jump", "damage", "regen", "manaRegen", "lifesteal"]
 const SUMMON_KINDS := ["turret", "orbiter", "creature"]
-const CREATURES := ["skeleton", "skeleton_archer", "ghoul", "wraith", "giant_spider", "spiderling", "wolf", "golem", "slime", "bat", "treant"]
-const CREATURE_WEIGHT := {"golem": 1.5, "treant": 1.4, "giant_spider": 1.3, "wraith": 1.1, "skeleton_archer": 1.0, "ghoul": 1.0, "wolf": 0.9,
+const CREATURES := ["skeleton", "skeleton_archer", "ghoul", "wraith", "giant_spider", "spiderling", "wolf", "golem", "slime", "bat", "treant", "spirit"]
+const CREATURE_WEIGHT := {"golem": 1.5, "treant": 1.4, "giant_spider": 1.3, "wraith": 1.1, "skeleton_archer": 1.0, "ghoul": 1.0, "spirit": 1.0, "wolf": 0.9,
 	"skeleton": 0.8, "slime": 0.7, "bat": 0.5, "spiderling": 0.4}
 const CREATURE_BUDGET := 150.0
 const BARRIER_SHAPES := ["dome", "bubble", "ward"]
@@ -27,6 +27,9 @@ const ILLUSION_KINDS := ["decoy", "mirror", "invisible", "army", "fakewall"]
 const ILLUSION_COUNT := {"decoy": [1, 3, 1], "mirror": [2, 4, 3], "invisible": [1, 1, 1], "army": [3, 12, 8], "fakewall": [1, 1, 1]}
 const MORPH_PARTS := ["wings", "scorpion_tail", "claws", "horns", "spider_legs", "tentacles", "extra_arms"]
 const BLINK_DIRS := ["forward", "back", "up", "aim", "random"]
+const GRAB_TARGETS := ["auto", "actor", "item"]
+const GRAB_MODES := ["pull", "hold", "throw"]
+const GRAB_FORCE := {"pull": 0.0, "hold": 10.0, "throw": 22.0}
 const WALL_SHAPES := ["line", "ring"]
 const AT_VALUES := ["self", "aim"]
 const LIGHT_AT := ["aim", "self", "follow"]
@@ -562,6 +565,11 @@ static func norm_effect(e, depth := 1, colors := ["#ffffff", "#ffffff"]):
 			if kind == "fakewall":
 				b["at"] = _pick(e.get("at"), AT_VALUES, "aim")
 				b["length"] = _num(e.get("length"), 2.0, 16.0, 8.0)
+		"grab":
+			var mode: String = _pick(e.get("mode"), GRAB_MODES, "pull")
+			b.merge({"target": _pick(e.get("target"), GRAB_TARGETS, "auto"), "mode": mode, "range": _num(e.get("range"), 4.0, 30.0, 20.0),
+				"duration": _num(e.get("duration"), 0.5, 4.0, 2.0), "force": _num(e.get("force"), 0.0, 40.0, GRAB_FORCE[mode]),
+				"strength": _num(e.get("strength"), 0.1, 1.0, 0.6)})
 		"morph":
 			var parts := []
 			var src = e.get("parts")
@@ -645,6 +653,12 @@ static func effect_power(e: Dictionary) -> float:
 				"invisible": p = 10.0 + g.call("duration") * 2.0
 				"army": p = 10.0 + g.call("count") * g.call("duration") * 0.35
 				"fakewall": p = 5.0 + float(e.get("length", 8.0)) * g.call("duration") * 0.08
+		"grab":
+			p = 10.0 + g.call("range") * 0.4 + g.call("strength") * 16.0
+			if e.mode == "hold":
+				p += g.call("duration") * 4.0 + g.call("force") * 0.4
+			elif e.mode == "throw":
+				p += 8.0 + g.call("force") * 0.7
 		"morph":
 			var w := 0.0
 			for k in e.parts:
@@ -661,6 +675,30 @@ static func scale_damage(list: Array, f: float) -> void:
 		for k in ["onHit", "onExpire", "fire"]:
 			if e.get(k) is Array:
 				scale_damage(e[k], f)
+
+
+## Same as grabCooldown (spell-schema.js): a grab sets a floor on the spell's cooldown.
+static func grab_cooldown(list) -> float:
+	var cd := 0.0
+	if not (list is Array):
+		return cd
+	for e in list:
+		if e.type == "grab":
+			cd = maxf(cd, 1.5 + float(e.strength) * 2.0 + (1.5 if e.mode == "throw" else (1.0 if e.mode == "hold" else 0.0)))
+		for k in ["onHit", "onExpire", "fire"]:
+			if e.get(k) is Array:
+				cd = maxf(cd, grab_cooldown(e[k]))
+	return cd
+
+
+## Same as noGrab: weapon enchantments lose their grabs.
+static func _no_grab(list: Array) -> Array:
+	var out := list.filter(func(e) -> bool: return e.type != "grab")
+	for e in out:
+		for k in ["onHit", "onExpire", "fire"]:
+			if e.get(k) is Array:
+				e[k] = _no_grab(e[k])
+	return out
 
 
 static func _colors(r: Dictionary, element: String) -> Array:
@@ -685,7 +723,7 @@ static func normalize_spell(raw) -> Dictionary:
 	var computed := _round(8.0 + power * 0.38)
 	var asked: float = _num(r.get("manaCost"), 5.0, 100.0, computed)
 	var mana := _round(minf(100.0, maxf(5.0, maxf(computed, asked * 0.8))))
-	var cd := _round(minf(15.0, maxf(maxf(0.35, float(_num(r.get("cooldown"), 0.3, 15.0, 0.0))), 0.3 + power / 70.0)) * 10.0) / 10.0
+	var cd := _round(minf(15.0, maxf(maxf(maxf(0.35, float(_num(r.get("cooldown"), 0.3, 15.0, 0.0))), 0.3 + power / 70.0), grab_cooldown(effects))) * 10.0) / 10.0
 	var vfx := norm_vfx(r.get("vfx"))
 	vfx.merge(norm_vfx_ext(r.get("vfx")), true)
 	var spell := {
@@ -723,8 +761,8 @@ static func normalize_enchant(raw) -> Dictionary:
 	var r: Dictionary = raw if raw is Dictionary else {}
 	var element: String = _pick(_lower(r.get("element")), ELEMENTS, "arcane")
 	var colors := _colors(r, element)
-	var on_hit := norm_list(r.get("onHit"), 2, colors).slice(0, 3)
-	var on_swing := norm_list(r.get("onSwing"), 2, colors).slice(0, 2)
+	var on_hit := _no_grab(norm_list(r.get("onHit"), 2, colors)).slice(0, 3)
+	var on_swing := _no_grab(norm_list(r.get("onSwing"), 2, colors)).slice(0, 2)
 	if on_hit.is_empty() and on_swing.is_empty():
 		on_hit = [norm_effect({"type": "explosion", "radius": 1.5, "damage": 6, "knockback": 4}, 2, colors)]
 	_cap_statuses(on_hit)

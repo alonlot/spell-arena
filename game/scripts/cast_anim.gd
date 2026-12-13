@@ -178,6 +178,8 @@ static func style_for(spell: Dictionary) -> String:
 			return "circle"
 		"blink", "illusion":
 			return "twirl"
+		"grab":   # SPELLS3 hook: telekinesis pulls (a throw sweeps)
+			return "sweep" if e.get("mode", "") == "throw" else "pull"
 		"heal", "support", "buff", "light", "morph":
 			return "raise"
 	return "thrust"

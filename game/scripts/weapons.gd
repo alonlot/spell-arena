@@ -126,6 +126,7 @@ class Pickup extends Node3D:
 	func setup(w: Dictionary, pos: Vector3) -> void:
 		weapon = w
 		position = pos
+		add_to_group("grabbable")   # SPELLS3 hook: a grab spell can fetch it (Grab.pickup_rule / take_pickup)
 		holder = Node3D.new()
 		add_child(holder)
 		var m := Weapons.model(w.type)
@@ -146,6 +147,16 @@ class Pickup extends Node3D:
 		label.position.y = 1.3
 		label.visible = false
 		add_child(label)
+
+	# SPELLS3 hook: telekinesis (grab.gd) brings a weapon on the ground into the caster's hand
+	func grab_rule(caster) -> Dictionary:
+		return Grab.pickup_rule(self, caster)
+
+	func grab_to(pos: Vector3) -> void:
+		global_position = pos
+
+	func grab_take(caster) -> bool:
+		return Grab.take_pickup(self, caster)
 
 	func _process(dt: float) -> void:
 		t += dt

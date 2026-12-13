@@ -2430,3 +2430,40 @@ static func _castfx_clean(out: Dictionary, sp: Dictionary) -> void:
 	var ca = Rules.norm_cast_anim(sp.get("cast_anim"))
 	if ca != null:
 		out.cast_anim = ca
+
+
+# ================================================================ SPELLS3: grab (telekinesis, grab.gd)
+## Host: the actor a grab took (null = none), so every computer draws the tether to the same body.
+func grab_target(caster: Actor, target: Actor, _serial: int) -> void:
+	if active and is_host and phase == "game":
+		_to_all(&"rgrab_target", [_actor_key(caster), _actor_key(target)])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rgrab_target(ck: int, tk: int) -> void:
+	if phase == "game":
+		g().spells.grab.net_target(_actor_of_key(ck), _actor_of_key(tk))
+
+
+## Host: a joined player is held by a grab: its own computer steers it toward goal (sent while it lasts).
+func grab_hold_peer(peer: int, goal: Vector3, gain: float, vmax: float, left: float) -> void:
+	if active and is_host and peers.has(peer) and phase == "game":
+		rgrab_me.rpc_id(peer, goal, gain, vmax, left)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rgrab_me(goal: Vector3, gain: float, vmax: float, left: float) -> void:
+	if phase == "game" and goal.is_finite() and is_finite(gain) and is_finite(vmax) and is_finite(left):
+		g().spells.grab.held_by_host(goal, clampf(gain, 0.0, 20.0), clampf(vmax, 0.0, 30.0), clampf(left, 0.0, 1.0))
+
+
+## Host: the grab let go of a joined player (v: the throw, zero = dropped).
+func grab_free_peer(peer: int, v: Vector3) -> void:
+	if active and is_host and peers.has(peer) and phase == "game":
+		rgrab_free.rpc_id(peer, v)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rgrab_free(v: Vector3) -> void:
+	if phase == "game":
+		g().spells.grab.freed_by_host(v.limit_length(45.0) if v.is_finite() else Vector3.ZERO)

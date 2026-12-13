@@ -8,14 +8,19 @@ const Rules := preload("res://scripts/spell_rules.gd")
 const MORPH_WORDS := {"wings": "wings", "wing": "wings", "tail": "scorpion_tail", "sting": "scorpion_tail", "claw": "claws",
 	"horn": "horns", "spider leg": "spider_legs", "tentacle": "tentacles", "arms": "extra_arms"}
 const CREATURE_WORDS := {"wolf": "wolf", "wolves": "wolf", "skeleton": "skeleton", "archer": "skeleton_archer", "ghoul": "ghoul",
-	"wraith": "wraith", "ghost": "wraith", "spider": "giant_spider", "golem": "golem", "slime": "slime", "bat": "bat", "tree": "treant"}
+	"wraith": "wraith", "ghost": "wraith", "spider": "giant_spider", "golem": "golem", "slime": "slime", "bat": "bat", "tree": "treant",
+	"spirit": "spirit", "wisp": "spirit"}
+## summoned creatures take the element named in the words ("fire spirits")
+const STYLE_WORDS := {"fire": "fire", "flame": "fire", "ice": "ice", "frost": "ice", "lightning": "lightning", "storm": "lightning",
+	"poison": "nature", "shadow": "shadow", "holy": "holy", "water": "water", "stone": "earth", "wind": "wind", "blood": "blood"}
 
-## [keywords, element, effect kind]; the effect is built in _effect().
+## [keywords, element, effect kind, (optional) words that rule it out]; the effect is built in _effect().
 const RULES := [
 	[["wings", "wing", " tail", "claws", "horns", "tentacle", "spider legs", "extra arms"], "chaos", "morph"],
-	[["summon", "raise", "skeleton", "wolves", "undead", "minion", "golem"], "shadow", "summon"],
+	[["summon", "raise", "skeleton", "wolves", "undead", "minion", "golem", "spawn", "spirits"], "shadow", "summon"],
 	[["invisible", "decoy", "illusion", "mirror image", "clone", "phantom"], "arcane", "illusion"],
 	[["dome", "barrier"], "holy", "barrier"],
+	[["grab", "pull", "seize", "telekinesis", "fetch", "snatch"], "arcane", "grab", ["black hole", "vortex", "gravity"]],
 	[["fire", "flame", "burn", "inferno", "blaze", "ember", "lava", "magma"], "fire", "fire"],
 	[["ice", "frost", "freeze", "snow", "cold", "glacier", "blizzard"], "ice", "ice"],
 	[["lightning", "thunder", "shock", "zap", "storm", "electric", "bolt"], "lightning", "chain"],
@@ -24,7 +29,7 @@ const RULES := [
 	[["wall", "castle", "fort", "rock", "stone", "earth"], "earth", "wall"],
 	[["teleport", "blink", "jump", "dash", "escape"], "arcane", "blink"],
 	[["meteor", "rain", "hail", "sky", "comet"], "fire", "rain"],
-	[["black hole", "vortex", "gravity", "void", "pull"], "void", "vortex"],
+	[["black hole", "vortex", "gravity", "void"], "void", "vortex"],
 	[["poison", "toxic", "acid", "venom", "plague"], "nature", "poison"],
 	[["beam", "laser", "ray"], "arcane", "beam"],
 	[["wind", "gust", "push", "tornado"], "wind", "gust"],
@@ -36,10 +41,10 @@ const ELEMENT_EN := {"fire": "Fire", "ice": "Ice", "lightning": "Lightning", "ar
 	"holy": "Light", "water": "Water", "earth": "Earth", "wind": "Wind", "void": "the Void", "blood": "Blood", "chaos": "Chaos"}
 const EFFECT_NOUN := {"projectile": "Pila", "beam": "Radius", "explosion": "Ictus", "zone": "Circulus", "chain": "Catena", "rain": "Imber",
 	"wall": "Murus", "summon": "Custos", "heal": "Medela", "shield": "Scutum", "blink": "Saltus", "buff": "Vigor", "light": "Lumen",
-	"barrier": "Tholus", "support": "Auxilium", "illusion": "Imago", "morph": "Forma"}
+	"barrier": "Tholus", "support": "Auxilium", "illusion": "Imago", "morph": "Forma", "grab": "Manus"}
 const NOUN_EN := {"Pila": "Orb", "Hasta": "Spear", "Sagittae": "Arrows", "Radius": "Beam", "Ictus": "Blast", "Circulus": "Circle",
 	"Catena": "Chain", "Imber": "Rain", "Murus": "Wall", "Custos": "Guardian", "Medela": "Cure", "Scutum": "Shield", "Saltus": "Leap",
-	"Vigor": "Strength", "Lumen": "Light", "Tholus": "Dome", "Auxilium": "Aid", "Imago": "Image", "Forma": "Form"}
+	"Vigor": "Strength", "Lumen": "Light", "Tholus": "Dome", "Auxilium": "Aid", "Imago": "Image", "Forma": "Form", "Manus": "Hand"}
 
 
 static func _pick_words(text: String, map: Dictionary) -> Array:
@@ -56,7 +61,21 @@ static func _effect(kind: String, text: String) -> Dictionary:
 			return {"type": "morph", "parts": _pick_words(text, MORPH_WORDS).slice(0, 3), "duration": 20}
 		"summon":
 			var c := _pick_words(text, CREATURE_WORDS)
-			return {"type": "summon", "kind": "creature", "creature": c[0] if not c.is_empty() else "skeleton", "count": 3, "duration": 15}
+			var out := {"type": "summon", "kind": "creature", "creature": c[0] if not c.is_empty() else "skeleton", "count": 3, "duration": 15}
+			var st := _pick_words(text, STYLE_WORDS)
+			if not st.is_empty():
+				out["style"] = st[0]
+			return out
+		"grab":
+			var mode := "pull"
+			for k in ["throw", "fling", "hurl", "toss"]:
+				if text.contains(k):
+					mode = "throw"
+			if mode == "pull":
+				for k in ["hold", "lift", "levitate"]:
+					if text.contains(k):
+						mode = "hold"
+			return {"type": "grab", "target": "auto", "mode": mode, "range": 20, "duration": 2, "strength": 0.6}
 		"illusion":
 			var ik := "invisible" if text.contains("invisib") else ("mirror" if text.contains("mirror") or text.contains("clone") else "decoy")
 			return {"type": "illusion", "kind": ik, "duration": 8}
@@ -121,6 +140,10 @@ static func raw_spell(incantation: String) -> Dictionary:
 			if text.contains(k):
 				hit = true
 				break
+		if hit and r.size() > 3:
+			for k in r[3]:
+				if text.contains(k):
+					hit = false
 		if hit:
 			if effects.is_empty():
 				element = r[1]

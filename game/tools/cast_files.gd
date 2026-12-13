@@ -156,6 +156,8 @@ func _begin(k: int) -> void:
 		Input.action_release(a)
 	g.spells.clear()
 	g.spells.kinds.stats = {}
+	g.spells.reflect_stats = {}   # SPELLS3 hook
+	g.spells.grab.stats = {}
 	VfxLayers.clear_all()
 	var pl: Player = g.player
 	pl.cooldowns.clear()
@@ -264,6 +266,9 @@ func _report() -> void:
 		print("  test: player_hp %.0f -> %.0f  fly_max %.1f m  fly_end %.1f m  decoy_targets %d  foes_damage %.0f  summons_alive %d  barriers %d  decoys %d  morphs %d" % [
 			track.get("hp0", 0.0), pl.hp, track.get("fly_max", 0.0), track.get("fly_end", 0.0), track.get("decoy_targets", 0), foe_dmg,
 			alive_summons, k.barriers.size(), k.decoys.size(), k.morphs.size()])
+	if s.grab:   # SPELLS3 hook: grab and reflect numbers
+		print("  grab: %s  reflect: %s  player moved %.1f m" % [JSON.stringify(s.grab.stats), JSON.stringify(s.reflect_stats),
+			Game.I.player.global_position.distance_to(spot.pos)])
 	print("  -> projectiles=%d beams=%d zones=%d walls=%d summons=%d glows=%d layer_particles=%d dummy_damage=%.0f" % [
 		s.projectiles.size(), s.beams.size(), s.zones.size(), s.walls.size(), s.summons.size(), s.glows.size(),
 		VfxLayers.live_particles(), hp0 - _dummy_hp()])

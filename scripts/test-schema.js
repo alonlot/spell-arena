@@ -1,7 +1,7 @@
 // Checks that the spell validator turns any input (garbage, huge numbers, deep nesting)
 // into a safe, balanced spell. Run: npm test
 import assert from 'node:assert/strict';
-import { normalizeSpell, normalizeIncantation, normalizeEnchant, POWER_CAP, normCastAnim, castStyleFor, CAST_STYLES } from '../public/js/spell-schema.js';
+import { normalizeSpell, normalizeIncantation, normalizeEnchant, POWER_CAP, normCastAnim, castStyleFor, CAST_STYLES, grabCooldown, CREATURES } from '../public/js/spell-schema.js';
 import { fallbackSpell } from '../server/fallback.js';
 import { PRESETS } from '../public/js/presets.js';
 
@@ -186,6 +186,73 @@ test('cast_anim: every spell of the offline forge gets a style', () => {
   assert.equal(castStyleFor({ element: 'arcane', effects: [{ type: 'beam' }] }), 'channel');
   assert.equal(castStyleFor({ element: 'fire', effects: [{ type: 'projectile' }] }), 'overhead');
   assert.equal(castStyleFor(null), 'thrust');
+});
+
+// ---------- SPELLS3: grab (telekinesis), element summons, reflect
+test('grab: a good grab keeps its fields', () => {
+  const s = normalizeSpell({ element: 'arcane', effects: [{ type: 'grab', target: 'item', mode: 'throw', range: 25, duration: 3, force: 30, strength: 0.9 }] });
+  const g = s.effects[0];
+  assert.equal(g.type, 'grab');
+  assert.deepEqual([g.target, g.mode, g.range, g.duration, g.force, g.strength], ['item', 'throw', 25, 3, 30, 0.9]);
+  // a full-strength throw is never cheap or fast: at least 1.5 + 0.9 * 2 + 1.5 s
+  assert.ok(s.cooldown >= 4.8, `cooldown ${s.cooldown}`);
+  assert.ok(s.manaCost >= 25, `mana ${s.manaCost}`);
+  assert.ok(s.power > 0);
+});
+
+test('grab: missing fields get defaults that depend on the mode', () => {
+  const [pull, hold, thr] = normalizeSpell({ effects: [{ type: 'grab' }, { type: 'grab', mode: 'hold' }, { type: 'grab', mode: 'throw' }] }).effects;
+  assert.deepEqual([pull.target, pull.mode, pull.range, pull.duration, pull.force, pull.strength], ['auto', 'pull', 20, 2, 0, 0.6]);
+  assert.equal(hold.force, 10);
+  assert.equal(thr.force, 22);
+  assert.ok(normalizeSpell({ effects: [{ type: 'grab' }] }).cooldown >= 2.7);
+});
+
+test('grab: hostile values are clamped or replaced', () => {
+  const s = normalizeSpell({ effects: [{ type: 'grab', target: 'allies', mode: 'YEET', range: 1e9, duration: -4, force: 'max', strength: 50, damage: 1e6 }] });
+  const g = s.effects[0];
+  assert.deepEqual([g.target, g.mode, g.range, g.duration, g.force, g.strength], ['auto', 'pull', 30, 0.5, 0, 1]);
+  assert.equal(g.damage, undefined, 'a grab has no damage field');
+  const s2 = normalizeSpell({ effects: [{ type: 'grab', range: '7', strength: '0.05', mode: ['throw'] }] });
+  assert.equal(s2.effects[0].range, 7);
+  assert.equal(s2.effects[0].strength, 0.1);
+  assert.equal(s2.effects[0].mode, 'pull');
+  // Claude cannot buy a short cooldown for a grab
+  assert.ok(normalizeSpell({ cooldown: 0.3, effects: [{ type: 'grab', mode: 'throw', strength: 1 }] }).cooldown >= 5);
+  // a grab hidden in a projectile's onHit still sets the floor
+  const nested = normalizeSpell({ cooldown: 0.3, effects: [{ type: 'projectile', onHit: [{ type: 'grab', mode: 'hold', strength: 1 }] }] });
+  assert.ok(nested.cooldown >= 4.5, `nested cooldown ${nested.cooldown}`);
+  assert.equal(grabCooldown([]), 0);
+});
+
+test('grab: weapon enchantments lose every grab', () => {
+  const en = normalizeEnchant({ onHit: [{ type: 'grab' }, { type: 'explosion', radius: 2 }], onSwing: [{ type: 'projectile', onHit: [{ type: 'grab', mode: 'throw' }] }] });
+  assert.deepEqual(en.onHit.map((e) => e.type), ['explosion']);
+  assert.equal(en.onSwing[0].onHit.length, 0);
+});
+
+test('summon: the spirit creature and the element style', () => {
+  assert.ok(CREATURES.includes('spirit'));
+  const s = normalizeSpell({ element: 'fire', effects: [{ type: 'summon', kind: 'creature', creature: 'Spirit', count: 3, style: 'FIRE' }] });
+  assert.equal(s.effects[0].creature, 'spirit');
+  assert.equal(s.effects[0].style, 'fire');
+  assert.equal(normalizeSpell({ effects: [{ type: 'summon', kind: 'creature', creature: 'fire spirit' }] }).effects[0].creature, 'skeleton');
+});
+
+test('shield reflect stays a plain bool', () => {
+  assert.equal(normalizeSpell({ effects: [{ type: 'shield', reflect: 'yes' }] }).effects[0].reflect, false);
+  assert.equal(normalizeSpell({ effects: [{ type: 'shield', reflect: true }] }).effects[0].reflect, true);
+});
+
+test('offline forge: grab words make a grab, fire spirits a fire summon', () => {
+  const g = normalizeSpell(fallbackSpell('grab the weapon, player or flag I am looking at'));
+  assert.equal(g.effects[0].type, 'grab');
+  assert.equal(normalizeSpell(fallbackSpell('telekinesis: hurl that wolf')).effects[0].mode, 'throw');
+  const f = normalizeSpell(fallbackSpell('spawn fire spirits to fight for me'));
+  assert.deepEqual([f.effects[0].type, f.effects[0].creature, f.effects[0].style], ['summon', 'spirit', 'fire']);
+  assert.equal(normalizeSpell(fallbackSpell('a black hole that pulls them in')).effects[0].type, 'zone');
+  assert.ok(CAST_STYLES.includes(g.cast_anim.style));
+  assert.equal(castStyleFor({ effects: [{ type: 'grab', mode: 'throw' }] }), 'sweep');
 });
 
 console.log(`\n${n} tests passed`);

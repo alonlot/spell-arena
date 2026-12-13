@@ -8,6 +8,7 @@ extends RefCounted
 
 const AGGRO := 42.0
 const AGGRO_INDOOR := 22.0
+const Rules := preload("res://scripts/spell_rules.gd")
 ## Names of the attacks per behaviour and id (for logs and tests).
 const ATTACKS := {
 	"melee": ["slash", "shield_bash"], "archer": ["punch", "arrow", "volley"], "leaper": ["claw", "leap"],
@@ -15,7 +16,7 @@ const ATTACKS := {
 	"spider_queen": ["bite", "leap", "web_zone", "summon", "poison_spit"], "pack": ["bite", "", "", "", "howl"],
 	"golem": ["punch", "slam", "boulder"], "colossus": ["punch", "slam_waves", "boulder", "boulder_rain"],
 	"slime": ["hop", "", "", "", "", "hop"], "bat": ["bite"], "treant": ["slam", "root_grab"],
-	"bone_lord": ["cleave", "", "dark_nova", "summon"], "lich": ["", "", "blink", "summon"],
+	"bone_lord": ["cleave", "", "dark_nova", "summon"], "lich": ["", "", "blink", "summon"], "spirit": ["touch", "bolt"],
 }
 
 ## Tests: print a line the first time each kind does each special attack.
@@ -69,6 +70,9 @@ var _roots: Array = []
 var _was_alive := true
 var _dt := 1.0 / 60.0
 var _nav_used := false
+## SPELLS3: a summoned creature fights in its spell's element (ElementAlly): its blows and spells deal that element
+## and put its light status on ("" = its own nature).
+var ally_el := ""
 
 
 func setup(enemy: Enemy, opts: Dictionary) -> void:
@@ -90,6 +94,8 @@ func setup(enemy: Enemy, opts: Dictionary) -> void:
 	leash = float(opts.get("leash", 0.0))
 	path = opts.get("path", [])
 	owner_peer = int(opts.get("owner_peer", 0))
+	if opts.get("summoned", false):
+		ally_el = String(opts.get("st", ""))
 	variant = String(opts.get("variant", "green"))
 	size_level = int(opts.get("size", 0))
 	rise_left = 1 if d.get("rise", false) else 0
@@ -450,6 +456,18 @@ func _behave(dt: float, t: Actor) -> Vector3:
 			return _approach(t, dist, r * 0.8, speed)
 		"lich":
 			return _lich(dt, t, dist, dir, r)
+		"spirit":
+			# SPELLS3: a wisp keeps its distance, circles and shoots bolts of its element
+			var los := Game.I.spells.line_of_sight(e.eye(), t.center())
+			if los and dist < 24.0 and _ready(1, 1.6):
+				_start(1, 0.35, "spit", 0.5)
+			elif dist < r and _ready(0, 1.0):
+				_start(0, 0.25, "bite", 0.5)
+			if not los or dist > 15.0:
+				return _nav(t.global_position, speed)
+			if dist < 5.5:
+				return (-dir + _side(dir) * 0.7).normalized() * speed
+			return _side(dir) * speed * 0.75
 	return _approach(t, dist, r, speed)
 
 
@@ -536,8 +554,12 @@ func _slime(dt: float, t: Actor, dist: float, dir: Vector3, r: float) -> Vector3
 		if dist < r + 0.4:
 			var c: Array = Creatures.SLIME.get(variant, Creatures.SLIME.green)
 			Actor.hint_element = {"green": "poison", "blue": "ice", "red": "fire", "purple": "arcane"}.get(variant, "physical")
-			t.take_damage(dmg, e, c[1])
-			t.apply_status({type = c[2], duration = 2.5, strength = 0.5}, e)
+			if ally_el != "":
+				Actor.hint_element = ally_el
+				ElementAlly.on_hit(e, ally_el, t, t.take_damage(dmg, e, c[1]))
+			else:
+				t.take_damage(dmg, e, c[1])
+				t.apply_status({type = c[2], duration = 2.5, strength = 0.5}, e)
 			t.knockback(dir, 5.0)
 	state_t -= dt
 	if e.is_on_floor() and state_t <= 0.0 and atk_id < 0:
@@ -686,6 +708,8 @@ func _windup_fx(id: int, clip: String, w: float) -> void:
 			a.sfx("slime_squelch", p, 0.5, 1.0 + 0.25 * size_level)
 		"bat":
 			a.sfx("bat_screech", p, 0.5)
+		"spirit":
+			a.sfx("chant", p, 0.3, 1.6)
 		"lich":
 			if id == 3:
 				Game.I.spells.fx.runes(e.global_position, 2.2 * e.scale_base, Color("40ffb0"), Color("8040ff"), w + 0.4, true, Vector3.UP, 6.0, 2.0)
@@ -756,6 +780,9 @@ func _release(id: int, t: Actor) -> void:
 		"bat":
 			if id == 0 and tv:
 				_hit_melee(t, dmg, reach + 0.5, 0.0, 2.0)
+		"spirit":
+			if id == 0 and tv:
+				_hit_melee(t, dmg * 0.7, reach + 0.4, 0.0, 3.0, "arcane")
 		"treant":
 			if id == 0 and tv:
 				_hit_melee(t, dmg, reach + 0.3, 0.2, 11.0, "nature")
@@ -796,6 +823,11 @@ func _release_fx(id: int, pitch: float) -> void:
 		"leaper":
 			if id == 1:
 				a.sfx("ghoul_snarl", p, 0.9, 1.1)
+		"spirit":
+			if id == 1:
+				_spell([{type = "projectile", speed = 26.0, size = 0.3, damage = dmg, homing = 0.3, knockback = 1.5, color = "#b45cff",
+					style = "arcane", core = "soft", lifetime = 2.2}], ["#b45cff", "#ff9cf5"], dir)
+				a.voice("whisper", p, 0.35)
 		"wraith":
 			if id == 1:
 				_spell([{type = "projectile", shape = "skull", speed = 17.0, size = 0.55, damage = dmg * 1.1, homing = 0.35, knockback = 2.0,
@@ -893,10 +925,35 @@ func _spell(effects: Array, colors: Array, dir: Vector3, point := Vector3.INF) -
 	if ai == "golem" or ai == "colossus":
 		origin = e.global_position + Vector3(0, e.height * e.scale_base * 0.9, 0) + e.forward() * 0.5
 	var pt := point if point != Vector3.INF else origin + dir * 20.0
-	var spell := {name = kind, colors = colors, element = "", effects = effects}
+	if ally_el != "":
+		# SPELLS3: a summoned creature's spells take its element (looks, damage element and status)
+		var ec: Array = Rules.ELEMENT_COLORS.get(ally_el, colors)
+		colors = ec
+		effects = _ally_effects(effects, ec)
+	var spell := {name = kind, colors = colors, element = ally_el, effects = effects}
 	var ctx := {caster = e, spell = spell, team = e.team, depth = 1, root = false, pos = origin, dir = dir, point = pt,
 		target = e.target, hit_actor = null}
 	Game.I.spells.run_list(effects, ctx)
+
+
+## A copy of a creature's spell effects in the summon's element (colors, style, light status; no plain physical shots).
+func _ally_effects(list: Array, ec: Array) -> Array:
+	var out: Array = []
+	var st := ElementAlly.status_for(ally_el)
+	for x in list:
+		if not (x is Dictionary):
+			continue
+		var y: Dictionary = (x as Dictionary).duplicate(true)
+		y.erase("plain")
+		y.color = ec[0]
+		y.style = ally_el
+		if float(y.get("damage", y.get("dps", 0.0))) > 0.0 and not st.is_empty():
+			y.status = st
+		for k in ["onHit", "onExpire"]:
+			if y.get(k) is Array:
+				y[k] = _ally_effects(y[k], ec)
+		out.append(y)
+	return out
 
 
 ## A melee blow in front: returns true when it hit.
@@ -909,6 +966,14 @@ func _hit_melee(t: Actor, amount: float, rng: float, arc: float, kb: float, elem
 		return false
 	if dist > 0.6 and e.forward().dot(to.normalized()) < arc:
 		return false
+	if ally_el != "":
+		# SPELLS3: the blow of a summoned creature is its spell's element
+		Actor.hint_element = ally_el
+		var dealt := t.take_damage(amount, e, Color(Rules.ELEMENT_COLORS.get(ally_el, ["#b080ff"])[0]))
+		ElementAlly.on_hit(e, ally_el, t, dealt)
+		t.knockback(to.normalized(), kb * (1.6 if ally_el == "wind" else 1.0))
+		Game.I.audio.play("hit", t.center())
+		return true
 	Actor.hint_element = element
 	t.take_damage(amount, e, Color("ff6060") if element == "physical" else Color("b080ff"))
 	t.knockback(to.normalized(), kb)
@@ -976,8 +1041,10 @@ func _wail() -> void:
 		a.mana -= drained
 		e.heal(drained * 0.8 + 6.0)
 		a.apply_status({type = "slow", duration = 2.5, strength = 0.6}, e)
-		Actor.hint_element = "shadow"
-		a.take_damage(dmg * 0.6, e, Color("6fd0ff"))
+		Actor.hint_element = "shadow" if ally_el == "" else ally_el
+		var dealt: float = a.take_damage(dmg * 0.6, e, Color("6fd0ff"))
+		if ally_el != "":
+			ElementAlly.on_hit(e, ally_el, a, dealt)
 
 
 func _blink_away(t: Actor) -> void:
@@ -1092,6 +1159,9 @@ func _ambient_sounds() -> void:
 			a.sfx("treant_creak", p, 0.4)
 		"bat":
 			a.sfx("bat_flap", p, 0.4)
+		"spirit":
+			if randf() < 0.5:
+				a.voice("whisper", p, 0.25)
 		"ghoul":
 			a.sfx("ghoul_snarl", p, 0.4)
 
@@ -1149,6 +1219,7 @@ func _clip_for(id: int) -> String:
 		"lich": return "cast_enter" if id == 3 else "cast_shoot"
 		"slime": return "squash"
 		"bat": return "bite"
+		"spirit": return "spit" if id == 1 else "bite"
 	return "punch"
 
 
@@ -1247,6 +1318,10 @@ func on_death(_source: Actor) -> bool:
 		"bat":
 			a.sfx("bat_screech", p, 0.8, 0.8)
 			v.burst(p, 10, Color("3a3030"), Color("1a1515"), 2.0, 0.4, 0.8, Vector3.ZERO, 1.0, {additive = false})
+		"spirit":
+			a.sfx("blink", p, 0.6, 1.3)
+			v.burst(p, 26, Color(Creatures.ORB.spirit), Color.WHITE, 4.0, 0.25, 0.6, Vector3.UP, 1.0)
+			v.flash(p, Color(Creatures.ORB.spirit), 4.0, 6.0, 0.3)
 		"treant":
 			a.sfx("treant_creak", p, 1.0, 0.7)
 			v.debris("leaf", p + Vector3(0, 2.0, 0), 40, 3.0, 0.3, 3.0)
@@ -1277,7 +1352,7 @@ func _dead_tick(dt: float) -> void:
 	if kind in ["skeleton", "skeleton_archer", "bone_lord"]:
 		_bones_tick(dt)
 		return
-	if not e._landed and e.dead_t > 0.8 and kind not in ["wraith", "slime", "golem", "stone_colossus", "bat"]:
+	if not e._landed and e.dead_t > 0.8 and kind not in ["wraith", "slime", "golem", "stone_colossus", "bat", "spirit"]:
 		e._landed = true
 		Game.I.audio.body_fall(e.global_position, false)
 		Game.I.vfx.burst(e.global_position + Vector3(0, 0.2, 0), 8, Color("8a7a66"), Color("6a5d50"), 2.5, 1.0, 1.0, Vector3.UP, 1.0,
@@ -1290,6 +1365,9 @@ func _dead_tick(dt: float) -> void:
 				rig.visible = false
 		"bat":
 			if e.dead_t > 0.5:
+				rig.visible = false
+		"spirit":
+			if e.dead_t > 0.6:
 				rig.visible = false
 	if e.dead_t > (4.0 if not Game.I.mp.puppet() else 12.0):
 		e.remove_me = true

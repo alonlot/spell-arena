@@ -5,7 +5,7 @@ import { normVfxExt, normSound } from './vfx-ext.js';
 export const EFFECT_TYPES = [
   'projectile', 'beam', 'explosion', 'zone', 'chain', 'rain',
   'wall', 'summon', 'heal', 'shield', 'blink', 'buff', 'light',
-  'barrier', 'support', 'illusion', 'morph',
+  'barrier', 'support', 'illusion', 'morph', 'grab',
 ];
 export const STATUS_TYPES = ['burn', 'poison', 'freeze', 'slow', 'stun', 'levitate', 'blind', 'shrink', 'weaken'];
 export const SHAPES = ['orb', 'shard', 'spear', 'ring', 'cube', 'star', 'disc', 'crescent', 'bird', 'meteor', 'blade', 'bolt', 'skull'];
@@ -13,8 +13,8 @@ export const PATHS = ['straight', 'wave', 'spiral', 'zigzag', 'boomerang'];
 export const BUFF_STATS = ['speed', 'jump', 'damage', 'regen', 'manaRegen', 'lifesteal'];
 export const SUMMON_KINDS = ['turret', 'orbiter', 'creature'];
 // creatures a summon can call (they fight for the caster); weight = how strong one is (pricing)
-export const CREATURES = ['skeleton', 'skeleton_archer', 'ghoul', 'wraith', 'giant_spider', 'spiderling', 'wolf', 'golem', 'slime', 'bat', 'treant'];
-const CREATURE_WEIGHT = { golem: 1.5, treant: 1.4, giant_spider: 1.3, wraith: 1.1, skeleton_archer: 1, ghoul: 1, wolf: 0.9, skeleton: 0.8, slime: 0.7, bat: 0.5, spiderling: 0.4 };
+export const CREATURES = ['skeleton', 'skeleton_archer', 'ghoul', 'wraith', 'giant_spider', 'spiderling', 'wolf', 'golem', 'slime', 'bat', 'treant', 'spirit'];
+const CREATURE_WEIGHT = { golem: 1.5, treant: 1.4, giant_spider: 1.3, wraith: 1.1, skeleton_archer: 1, ghoul: 1, spirit: 1, wolf: 0.9, skeleton: 0.8, slime: 0.7, bat: 0.5, spiderling: 0.4 };
 export const CREATURE_BUDGET = 150; // count * level * duration of one summon
 export const BARRIER_SHAPES = ['dome', 'bubble', 'ward'];
 export const BARRIER_AT = ['self', 'aim', 'ally'];
@@ -26,6 +26,10 @@ const ILLUSION_COUNT = { decoy: [1, 3, 1], mirror: [2, 4, 3], invisible: [1, 1, 
 export const MORPH_PARTS = ['wings', 'scorpion_tail', 'claws', 'horns', 'spider_legs', 'tentacles', 'extra_arms'];
 export const MORPH_MATERIALS = ['core', 'solid', 'glass', 'metal', 'stone'];
 export const BLINK_DIRS = ['forward', 'back', 'up', 'aim', 'random'];
+// grab (telekinesis): what the caster looks at. auto = the enemy or the item in the crosshair (never a friend).
+export const GRAB_TARGETS = ['auto', 'actor', 'item'];
+export const GRAB_MODES = ['pull', 'hold', 'throw'];
+const GRAB_FORCE = { pull: 0, hold: 10, throw: 22 };
 export const WALL_SHAPES = ['line', 'ring'];
 export const AT_VALUES = ['self', 'aim'];
 export const LIGHT_AT = ['aim', 'self', 'follow'];
@@ -132,6 +136,7 @@ export function castStyleFor(spell) {
     case 'summon': return e.kind === 'creature' ? 'slam' : e.kind === 'orbiter' ? 'circle' : 'raise';
     case 'shield': case 'barrier': return 'circle';
     case 'blink': case 'illusion': return 'twirl';
+    case 'grab': return e.mode === 'throw' ? 'sweep' : 'pull';
     case 'heal': case 'support': case 'buff': case 'light': case 'morph': return 'raise';
   }
   return 'thrust';
@@ -379,6 +384,18 @@ export function normEffect(e, depth = 1, colors = ['#ffffff', '#ffffff']) {
       if (kind === 'fakewall') { out.at = pick(e.at, AT_VALUES, 'aim'); out.length = num(e.length, 2, 16, 8); }
       return out;
     }
+    case 'grab': {
+      const mode = pick(e.mode, GRAB_MODES, 'pull');
+      return {
+        ...base,
+        target: pick(e.target, GRAB_TARGETS, 'auto'),
+        mode,
+        range: num(e.range, 4, 30, 20),
+        duration: num(e.duration, 0.5, 4, 2),
+        force: num(e.force, 0, 40, GRAB_FORCE[mode]),
+        strength: num(e.strength, 0.1, 1, 0.6),
+      };
+    }
     case 'morph': {
       const parts = [];
       for (const p of Array.isArray(e.parts) ? e.parts.slice(0, 8) : [e.parts]) {
@@ -440,6 +457,9 @@ export function effectPower(e) {
       p = { decoy: 8 + e.count * e.duration * 0.8, mirror: 12 + e.count * e.duration * 1.5, invisible: 10 + e.duration * 2,
         army: 10 + e.count * e.duration * 0.35, fakewall: 5 + (e.length || 8) * e.duration * 0.08 }[e.kind] || 0;
       break;
+    case 'grab':
+      p = 10 + e.range * 0.4 + e.strength * 16 + (e.mode === 'hold' ? e.duration * 4 + e.force * 0.4 : e.mode === 'throw' ? 8 + e.force * 0.7 : 0);
+      break;
     case 'morph':
       p = 10 + e.parts.reduce((a, k) => a + (k === 'wings' || k === 'scorpion_tail' ? 1.2 : 1), 0) * e.duration * 0.3;
       break;
@@ -455,6 +475,22 @@ function scaleDamage(list, f) {
 }
 
 export const POWER_CAP = 230;
+
+// A grab must not be spammed (pull a foe off a cliff, throw it into a wall): each one sets a floor on the cooldown.
+export function grabCooldown(list) {
+  let cd = 0;
+  for (const e of list || []) {
+    if (e.type === 'grab') cd = Math.max(cd, 1.5 + e.strength * 2 + (e.mode === 'throw' ? 1.5 : e.mode === 'hold' ? 1 : 0));
+    for (const k of ['onHit', 'onExpire', 'fire']) if (Array.isArray(e[k])) cd = Math.max(cd, grabCooldown(e[k]));
+  }
+  return cd;
+}
+// Weapon enchantments hit too often for a grab: it is removed from them.
+function noGrab(list) {
+  const out = list.filter((e) => e.type !== 'grab');
+  for (const e of out) for (const k of ['onHit', 'onExpire', 'fire']) if (Array.isArray(e[k])) e[k] = noGrab(e[k]);
+  return out;
+}
 
 export function normalizeSpell(raw, incantation = '') {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -476,7 +512,7 @@ export function normalizeSpell(raw, incantation = '') {
   const computedMana = Math.round(8 + power * 0.38);
   const claudeMana = num(r.manaCost, 5, 100, computedMana);
   const manaCost = Math.round(Math.min(100, Math.max(5, computedMana, claudeMana * 0.8)));
-  const cooldown = Math.round(Math.min(15, Math.max(0.35, num(r.cooldown, 0.3, 15, 0), 0.3 + power / 70)) * 10) / 10;
+  const cooldown = Math.round(Math.min(15, Math.max(0.35, num(r.cooldown, 0.3, 15, 0), 0.3 + power / 70, grabCooldown(effects))) * 10) / 10;
   const spell = {
     name: str(r.name, 40, 'Nameless Weave'),
     meaning: str(r.meaning, 32, ''),
@@ -531,8 +567,8 @@ export function normalizeEnchant(raw, incantation = '') {
     color(Array.isArray(r.colors) ? r.colors[1] : null, defColors[1]),
   ];
   // depth 2: enchant effects are already one level "inside" the weapon hit
-  let onHit = normList(r.onHit, 2, colors).slice(0, 3);
-  let onSwing = normList(r.onSwing, 2, colors).slice(0, 2);
+  let onHit = noGrab(normList(r.onHit, 2, colors)).slice(0, 3);
+  let onSwing = noGrab(normList(r.onSwing, 2, colors)).slice(0, 2);
   if (!onHit.length && !onSwing.length) onHit = [normEffect({ type: 'explosion', radius: 1.5, damage: 6, knockback: 4 }, 2, colors)];
   capStatuses(onHit); capStatuses(onSwing);
   // many projectiles on every swing would flood the screen
