@@ -237,10 +237,11 @@ func add_velocity(v: Vector3) -> void:
 		push_acc += v
 
 
-func _on_hurt(_dealt: float, source: Actor) -> void:
+func _on_hurt(dealt: float, source: Actor) -> void:
 	var dir := Vector3.ZERO
 	if source and is_instance_valid(source):
 		dir = global_position - source.global_position
+	rig.hit_power = clampf(dealt / 35.0, 0.1, 1.0)   # a hard blow staggers, a scratch only flinches
 	rig.hit(dir)
 
 
