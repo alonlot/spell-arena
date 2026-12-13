@@ -16,8 +16,8 @@ extends Node3D
 
 const CLOTH := preload("res://shaders/cloth.gdshader")
 const POLE_H := 2.75
-const CLOTH_W := 1.35
-const CLOTH_H := 0.86
+const CLOTH_W := 1.5
+const CLOTH_H := 0.95
 ## Soft column of light over a flag that is not carried (seen across the vale).
 const BEAM_SHADER := """
 shader_type spatial;
@@ -123,9 +123,9 @@ func _build() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = CLOTH
 	m.set_shader_parameter("albedo_tex", Mats.tex("quatrefoil_jacquard_fabric", "diff"))
-	m.set_shader_parameter("tint", Color(color.r * 0.75, color.g * 0.75, color.b * 0.75))
+	m.set_shader_parameter("tint", color.lerp(Color.WHITE, 0.12))   # the fabric is dark: a full color
 	m.set_shader_parameter("hanging", false)
-	m.set_shader_parameter("strength", 0.34)
+	m.set_shader_parameter("strength", 0.42)
 	q.material = m
 	_cloth = MeshInstance3D.new()
 	_cloth.mesh = q

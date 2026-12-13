@@ -177,6 +177,12 @@ func _take_carry_speed() -> void:
 	var d1 := await _walk(2.5)
 	check("carrier walks 10% slower", d0 > 5.0 and absf(d1 / d0 - 0.9) < 0.04, "%.2f m vs %.2f m (%.3f)" % [d1, d0, d1 / maxf(d0, 0.01)])
 	check("HUD line", c.hud.top_bb().contains("carried by"), "")
+	# the HUD lies on the screen: the top panel inside it, the big message around the middle
+	var vr := root.get_visible_rect()
+	var tp: Rect2 = (c.hud.top.get_parent() as Control).get_global_rect()
+	var tt: Rect2 = c.hud.sub.get_global_rect()
+	check("HUD on screen", vr.encloses(tp) and absf(tp.get_center().x - vr.get_center().x) < 2.0 and absf(tt.get_center().x - vr.get_center().x) < 2.0 and tt.position.y > 0.0,
+		"screen %s top %s message %s" % [vr, tp, tt])
 
 
 func _blink() -> void:

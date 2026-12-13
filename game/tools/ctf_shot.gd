@@ -15,6 +15,7 @@ var si := -1
 var t := 0
 var cur := {}
 var layers: Array = []
+var was_on: Array = []
 
 
 func _initialize() -> void:
@@ -35,8 +36,8 @@ func _ground(x: float, z: float) -> Vector3:
 
 
 func _ui(on: bool) -> void:
-	for c in layers:
-		(c as CanvasLayer).visible = on
+	for i in layers.size():
+		(layers[i] as CanvasLayer).visible = on and was_on[i]   # back as it was (no hidden menus)
 	Game.I.player.fp_root().visible = on
 	cam.current = not on
 	if on:
@@ -49,6 +50,7 @@ func _process(_dt: float) -> bool:
 	if frame == 5:
 		for c in root.find_children("*", "CanvasLayer", true, false):
 			layers.append(c)
+			was_on.append((c as CanvasLayer).visible)
 		cam = Camera3D.new()
 		cam.fov = 60.0
 		cam.far = 700.0
@@ -105,7 +107,7 @@ func _scene_stand(g: Game) -> Dictionary:
 
 
 ## The red wizard runs down the road from Greywatch toward the bridge with the blue flag on its back;
-## the camera follows it from the side and a little behind.
+## the camera runs ahead of it, a little to the side.
 func _scene_carry(g: Game) -> Dictionary:
 	var c := _fresh(g, true)
 	_ui(false)
@@ -117,7 +119,7 @@ func _scene_carry(g: Game) -> Dictionary:
 	b.ctf_goal = _ground(-3.0, 8.0)
 	var follow := func(_k: int) -> void:
 		var p := b.global_position
-		cam.look_at_from_position(p + Vector3(3.6, 1.7, -2.4), p + Vector3(0.0, 1.25, 0.6), Vector3.UP)
+		cam.look_at_from_position(p + Vector3(-3.4, 1.5, 3.4), p + Vector3(0.0, 1.5, -0.3), Vector3.UP)
 	follow.call(0)
 	return {tick = follow, frames = 75}
 

@@ -19,11 +19,10 @@ var _msg_dur := 1.0
 func setup(c: Ctf) -> void:
 	ctf = c
 	var ui: UI = Game.I.ui
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # (already in the tree: offsets too, or it stays 0 x 0)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg := PanelContainer.new()
-	bg.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bg.position = Vector2(-300, 8)
+	_place(bg, Control.PRESET_CENTER_TOP, Rect2(-300, 8, 600, 0))
 	bg.custom_minimum_size = Vector2(600, 0)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_theme_stylebox_override("panel", ui._box(Color(0.05, 0.04, 0.03, 0.62), UI.GOLD.darkened(0.45), 1, 6))
@@ -33,9 +32,7 @@ func setup(c: Ctf) -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(top)
 	title = ui._rich(46, true)
-	title.set_anchors_preset(Control.PRESET_CENTER)
-	title.position = Vector2(-600, -230)
-	title.size = Vector2(1200, 70)
+	_place(title, Control.PRESET_CENTER, Rect2(-600, -230, 1200, 70))
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title.add_theme_font_override("normal_font", ui.title_font)
 	title.add_theme_font_override("bold_font", ui.title_font)
@@ -43,9 +40,7 @@ func setup(c: Ctf) -> void:
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	add_child(title)
 	sub = ui._rich(23, true)
-	sub.set_anchors_preset(Control.PRESET_CENTER)
-	sub.position = Vector2(-500, -162)
-	sub.size = Vector2(1000, 40)
+	_place(sub, Control.PRESET_CENTER, Rect2(-500, -162, 1000, 40))
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub.add_theme_constant_override("outline_size", 7)
 	sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -53,10 +48,20 @@ func setup(c: Ctf) -> void:
 	_build_end(ui)
 
 
+## Anchors the control at `preset` and lays it out at r, measured from that anchor (setting
+## `position` after the anchors would measure from the top-left corner of the screen instead).
+static func _place(c: Control, preset: Control.LayoutPreset, r: Rect2) -> void:
+	c.set_anchors_preset(preset)
+	c.offset_left = r.position.x
+	c.offset_top = r.position.y
+	c.offset_right = r.position.x + r.size.x
+	c.offset_bottom = r.position.y + r.size.y
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+
+
 func _build_end(ui: UI) -> void:
 	end_panel = PanelContainer.new()
-	end_panel.set_anchors_preset(Control.PRESET_CENTER)
-	end_panel.position = Vector2(-240, -120)
+	_place(end_panel, Control.PRESET_CENTER, Rect2(-240, -120, 480, 0))
 	end_panel.custom_minimum_size = Vector2(480, 0)
 	end_panel.visible = false
 	add_child(end_panel)
