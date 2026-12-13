@@ -622,18 +622,14 @@ func _shot_boss() -> void:
 		var want_p: Vector3 = base + fwd.rotated(Vector3.UP, deg_to_rad(v[0])) * float(v[1]) + Vector3(0, v[2], 0)
 		var want_l: Vector3 = base + Vector3(0, v[3], 0)
 		if clip == "show" or clip == "cast":
-			# over the wizard's shoulder: the wizard, the shown page and the boss in one frame
+			# the wizard's view, a little ahead of him (in the room, clear of his body and the pillars by the door):
+			# the boss and the page he shows in one frame
 			var pp: Vector3 = g.player.global_position
 			var to_b := base - pp
 			to_b.y = 0.0
 			to_b = to_b.normalized()
-			var right := to_b.cross(Vector3.UP).normalized()
-			var rid: int = g.dungeon.gen.room_at(bo.global_position, 0.0)
-			for back in [2.6, 1.8, 1.0, 0.3]:
-				want_p = pp - to_b * float(back) + right * 1.1 + Vector3(0, 2.1, 0)
-				if g.dungeon.gen.room_at(want_p, 0.0) == rid:
-					break
-			want_l = base + Vector3(0, 3.2, 0)
+			want_p = pp + to_b * 2.5 + Vector3(0, 2.0, 0)
+			want_l = base + Vector3(0, 3.4, 0)
 		if st.pos == Vector3.INF:
 			st.pos = want_p
 			st.look = want_l
