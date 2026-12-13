@@ -120,7 +120,7 @@ def skeleton_def():
             nm = 'skirt%d_%d' % (k, j + 1)
             bones.append((nm, p[j], p[j + 1], par))
             par = nm
-    cp = [V((0, 0.2, 3.12)), V((0, 0.52, 2.3)), V((0, 0.68, 1.3)), V((0, 0.78, 0.4))]
+    cp = [V((0, 0.3, 3.12)), V((0, 0.45, 2.3)), V((0, 0.56, 1.4)), V((0, 0.62, 0.6))]
     par = 'chest'
     for j in range(3):
         nm = 'cape%d' % (j + 1)
@@ -397,8 +397,8 @@ def build_collar(P):
         a = math.radians(-118 + 236 * u)        # around the back of the neck (0 = straight back)
         out = V((math.sin(a), math.cos(a), 0))
         b0 = base_c + out * 0.32 + V((0, 0, -0.04))
-        h = 1.25 + 0.6 * math.cos(a) ** 2        # tallest behind the head: a fan that frames the hood
-        tip = base_c + out * (0.95 + 0.25 * abs(math.sin(a))) + V((0, 0.16, h))
+        h = 1.0 + 0.42 * math.cos(a) ** 2        # tallest behind the head: a fan that frames the hood
+        tip = base_c + out * (0.8 + 0.18 * abs(math.sin(a))) + V((0, 0.14, h))
         mid = b0.lerp(tip, 0.5) + out * 0.12
         ribs.append([b0, mid, tip])
         r = C.tube('rib', [b0, b0.lerp(mid, 0.5), mid, mid.lerp(tip, 0.6), tip], lambda t: 0.038 * (1 - 0.7 * t) + 0.007, 'a_gold', n=7)
@@ -503,9 +503,9 @@ def build_head(P, S):
         if d.z > 0.3 and d.y > -0.2:
             q += V((0, 0.12, 0.1)) * (d.z - 0.3) * max(0.0, d.y + 0.2) * 2.0
         # a tall pointed peak, leaning back
-        pk = max(0.0, (d.z - 0.15) / 0.85) ** 2.6
-        q += V((0, 0.2, 0.62)) * pk
-        q -= V((d.x, 0, 0)) * 0.12 * pk
+        pk = max(0.0, (d.z - 0.3) / 0.7) ** 2.2
+        q += V((0, 0.16, 0.36)) * pk
+        q -= V((d.x, 0, 0)) * 0.08 * pk
         q += d * 0.012 * noise.noise(p * 9.0)
         if d.y < -0.55:
             q += V((0, -0.06, 0)) * (-(d.y + 0.55))
@@ -638,20 +638,20 @@ def build_quill(P, S):
 
 
 def build_cape(P):
-    """A long back cape from the shoulders, cut into tatters below the knees."""
+    """A back cape from the shoulders, close to the robe, cut into ragged pointed strips."""
     rr = rnd(3)
-    strips = 7
+    strips = 9
     for k in range(strips):
         u0 = k / strips
         u1 = (k + 1) / strips
         rows = []
         n = 12
-        ln = 1.0 if k % 2 == 0 else 0.86
+        ln = rr.uniform(0.78, 1.0)
         for i in range(n + 1):
             t = i / n
-            z = 3.14 - (3.14 - 0.36) * t * ln
-            y = 0.22 + 0.62 * t ** 0.8
-            half = 0.38 + 0.3 * t
+            z = 3.14 - (3.14 - 0.55) * t * ln
+            y = 0.3 + 0.32 * t ** 0.8
+            half = 0.36 + 0.12 * t
             row = []
             for uu in (u0, u1):
                 x = (uu * 2 - 1) * half
@@ -660,6 +660,11 @@ def build_cape(P):
                 if i == n:
                     zz += rr.uniform(-0.05, 0.12)
                 row.append(V((x, yy, zz)))
+            if i == n:
+                # a ragged point
+                wd = row[1].x - row[0].x
+                row[0].x += wd * 0.42
+                row[1].x -= wd * 0.42
             if t > 0.45:
                 gap = (t - 0.45) * 0.07
                 row[0].x += gap
