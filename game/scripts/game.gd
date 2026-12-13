@@ -806,8 +806,10 @@ func on_spoken(text: String, via := "words") -> void:
 		return
 	if page != 0:
 		show_page(0)   # a new spell is written on the Spell Creator page
-	_weave_begin("✧ Weaving \"%s\" ..." % words, Color("b45cff"))
-	var job := forge_fx.begin(words, Color("b45cff"))
+	# the wait takes the colour of the element guessed from the words (the motes use the same guess)
+	var wc := ElementGuess.color_of(ElementGuess.guess(words))
+	_weave_begin("✧ Weaving \"%s\" ..." % words, wc)
+	var job := forge_fx.begin(words, wc)
 	ux_event.emit("forging", {words = words})
 	var t0 := Time.get_ticks_msec()
 	var data: Dictionary

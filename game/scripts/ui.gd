@@ -432,6 +432,8 @@ func _process(dt: float) -> void:
 	# fades
 	_toast_t -= dt
 	toast_label.modulate.a = clampf(_toast_t, 0.0, 1.0)
+	if _toast_t > 0.0:
+		_place_toast()
 	_card_t -= dt
 	card_panel.modulate.a = clampf(_card_t, 0.0, 1.0)
 	card_panel.visible = _card_t > 0.0
@@ -439,7 +441,7 @@ func _process(dt: float) -> void:
 	(hurt.material as ShaderMaterial).set_shader_parameter("tint", Color(0.7, 0.0, 0.0, _hurt_t * 0.8 + (0.35 if p.hp < p.max_hp * 0.25 and p.alive else 0.0)))
 	var wa := 0.0
 	if _weave.a > 0.0:
-		wa = 0.35 + 0.15 * sin(Time.get_ticks_msec() * 0.006)
+		wa = 0.12 + 0.05 * sin(Time.get_ticks_msec() * 0.006)   # a hint at the edges; the motes carry the colour
 	(vignette.material as ShaderMaterial).set_shader_parameter("tint", Color(_weave.r, _weave.g, _weave.b, wa))
 	for c in feed_box.get_children():
 		c.set_meta("t", float(c.get_meta("t")) - dt)
@@ -555,6 +557,22 @@ func feed(bb: String) -> void:
 func toast(bb: String) -> void:
 	toast_label.text = bb
 	_toast_t = 4.0
+	_place_toast()
+
+
+## The toast sits at the top centre; on a narrow screen it would cover the message lines at the top
+## left, so then it goes down below them.
+func _place_toast() -> void:
+	var y := 60.0
+	var tr := toast_label.get_global_rect()
+	var fr := feed_box.get_global_rect()
+	var used := 0.0
+	for c in feed_box.get_children():
+		if c is Control and (c as Control).modulate.a > 0.02:
+			used = maxf(used, (c as Control).get_global_rect().end.y)
+	if used > 0.0 and tr.position.x < fr.end.x + 12.0:
+		y = maxf(y, used + 10.0)
+	toast_label.position.y = y
 
 
 func weaving(c: Color) -> void:

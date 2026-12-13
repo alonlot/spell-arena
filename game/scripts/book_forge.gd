@@ -116,9 +116,9 @@ func bind(id: int, spell: Dictionary) -> void:
 	_shown_ink = _ink.length()
 	if player:
 		ForgeMotes.of(player).bind(_color)   # CASTFX hook: the swirl collapses into the book
-		player.book_flash = 1.0
+		player.book_flash = 0.6
 		var at := _page_pos(1.0)
-		Game.I.vfx.flash(at, _color, 4.0, 2.5, 0.45)
+		Game.I.vfx.flash(at, _color, 2.2, 2.0, 0.4)
 		Game.I.vfx.burst(at, 26, _color, Color.WHITE, 1.4, 0.05, 0.55)
 
 
@@ -206,7 +206,7 @@ func _process(dt: float) -> void:
 				if _shown_ink >= _ink.length():
 					_shown_ink = 0.0   # the page fills, then a fresh line of ink starts again
 					_ink = _make_ink(_ink)
-			a = 0.5 + 0.2 * sin(_state_t * 5.0)
+			a = 0.28 + 0.08 * sin(_state_t * 5.0)
 			var wrote := int(_shown_words) + int(_shown_ink) != before
 			_scratch_t -= dt
 			if wrote and on_creator and _scratch_t <= 0.0:
@@ -255,11 +255,11 @@ func _write_pages() -> void:
 		"writing":
 			left = "\n\n\nThe forge writes\nyour words:\n\n\"%s\"" % _words.left(int(_shown_words)).left(90)
 			right = _ink.left(int(_shown_ink))
-			ink_col = INK.lerp(_color.darkened(0.4), 0.3)
+			ink_col = _ink_of(0.3)
 		"bind":
 			left = "\n\n\nThe page binds:\n\n%s" % _msg
 			right = _ink
-			ink_col = INK.lerp(_color.darkened(0.3), 0.55)
+			ink_col = _ink_of(0.45)
 		"fade":
 			var k := clampf(_state_t / 1.6, 0.0, 1.0)
 			left = "\n\n\nThe ink fades.\n\n%s" % _msg.left(120)
@@ -271,6 +271,15 @@ func _write_pages() -> void:
 		rp.text = right
 	if _state != "fade":
 		rp.modulate = ink_col
+
+
+## Ink in the spell's colour that stays dark enough to read on the white page (ice, wind and holy
+## colours are almost white).
+func _ink_of(mix: float) -> Color:
+	var c := INK.lerp(_color.darkened(0.55), mix)
+	while c.get_luminance() > 0.22:
+		c = c.darkened(0.2)
+	return c
 
 
 ## Back to the page's own text.
