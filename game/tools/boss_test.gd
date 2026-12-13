@@ -76,7 +76,7 @@ func _process(_dt: float) -> bool:
 		ai = boss.ai as ArchivistAI
 		if OS.get_cmdline_user_args().has("--quickdeath"):
 			boss.take_damage(boss.hp + 50.0, g.player)
-		print("boss %s hp %d at %s (rig %s)" % [boss.display_name, int(boss.max_hp), p.snapped(Vector3.ONE * 0.1), boss.rig.get_class()])
+		print("boss %s hp %d at %s (rig %s, game state %s)" % [boss.display_name, int(boss.max_hp), p.snapped(Vector3.ONE * 0.1), boss.rig.get_class(), g.state])
 		_stage("death" if OS.get_cmdline_user_args().has("--quickdeath") else "wake")
 		return false
 	if f < 5:
@@ -101,6 +101,9 @@ func _process(_dt: float) -> bool:
 		p2.y = g.spells.ground_at(p2.x, p2.z, p2.y + 10.0) + 0.1
 		g.player.global_position = p2
 	g.player.yaw = atan2(-to.x, -to.z)
+	if stage == "wake" and stage_f % 150 == 75 and not ai.awake:
+		print("  (asleep: boss at %s, player at %s, alive %s, team %s/%s, state %s, book %s)" % [boss.global_position.snapped(Vector3.ONE * 0.1),
+			g.player.global_position.snapped(Vector3.ONE * 0.1), g.player.alive, boss.team, g.player.team, g.state, g.book_open])
 	match stage:
 		"wake":
 			if seen.has("show") and seen.has("cast") or stage_f > 30 * 40:
