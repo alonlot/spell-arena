@@ -647,15 +647,16 @@ func set_listen_mode(m: String) -> void:
 
 func _load_settings() -> void:
 	var c := ConfigFile.new()
-	if c.load(SETTINGS) == OK:
+	if c.load(GameSettings.path()) == OK:
 		listen_mode = String(c.get_value("voice", "listen", "hands_free"))
 
 
 func _save_settings() -> void:
 	var c := ConfigFile.new()
-	c.load(SETTINGS)
+	c.load(GameSettings.path())
 	c.set_value("voice", "listen", listen_mode)
-	c.save(SETTINGS)
+	if GameSettings.path() != "":   # tests and screenshots never write the player's file
+		c.save(GameSettings.path())
 
 
 ## Hands-free listening runs only on a spell page, in play, with nothing else taking the words.
@@ -1314,7 +1315,7 @@ func _offer_tutorial() -> void:
 	if not store_on or DisplayServer.get_name() == "headless" or state != "menu":
 		return
 	var c := ConfigFile.new()
-	c.load(SETTINGS)
+	c.load(GameSettings.path())
 	if c.get_value(TUTORIAL_KEY, "offered", false):
 		return
 	_set_setting(TUTORIAL_KEY, "offered", true)
@@ -1325,6 +1326,7 @@ func _set_setting(section: String, key: String, value) -> void:
 	if SpellStore.path() != SpellStore.DEFAULT_PATH:
 		return   # tests and screenshots leave the player's settings alone
 	var c := ConfigFile.new()
-	c.load(SETTINGS)
+	c.load(GameSettings.path())
 	c.set_value(section, key, value)
-	c.save(SETTINGS)
+	if GameSettings.path() != "":   # tests and screenshots never write the player's file
+		c.save(GameSettings.path())

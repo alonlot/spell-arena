@@ -372,7 +372,7 @@ func _apply_volume() -> void:
 
 func _load_settings() -> void:
 	var c := ConfigFile.new()
-	if c.load(SETTINGS) == OK:
+	if c.load(GameSettings.path()) == OK:
 		mode = String(c.get_value("voicechat", "mode", "open"))
 		if not mode in MODES:
 			mode = "open"
@@ -383,11 +383,12 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var c := ConfigFile.new()
-	c.load(SETTINGS)
+	c.load(GameSettings.path())
 	c.set_value("voicechat", "mode", mode)
 	c.set_value("voicechat", "volume", volume)
 	c.set_value("voicechat", "headphones", headphones)
-	c.save(SETTINGS)
+	if GameSettings.path() != "":   # tests and screenshots never write the player's file
+		c.save(GameSettings.path())
 
 
 func _unhandled_input(ev: InputEvent) -> void:
