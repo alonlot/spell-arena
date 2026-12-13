@@ -199,6 +199,31 @@ Claude is also the VFX artist and sound designer: every spell gets its own look 
 
 The native game also has rune circles under casts, branching lightning bolts, shockwave distortion, screen flash and a short hit-stop on big impacts, shadow-casting spell lights, and lit volumetric mist over the river, lake and forests (quality 2 only). Big explosions are heard later when they are far away (speed of sound).
 
+## Elements and the world
+
+Spells change the world, and elements combine, so a clever spell can beat a plain damage spell. The rules work from the element and the shape (projectile, explosion, zone, beam, chain, rain, wall) that every forged spell has; a part's `style` counts as its element.
+
+- **Fire burns plants.** Fire that lands near grass, bushes or trees sets them alight. Flames spread slowly to the neighbours (one fire burns at most about 20 things; at most 36 burn at once), hurt and set burning whoever stands in them, and leave charred trunks and scorched ground. Fire on ice melts it at once.
+- **Water and ice put fires out** (steam), and so does rain of any element but fire. Water and rain make actors **wet** for 8 s (drips and a sheen); swimming does too.
+- **Ice freezes water.** Ice that hits the river or the lake freezes a disc of walkable ice. Swimmers caught in it are lifted onto it, frozen. After about 20 s it cracks, then breaks, and whoever stands on it falls in.
+- **Lightning in water.** Lightning that hits water shocks everyone in the water nearby; lightning on a wet target jumps to the wet ones around it. Your own side is spared.
+- **Earth raises rock.** Earth blasts and zones (and big earth missiles) raise a rock column with a lower block beside it, like a step, so you can climb it. It throws up whoever stands where it rises and crumbles after 15 s. An earth wall gets two rock steps on your side. Walkers path around them. Only wizards raise rock: the earth attacks of enemies and monsters do not.
+- **Wind** fans fires downwind (they jump to the plants there), blows fog zones away (shadow, void, blood, nature) and turns enemy missiles aside.
+
+Combos (a short word pops up so you learn them):
+
+| State of the target | Hit by | Result |
+| --- | --- | --- |
+| wet | lightning | **Conducted!** +50% and it jumps to the wet and the swimmers near |
+| wet | ice | **Frozen!** frozen for 1.5 s |
+| wet | fire | **Steam!** half damage, dried |
+| frozen | earth or a physical blow (weapons, arrows) | **Shatter!** +50% +8 damage, the ice breaks |
+| burning | water or ice | **Doused!** the fire goes out |
+| burning | wind | **Fanned!** the flames jump to those near |
+| poisoned | fire | **Ignite!** a small burst of fire around the target |
+
+In multiplayer the host decides every reaction and sends the changes (what burns, the ice, the rocks, wet actors, the word pops) to the others, and the whole state to a player who joins during a match. A new match puts the world back. Dungeons have no plants and no open water: there the combos and the rocks work, the burning and the ice do not.
+
 ## Controls
 
 | Input | Action |
@@ -350,6 +375,7 @@ game/scripts/main.gd         Builds the world, then the game. Test options (see 
 game/scripts/game.gd         Game flow, input, waves, slots, spellbook, forge calls
 game/scripts/player.gd       First-person controller, weapon arm, the book in your hand
 game/scripts/spells.gd       Spell engine (runs the effect trees)
+game/scripts/world_react.gd  Spells change the world: fire, ice, rock, wet and the combos (world_fire.gd, world_terrain.gd)
 game/scripts/enemy.gd        Knight and wizard AI
 game/scripts/rig.gd          Character animation (walk, swing, cast, death)
 game/scripts/world.gd        Terrain mesh, sky, sun, fog, water
@@ -413,6 +439,11 @@ godot --headless --path . -s res://tools/words_mptest.gd -- --host coop --port 7
 godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --port 7899 --name Guesto --wrole client
 # GDScript copy of the spell rules must match spell-schema.js (prints "mismatches 0")
 bash tools/check_spell_rules.sh
+# world reactions (fire, ice, lightning in water, earth, wind, combos, ms per frame): "WORLD TEST DONE pass=N fail=0"
+godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --start practice --quality 1
+# the same over the network: the client joins a running match and must see the same world (no --fixed-fps)
+godot --headless --path . -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
+godot --headless --path . -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
 # add --out /abs/prefix --times 0.3,1.0 with xvfb-run (no --headless) to save side-view screenshots
 godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice

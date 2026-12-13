@@ -12,6 +12,15 @@ var trees: Array = []       # {x, z, kind} for the minimap and AI
 var macro_noise: Texture2D
 var quality := 2
 var _body: StaticBody3D
+## Plants that fire can burn (world_fire.gd): one entry per instance, {pos, kind ("tree", "bush", "small"),
+## model, r (crown radius), h (height), mm (its MultiMesh), i (instance index), xf (its transform)}.
+var plants: Array = []
+var plant_grid := {}        # Vector2i (PLANT_CELL m) -> Array of plant indices
+var grass_chunks := {}      # Vector2i (16 m) -> {mm, xfs}: the grass clumps, for scorched patches
+var _grass_dirty := {}      # chunks with burnt clumps
+const PLANT_CELL := 8.0
+const BURN_KIND := {"oak_a": "tree", "oak_b": "tree", "oak_c": "tree", "pine_a": "tree", "pine_b": "tree", "pine_c": "tree",
+	"bush": "bush", "shrub_02": "bush", "shrub_04": "bush", "fern": "small", "celandine_01": "small", "grass_medium_02": "small"}
 
 
 func build(noise: Texture2D, q: int) -> void:
@@ -55,6 +64,87 @@ func _emit(mesh: Mesh, lists: Dictionary, vis_end: float, shadows := true, name_
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+		if BURN_KIND.has(name_prefix):
+			_register_plants(name_prefix, mesh, mm, xfs)
+		elif name_prefix == "grass":
+			grass_chunks[key] = {mm = mm, xfs = xfs}
+
+
+func _register_plants(model: String, mesh: Mesh, mm: MultiMesh, xfs: Array) -> void:
+	var ab := mesh.get_aabb()
+	var kind: String = BURN_KIND[model]
+	for i in xfs.size():
+		var xf: Transform3D = xfs[i]
+		if not TD.in_play(xf.origin.x, xf.origin.z):
+			continue
+		var sc := xf.basis.get_scale()
+		var cell := Vector2i(floori(xf.origin.x / PLANT_CELL), floori(xf.origin.z / PLANT_CELL))
+		if not plant_grid.has(cell):
+			plant_grid[cell] = []
+		plant_grid[cell].append(plants.size())
+		plants.append({pos = xf.origin, kind = kind, model = model, mm = mm, i = i, xf = xf,
+			r = maxf(ab.size.x, ab.size.z) * 0.5 * sc.x * (0.7 if kind == "tree" else 1.0), h = ab.end.y * sc.y})
+
+
+## Indices of the plants within r of p (on the ground of the valley).
+func plants_near(p: Vector3, r: float) -> Array:
+	var out: Array = []
+	if p.y > 60.0:
+		return out
+	var c0 := Vector2i(floori((p.x - r) / PLANT_CELL), floori((p.z - r) / PLANT_CELL))
+	var c1 := Vector2i(floori((p.x + r) / PLANT_CELL), floori((p.z + r) / PLANT_CELL))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for i in plant_grid.get(Vector2i(cx, cz), []):
+				var q: Vector3 = plants[i].pos
+				if Vector2(q.x - p.x, q.z - p.z).length() <= r and absf(q.y - p.y) < 12.0:
+					out.append(i)
+	return out
+
+
+## Shows or hides one plant (a burnt bush, a tree swapped for its burning or charred copy).
+func set_plant_visible(i: int, on: bool) -> void:
+	var pl: Dictionary = plants[i]
+	var xf: Transform3D = pl.xf
+	(pl.mm as MultiMesh).set_instance_transform(pl.i, xf if on else Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), xf.origin - Vector3(0, 50, 0)))
+
+
+## Grass clumps within r of p: how many there are; hide = burn them away (a scorched patch).
+func grass_near(p: Vector3, r: float, hide := false) -> int:
+	if p.y > 60.0:
+		return 0
+	var n := 0
+	var c0 := Vector2i(floori((p.x - r) / 16.0), floori((p.z - r) / 16.0))
+	var c1 := Vector2i(floori((p.x + r) / 16.0), floori((p.z + r) / 16.0))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			var ch = grass_chunks.get(Vector2i(cx, cz))
+			if ch == null:
+				continue
+			var xfs: Array = ch.xfs
+			for i in xfs.size():
+				var o: Vector3 = (xfs[i] as Transform3D).origin
+				if absf(o.x - p.x) <= r and absf(o.z - p.z) <= r and Vector2(o.x - p.x, o.z - p.z).length() <= r:
+					n += 1
+					if hide:
+						_grass_dirty[Vector2i(cx, cz)] = true
+						(ch.mm as MultiMesh).set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), o - Vector3(0, 50, 0)))
+	return n
+
+
+## Every plant and grass clump back as it was built (a new match).
+func restore_plants(list: Array) -> void:
+	for i in list:
+		set_plant_visible(i, true)
+
+
+func restore_grass() -> void:
+	for k in _grass_dirty:
+		var ch: Dictionary = grass_chunks[k]
+		var xfs: Array = ch.xfs
+		for i in xfs.size():
+			(ch.mm as MultiMesh).set_instance_transform(i, xfs[i])
+	_grass_dirty.clear()
 
 
 func _push(lists: Dictionary, xf: Transform3D) -> void:

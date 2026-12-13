@@ -10,6 +10,7 @@ const LIMITS := {projectiles = 260, beams = 12, zones = 14, walls = 40, summons 
 const WORLD_MASK := 1
 const ALIGNED := ["shard", "spear", "crescent"]
 const FACING := ["bird", "skull", "bolt", "blade"]
+const WorldReact := preload("res://scripts/world_react.gd")
 
 var timers: Array = []         # {t, fn}
 var projectiles: Array = []
@@ -24,6 +25,7 @@ var _mat_cache := {}
 var fx: SpellFx
 var lights: SpellLights
 var kinds: SpellKinds
+var world: WorldReact          # spells change the world (world_react.gd): fire, ice, rock, wet, combos
 var _cone_shader: Shader
 var charging := {}             # the player's spell while it charges up: {caster, spell, t, dur, st}
 var _snd_t := {}               # generated sounds: "<id><kind>" -> next time (ms) it may play again
@@ -47,6 +49,10 @@ func _ready() -> void:
 	kinds.name = "Kinds"
 	kinds.sp = self
 	add_child(kinds)
+	world = WorldReact.new()
+	world.name = "World"
+	world.sp = self
+	add_child(world)
 	# the lights of custom particle layers share the spell light budget
 	VfxLayers.light_provider = lights
 	_cone_shader = load("res://shaders/fx/lightcone.gdshader")
@@ -71,6 +77,7 @@ func clear() -> void:
 			g.node.queue_free()
 	glows.clear()
 	kinds.clear()
+	world.clear()
 	lights.clear()
 	timers.clear(); projectiles.clear(); beams.clear(); zones.clear(); walls.clear(); summons.clear(); arcs.clear()
 	if not charging.is_empty():
@@ -580,6 +587,10 @@ func _collide_projectile(p: Dictionary, prev: Vector3) -> void:
 			return
 		p.hit.append(a)
 	var h := ray(prev, p.pos + (p.pos - prev).normalized() * maxf(0.05, r * 0.7))
+	# world: missiles splash on open water instead of flying on to the river bed
+	var wh: Dictionary = world.water_ray(prev, p.pos)
+	if not wh.is_empty() and (h.is_empty() or prev.distance_to(wh.position) < prev.distance_to(h.position)):
+		h = wh
 	if h.is_empty():
 		if p.pos.y < TD.height_at(p.pos.x, p.pos.z):
 			h = {position = p.pos, normal = TD.normal_at(p.pos.x, p.pos.z), collider = null}
@@ -606,6 +617,7 @@ func _projectile_hit_actor(p: Dictionary, a: Actor) -> void:
 	var e: Dictionary = p.e
 	var dmg := float(e.get("damage", 12.0))
 	if dmg > 0.0:
+		Actor.hint_element = "physical" if e.get("plain", false) else p.style
 		a.take_damage(dmg, p.caster if is_instance_valid(p.caster) else null, p.color)
 	if e.get("status") is Dictionary:
 		a.apply_status(e.status, p.caster)
@@ -645,6 +657,8 @@ func _impact(p: Dictionary, normal: Vector3) -> void:
 		if v.y < 0.2 * v.length():
 			v.y = 0.2 * v.length()
 		run_list(on_hit, child(p.ctx, pos, v))
+	if not e.get("plain", false):
+		world.hit(pos, p.style, maxf(1.0, p.size * 3.0), p.ctx, p.vel, "impact", float(e.get("damage", 12.0)))
 	_kill_projectile(p)
 
 
@@ -728,6 +742,7 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 		var dps := float(e.get("dps", 30.0))
 		if target:
 			if dps > 0.0:
+				Actor.hint_element = b.style
 				target.take_damage(dps * 0.15, c, b.color)
 			if e.get("status") is Dictionary:
 				target.apply_status(e.status, c)
@@ -789,6 +804,10 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 			vfx.drop(end, (back + Vfx.rand_dir()).normalized() * 4.0, b.color, 0.2, 0.6)
 	if randf() < 0.5:
 		vfx.glow(origin + dir * randf() * length, Vfx.rand_dir() * 0.5, b.color, 0.2 + w, 0.3)
+	b.wt = float(b.get("wt", 0.0)) - dt
+	if b.wt <= 0.0 and (target != null or not h.is_empty()):
+		b.wt = 0.4
+		world.hit(end, b.style, 1.0 + w * 2.0, b.ctx, dir, "beam", float(e.get("dps", 30.0)) * 0.4)
 	b.mark -= dt
 	if b.mark <= 0.0 and not h.is_empty() and target == null and h.normal.y > 0.5:
 		b.mark = 0.5
@@ -842,6 +861,7 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 			continue
 		if a.team != ctx.team:
 			if dmg > 0.0:
+				Actor.hint_element = st
 				a.take_damage(dmg * fall, c, color)
 			if e.get("status") is Dictionary:
 				a.apply_status(e.status, c)
@@ -852,6 +872,7 @@ func explode(e: Dictionary, ctx: Dictionary) -> void:
 	for w in walls.duplicate():
 		if w.pos.distance_to(pos) < R + w.length * 0.5:
 			damage_wall(w, dmg * 1.5)
+	world.hit(pos, st, R, ctx, ctx.dir, "blast", dmg)
 	if dmg >= 8.0 or absf(kb) >= 15.0:
 		for p in projectiles:
 			if not p.dead and p.team != ctx.team and p.pos.distance_to(pos) < R * 0.8:
@@ -936,6 +957,7 @@ func spawn_zone(e: Dictionary, ctx: Dictionary) -> void:
 		dens = SpellFx.LAYERED_DENSITY if zlay != null else 1.0})
 	fx.decal(pos, SpellFx.STYLES[st].decal, R * 2.0, float(e.get("duration", 5.0)) + 4.0, color)
 	Game.I.audio.zone_sound(st, pos)
+	world.hit(pos, st, R, ctx, Vector3.ZERO, "zone")
 
 
 func _remove_zone(z: Dictionary) -> void:
@@ -1006,6 +1028,7 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 					vfx.smoke(at, v * 0.3, SpellFx.STYLES.earth.smoke, 1.0, 1.5, 0.3)
 			_:
 				vfx.puff(at, z.color if randf() < 0.6 else c2, randf_range(0.4, 0.9), randf_range(0.5, 1.1), v)
+	world.zone_tick(z, dt)
 	z.tick -= dt
 	var tick: bool = z.tick <= 0.0
 	if tick:
@@ -1033,6 +1056,7 @@ func _update_zone(z: Dictionary, dt: float) -> void:
 			if tick:
 				var dps := float(e.get("dps", 8.0))
 				if dps > 0.0:
+					Actor.hint_element = z.style
 					a.take_damage(dps * 0.25, c, z.color)
 				if e.get("status") is Dictionary:
 					a.apply_status(e.status, c)
@@ -1100,10 +1124,13 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 		add_arc(pts[i], pts[i + 1], color, spell_col2(ctx))
 	Game.I.audio.chain_sound(ctx.pos)
 	var c: Actor = ctx.caster if is_instance_valid(ctx.caster) else null
+	if targets.is_empty():
+		world.hit(pts[pts.size() - 1], style(e, ctx), 2.0, ctx, ctx.dir, "chain", float(e.get("damage", 15.0)))
 	for i in targets.size():
 		var a: Actor = targets[i]
 		var dmg := float(e.get("damage", 15.0)) * pow(0.85, i)
 		if dmg > 0.0:
+			Actor.hint_element = style(e, ctx)
 			a.take_damage(dmg, c, color)
 		if e.get("status") is Dictionary:
 			a.apply_status(e.status, c)
@@ -1170,6 +1197,7 @@ func rain(e: Dictionary, ctx: Dictionary) -> void:
 	var st := style(e, ctx)
 	Game.I.audio.rain_sound(st, c, float(e.get("duration", 2.0)))
 	fx.runes(c, R, color, spell_col2(ctx), float(e.get("duration", 2.0)) + 0.6, true, Vector3.UP, 7.0, 1.6)
+	world.hit(c, st, R, ctx, Vector3.ZERO, "rain")
 	var cloud: Color = SpellFx.STYLES[st].smoke.lerp(Color(0.15, 0.15, 0.18), 0.6)
 	for i in int(8 + R * 2):
 		var a0 := randf() * TAU
@@ -1229,6 +1257,9 @@ func spawn_wall(e: Dictionary, ctx: Dictionary) -> void:
 			_add_wall_segment(e, ctx, p, -a + PI / 2.0, seg)
 	else:
 		_add_wall_segment(e, ctx, center, atan2(facing.x, facing.z), length)
+		# world: an earth wall gets rock steps on the caster's side, so it can be climbed
+		if style(e, ctx) == "earth" and float(e.get("height", 3.0)) <= 4.5:
+			world.hit(center, "earth", length * 0.5, ctx, facing, "wall", float(e.get("duration", 6.0)))
 	Game.I.audio.wall_sound(style(e, ctx), center)
 	Game.I.vfx.shake = minf(2.0, Game.I.vfx.shake + 0.25)
 	var lk := SpellFx.look_of(ctx.spell, e)

@@ -634,13 +634,15 @@ func _follow(actor: CharacterBody3D, r: Route, dest: Vector3, spd: float, dt: fl
 ## this side, one past it. Else an empty array.
 func _wall_detour(pos: Vector3, r: Route, goal: Vector3, radius: float) -> Array:
 	var sp = Game.I.spells
-	if sp == null or sp.walls.is_empty():
+	# WORLD hook: rock columns raised by earth spells (world_react.gd) are walked around like walls
+	var walls: Array = sp.walls + sp.world.blockers if sp != null and sp.world != null else []
+	if walls.is_empty():
 		return []
 	var legs: Array = [Vector2(pos.x, pos.z), Vector2(goal.x, goal.z)]
 	for k in range(r.i + 1, mini(r.pts.size(), r.i + 4)):
 		legs.append(Vector2(r.pts[k].x, r.pts[k].z))
 	var a := legs[0] as Vector2
-	for w in sp.walls:
+	for w in walls:
 		if float(w.dying) > 0.0 or absf(float(w.pos.y) - pos.y) > 4.0:
 			continue
 		var c := Vector2(w.pos.x, w.pos.z)
