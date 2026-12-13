@@ -38,6 +38,7 @@ const PAGE_Z := 0.152                        # the page surface above the cover 
 ## Rest pose of the actions: where the book floats and how it tilts (rig space, front is -Z).
 const BOOK_READ := Vector3(-1.02, 2.95, -0.8)    # chest height, out at his left side: the hood and the eyes always read
 const BOOK_READ_E := Vector3(-0.85, 0.9, 0.0)     # turned in and tilted up to him; from the front it is seen edge-on
+const DEATH_BOOK_OPEN := 0.6                     # the fallen book lies face down, half open (a tent)
 const BOOK_S := 0.68                              # the grimoire's size (book-space points scale with it)
 ## The wrist sits this far from the quill's tip (rig space, about).
 const QUILL_GUESS := Vector3(0.07, 0.53, 0.25)
@@ -1799,17 +1800,20 @@ func _tick_death(dt: float) -> void:
 				var a := TAU * i / HALO_N
 				var p := to_global(Vector3(cos(a) * float(_c.halo_r), float(_c.halo_h), sin(a) * float(_c.halo_r)))
 				v.debris("leaf", p, 2, 5.0, 0.3, 3.5, Vector3(cos(a), 0.6, sin(a)), 0.6, Color(0.92, 0.85, 0.66))
-	# the book falls, lands and burns
+	# the book falls, lands face down, its covers tented (a dropped book, not a flat board), and burns
 	var fl := _floor_local()
 	var bp: Vector3 = _death.book_p
 	var bv: Vector3 = _death.book_v
+	_c.bk_open = lerpf(float(_c.bk_open), DEATH_BOOK_OPEN, minf(1.0, dt * 4.0))
+	var fold := (1.0 - clampf(_c.bk_open, 0.0, 1.0)) * PI * 0.5
+	var tent := 0.02 + BOOK_S * (BOOK_W * sin(fold) + PAGE_Z * cos(fold))   # the spine's height over the floor
 	if not _death.has("book_down"):
 		bv.y -= 9.8 * dt
 		bp += bv * dt
 		var e: Vector3 = _death.book_e
-		_death.book_e = e.lerp(Vector3(-PI * 0.5, e.y + 0.6, 0.0), minf(1.0, dt * 2.5))
-		if bp.y <= fl + 0.08:
-			bp.y = fl + 0.08
+		_death.book_e = e.lerp(Vector3(PI * 0.5, e.y + 0.6, 0.0), minf(1.0, dt * 2.5))
+		if bp.y <= fl + tent:
+			bp.y = fl + tent
 			_death.book_down = t
 			if Game.I:
 				Game.I.audio.sfx("wood", to_global(bp), 1.0, 0.7)
@@ -1824,7 +1828,8 @@ func _tick_death(dt: float) -> void:
 		for mi in _book_meshes:
 			if is_instance_valid(mi):
 				(mi as GeometryInstance3D).set_instance_shader_parameter("dissolve", burn)
-		_c.bk_open = lerpf(float(_c.bk_open), 1.0, minf(1.0, dt * 2.0))
+		bp.y = fl + tent
+		_death.book_p = bp
 		if v and bt > 0.3 and burn < 1.0 and randf() < dt * 30.0:
 			var fp := to_global(bp) + Vector3(randf_range(-0.8, 0.8), 0.1, randf_range(-0.6, 0.6))
 			v.flame(fp, Vector3(0, randf_range(1.5, 3.0), 0), Color(1.0, 0.5, 0.15), randf_range(0.25, 0.5), 0.7)

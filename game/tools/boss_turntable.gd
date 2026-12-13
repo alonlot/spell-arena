@@ -120,7 +120,7 @@ func _process(_dt: float) -> bool:
 		cam.current = true
 		_hud_off()
 		t0 = f
-		var k := 75
+		var k := 220   # after his 5 s intro (waking him plays it), so the views show his idle reading pose
 		for v in [["front", 0.0, 4.4], ["q34", 38.0, 4.4], ["side", 90.0, 4.4], ["back", 150.0, 4.6]]:
 			plan.append([k, v[0], "view", [v[1], v[2]]])
 			k += 6
