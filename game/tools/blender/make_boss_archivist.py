@@ -389,23 +389,23 @@ def build_mantle(P):
 
 def build_collar(P):
     """A tall fan collar behind the head: rusted gold ribs with parchment stretched between them."""
-    nrib = 11
+    nrib = 9
     base_c = V((0, -0.36, 3.34))
     ribs = []
     for k in range(nrib):
         u = k / (nrib - 1)
-        a = math.radians(-118 + 236 * u)        # around the back of the neck (0 = straight back)
+        a = math.radians(-108 + 216 * u)        # around the back of the neck (0 = straight back)
         out = V((math.sin(a), math.cos(a), 0))
         b0 = base_c + out * 0.32 + V((0, 0, -0.04))
-        h = 1.0 + 0.42 * math.cos(a) ** 2        # tallest behind the head: a fan that frames the hood
-        tip = base_c + out * (0.8 + 0.18 * abs(math.sin(a))) + V((0, 0.14, h))
+        h = 0.5 + 0.3 * math.cos(a) ** 2         # tallest behind the head: a fan that frames the hood, not a sail
+        tip = base_c + out * (0.62 + 0.14 * abs(math.sin(a))) + V((0, 0.1, h))
         mid = b0.lerp(tip, 0.5) + out * 0.12
         ribs.append([b0, mid, tip])
         r = C.tube('rib', [b0, b0.lerp(mid, 0.5), mid, mid.lerp(tip, 0.6), tip], lambda t: 0.038 * (1 - 0.7 * t) + 0.007, 'a_gold', n=7)
         P.append(rigid(r, 'chest'))
         # a knob and a spike at the tip
         P.append(rigid(C.ellip('knob', tip, (0.04, 0.04, 0.04), 'a_gold', 8, 5), 'chest'))
-        P.append(rigid(cyl('spike', tip, tip + (tip - mid).normalized() * 0.26, 0.024, 'a_gold', 6, True, 0.002), 'chest'))
+        P.append(rigid(cyl('spike', tip, tip + (tip - mid).normalized() * 0.17, 0.02, 'a_gold', 6, True, 0.002), 'chest'))
     # membranes: parchment panels between ribs, slightly sagging, torn at the top
     for k in range(nrib - 1):
         A, B = ribs[k], ribs[k + 1]
@@ -429,7 +429,7 @@ def build_collar(P):
         pc.loft(rows, lambda i, j: 'a_parch', closed=False)
         P.append(rigid(pc, 'chest'))
     # a gold band at the base of the collar
-    band = C.tube('cband', [base_c + V((math.sin(math.radians(a)), math.cos(math.radians(a)), 0)) * 0.36 + V((0, 0, -0.03)) for a in range(-115, 116, 10)],
+    band = C.tube('cband', [base_c + V((math.sin(math.radians(a)), math.cos(math.radians(a)), 0)) * 0.36 + V((0, 0, -0.03)) for a in range(-105, 106, 10)],
                   lambda t: 0.035, 'a_gold', n=6, caps=True)
     P.append(rigid(band, 'chest'))
 

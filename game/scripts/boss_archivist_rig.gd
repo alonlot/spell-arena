@@ -36,9 +36,9 @@ const BOOK_H := 1.32
 const PAGE_Z := 0.152                        # the page surface above the cover (book space)
 
 ## Rest pose of the actions: where the book floats and how it tilts (rig space, front is -Z).
-const BOOK_READ := Vector3(-0.72, 2.6, -1.05)    # chest height, off his left hand: the hood and the eyes always read
-const BOOK_READ_E := Vector3(-0.85, 0.35, 0.0)    # tilted up to him like a lectern (the players see its cover)
-const BOOK_S := 0.8                               # the grimoire's size (book-space points scale with it)
+const BOOK_READ := Vector3(-1.02, 2.95, -0.8)    # chest height, out at his left side: the hood and the eyes always read
+const BOOK_READ_E := Vector3(-0.85, 0.9, 0.0)     # turned in and tilted up to him; from the front it is seen edge-on
+const BOOK_S := 0.68                              # the grimoire's size (book-space points scale with it)
 ## The wrist sits this far from the quill's tip (rig space, about).
 const QUILL_GUESS := Vector3(0.07, 0.53, 0.25)
 
@@ -278,7 +278,7 @@ func _make_materials() -> void:
 		"a_trim": _mat("metal_plate", Color(1.0, 0.74, 0.36), 0.4, {world = true, metal = 0.9, rough = 0.6}),
 		"a_gold": _mat("metal_plate", Color(1.0, 0.78, 0.4), 0.3, {world = true, metal = 0.95, rough = 0.45}),
 		"a_mantle": _mat("velvet", Color(0.2, 0.15, 0.25), 0.5, {rim = 0.7}),
-		"a_parch": _mat("", Color(0.74, 0.64, 0.48), 1.6, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
+		"a_parch": _mat("", Color(0.56, 0.46, 0.35), 1.6, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
 		"a_page": _mat("", Color(0.86, 0.78, 0.62), 3.0, {tex = PARCH}),   # (one tile: its burnt border drew a grid)
 		"a_bone": _mat("white_plaster_rough_01", Color(0.86, 0.8, 0.68), 0.35, {world = true, rough = 0.95, rim = 0.35}),
 		"a_socket": _mat("", Color(0.01, 0.01, 0.012), 1.0, {rim = 0.0}),
@@ -981,16 +981,16 @@ func _targets_idle(st: Dictionary) -> void:
 	var breath := sin(t * 1.25)
 	_t.rise = 0.06 * sin(t * 0.9) + 0.03 * breath
 	_t.lean = 0.12 + 0.03 * breath
-	_t.head_p = 0.32 + 0.05 * sin(t * 0.37)
+	_t.head_p = 0.14 + 0.05 * sin(t * 0.37)          # reading, but the face stays visible
 	_t.head_r = 0.1 * sin(t * 0.23) + 0.06            # the reader's tilt
 	_t.roll = 0.03 * sin(t * 0.31)
 	var bob := Vector3(0.04 * sin(t * 0.7), 0.06 * sin(t * 1.1 + 0.6), 0.0)
 	_t.bk = BOOK_READ + bob
 	_t.bk_e = BOOK_READ_E + Vector3(0.04 * sin(t * 0.8), 0.06 * sin(t * 0.43), 0.05 * sin(t * 0.61))
-	# left fingertips trace the lines, the quill waits over the right page
+	# left fingertips trace the lines
 	var trace := Vector3(-0.52 + 0.18 * sin(t * 0.55), 0.18 - 0.12 * fposmod(t * 0.11, 1.0), 0.36)
 	_t.wl = _bk_t(trace)
-	_t.wr = _bk_t(Vector3(0.62, -0.05, 0.5)) + Vector3(0, 0.03 * sin(t * 1.7), 0)
+	_t.wr = Vector3(0.5, 2.5, -0.85) + Vector3(0, 0.03 * sin(t * 1.7), 0)   # the quill hand waits at his right side
 	_t.glow = 1.0 + studying * 1.2
 	if dormant:
 		_t.rise = -0.45 + 0.03 * breath
@@ -1064,10 +1064,10 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 		"write":
 			# head down to the book, the quill scratches the answer on the right page
 			var w := _env(t, 0.0, 0.35, 2.45, 2.8)
-			_t.head_p = lerpf(float(_t.head_p), 0.62, w)
+			_t.head_p = lerpf(float(_t.head_p), 0.4, w)
 			_t.look = 1.0 - w
 			_t.hunch = 0.1 + 0.18 * w
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(-0.75, 2.45, -1.15), w)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-0.98, 2.5, -1.0), w)
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-1.05, 0.0, 0.0), w)
 			_t.wl = (_t.wl as Vector3).lerp(_bk_t(Vector3(-0.98, 0.05, 0.12)), w)
 			_t.fist_l = lerpf(0.25, 0.55, w)
@@ -1102,7 +1102,7 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 			var big := clip == "cast"
 			var rel := 0.85 if not big else 1.1
 			var a := _env(t, 0.0, rel * 0.8, rel + 0.15, n)
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(-0.95, 2.75 if big else 2.55, -1.55), a) + Vector3(0, 0, 0.35) * _env(t, rel, rel + 0.04, rel + 0.08, rel + 0.4)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-1.15, 2.75 if big else 2.6, -1.45), a) + Vector3(0, 0, 0.35) * _env(t, rel, rel + 0.04, rel + 0.08, rel + 0.4)
 			kmul.bk = 1.6
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-0.45, PI, 0.0), a)
 			_t.look = 1.0
