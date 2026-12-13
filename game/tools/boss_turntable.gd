@@ -1,10 +1,13 @@
 extends SceneTree
-## Close look at the Archivist in daylight (practice valley): he floats in place, awake and idle, and a camera
+## Close look at the Archivist in daylight: on a plain stone floor built high above the valley (no walls or
+## trees in the way; the game's own sun and sky), he floats in place, awake and idle, and a camera
 ## about 4 m away takes the front, three-quarter, side and back three-quarter views; then a pose sheet from
 ## the front three-quarter (read, cast, slam overhead, storm, chain). The HUD is hidden.
 ## Run (a render: under the render lock):
 ##   godot --path . --resolution 960x540 --fixed-fps 30 -s res://tools/boss_turntable.gd -- --start practice --quality 2 --out <prefix>
 ## Writes <prefix>_front.png, _q34.png, _side.png, _back.png, _pose_<action>.png. "--only a,b" limits the files.
+
+const STUDIO_Y := 700.0
 
 var main: Node
 var f := 0
@@ -73,9 +76,32 @@ func _process(_dt: float) -> bool:
 		for a in g.actors.duplicate():
 			if a is Enemy:
 				(a as Enemy).remove_me = true
-		var c := g.spawn_point(40.0, 90.0)
-		spot = c + Vector3(0, 0, -16.0)
-		spot.y = g.spells.ground_at(spot.x, spot.z, spot.y + 20.0) + 0.5
+		# the studio: a stone floor in the sky, a soft fill light
+		var fl := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(90, 1, 90)
+		cs.shape = bx
+		fl.add_child(cs)
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(90, 90)
+		mi.mesh = pm
+		var fm := StandardMaterial3D.new()
+		fm.albedo_color = Color(0.34, 0.32, 0.3)
+		fm.roughness = 0.95
+		mi.material_override = fm
+		mi.position = Vector3(0, 0.5, 0)
+		fl.add_child(mi)
+		main.add_child(fl)
+		fl.global_position = Vector3(0, STUDIO_Y - 0.5, 0)
+		var fill := OmniLight3D.new()
+		fill.light_energy = 0.8
+		fill.omni_range = 30.0
+		fill.light_color = Color(0.85, 0.88, 1.0)
+		main.add_child(fill)
+		fill.global_position = Vector3(6.0, STUDIO_Y + 5.0, -10.0)
+		spot = Vector3(0, STUDIO_Y + 0.6, 0)
 		boss = g.spawn_bot({pos = spot, tier = 1, creature = "archivist", level = 1.0})
 		ai = boss.ai as ArchivistAI
 		ar = boss.rig as ArchivistRig
@@ -85,7 +111,7 @@ func _process(_dt: float) -> bool:
 		ArchivistAI.counter_hook = _stub
 		# the player waits 15 m in front of him (behind the cameras), so he looks this way
 		var pp := spot + boss.forward() * 15.0
-		pp.y = g.spells.ground_at(pp.x, pp.z, spot.y + 20.0) + 0.1
+		pp.y = STUDIO_Y + 0.2
 		g.player.global_position = pp
 		cam = Camera3D.new()
 		cam.fov = 66.0
@@ -94,17 +120,17 @@ func _process(_dt: float) -> bool:
 		cam.current = true
 		_hud_off()
 		t0 = f
-		var k := 90
+		var k := 75
 		for v in [["front", 0.0, 4.4], ["q34", 38.0, 4.4], ["side", 90.0, 4.4], ["back", 150.0, 4.6]]:
 			plan.append([k, v[0], "view", [v[1], v[2]]])
-			k += 12
+			k += 6
 		# pose sheet: start an action, shoot at its key moment
 		for pz in [["read", 1, 1.6], ["bolt", 4, 0.75], ["slam", 5, 1.0], ["storm", 6, 1.95], ["chain", 7, 1.5]]:
-			k += 20
+			k += 8
 			plan.append([k, pz[0], "act", pz[1]])
 			k += int(float(pz[2]) * 30.0)
 			plan.append([k, "pose_" + pz[0], "pose", 0])
-			k += int(3.8 * 30.0)
+			k += 20
 		plan.append([k + 10, "", "end", 0])
 		print("turntable: boss at ", spot.snapped(Vector3.ONE * 0.1))
 		return false
@@ -126,6 +152,8 @@ func _process(_dt: float) -> bool:
 		var it: Array = plan.pop_front()
 		match String(it[2]):
 			"view":
+				if String(it[1]) == "front":
+					print("turntable: he floats at y %.2f over the floor at %.2f" % [boss.global_position.y, ar.floor_y])
 				_cam(float(it[3][0]), float(it[3][1]), 2.3, 2.35)
 				_shot(String(it[1]))
 				return false
