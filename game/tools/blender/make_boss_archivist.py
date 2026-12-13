@@ -1,5 +1,5 @@
 # Blender (headless): "The Archivist", the undead librarian-archmage boss (about 4.6 m tall, he floats).
-# Built on his own skeleton (75 bones: a hunched spine, long arms with two-bone fingers, a jaw, eight
+# Built on his own skeleton (71 bones: a hunched spine, long arms with two-bone fingers, a jaw, eight
 # chains of skirt bones, a back cape, two stole strips and hanging sleeves), so Godot can pose every
 # bone procedurally (boss_archivist_rig.gd): breathing, a reading tilt of the head, quill writing,
 # slams, a stagger and spring-driven cloth. The humanoid clips of the shared skeleton would not fit a
