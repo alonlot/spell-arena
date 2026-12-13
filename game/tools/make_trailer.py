@@ -42,8 +42,11 @@ SHOTS = [
     ('ctf', 11.0, [], 'ctf'),
     ('battle', 7.0, [], 'battle'),                 # scream@5.9
     ('dungeon', 8.0, [], 'dungeon'),               # Take a light@5.3, Take two@6.8
+    ('boss', 14.0, [], 'boss'),                     # (cut from 2.5 s) he wakes, reads, writes, shows the page; Librarians@cast
     ('finale', 7.0, [], None),
 ]
+SKIP = {'boss': 2.5}                       # seconds cut from the start of a clip (his intro starts asleep)
+SHOT_ARGS = {'boss': ['--boss', 'archivist']}   # extra game arguments of a shot
 END_NARR = [('finale', 0.5), ('cat', 6.2)]   # over the end card: "Spell Arena. Speak... and it is so." / the cat
 END_CARD = 8.5
 FADE = 0.3
@@ -51,10 +54,10 @@ FADE = 0.3
 
 def render(out, shot, dur):
     avi = os.path.join(out, shot + '.avi')
-    frames = int(dur * FPS) + 2
+    frames = int((dur + SKIP.get(shot, 0.0)) * FPS) + 2
     cmd = ['xvfb-run', '-a', '-s', '-screen 0 1280x720x24', GODOT, '--path', GAME, '--resolution', f'{W}x{H}',
            '--write-movie', avi, '--fixed-fps', str(FPS), '--quit-after', str(frames + 900),
-           '--', '--trailer', shot, '--scale3d', os.environ.get('SCALE3D', '0.7'), '--quality', '2']
+           '--', '--trailer', shot, '--scale3d', os.environ.get('SCALE3D', '0.7'), '--quality', '2'] + SHOT_ARGS.get(shot, [])
     print('render', shot, flush=True)
     with open(os.path.join(out, shot + '.log'), 'w') as log:
         subprocess.run(cmd, cwd=GAME, stdout=log, stderr=subprocess.STDOUT, timeout=4 * 3600)
@@ -107,9 +110,10 @@ def edit(out):
     for shot, dur, caps, line in shots:
         src = os.path.join(out, shot + '.avi')
         seg = os.path.join(out, shot + '_cut.mp4')
-        vf = [f'scale={W}:{H}:flags=lanczos', f'fps={FPS}', f'trim=0:{dur}', 'setpts=PTS-STARTPTS',
+        sk = SKIP.get(shot, 0.0)
+        vf = [f'scale={W}:{H}:flags=lanczos', f'fps={FPS}', f'trim={sk}:{sk + dur}', 'setpts=PTS-STARTPTS',
               f'fade=in:0:d={FADE}', f'fade=out:st={dur - FADE}:d={FADE}'] + captions(caps)
-        af = f'atrim=0:{dur},asetpts=PTS-STARTPTS,aresample=48000,afade=in:0:d={FADE},afade=out:st={dur - FADE}:d={FADE}'
+        af = f'atrim={sk}:{sk + dur},asetpts=PTS-STARTPTS,aresample=48000,afade=in:0:d={FADE},afade=out:st={dur - FADE}:d={FADE}'
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-vf', ','.join(vf), '-af', af, '-t', str(dur),
                         '-c:v', 'libx264', '-crf', '18', '-preset', 'medium', '-pix_fmt', 'yuv420p',
                         '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', seg], check=True)

@@ -22,6 +22,7 @@ var foes: Array = []
 var _follow: Node3D
 var _follow_off := Vector3.ZERO
 var ext := true               # the trailer camera is used (false: the player's own eyes)
+var cam_tick := Callable()    # a shot that moves the camera itself each frame (instead of keys)
 
 
 func _ready() -> void:
@@ -61,7 +62,9 @@ func _process(dt: float) -> void:
 	while _ev < events.size() and t >= float(events[_ev][0]):
 		(events[_ev][1] as Callable).call()
 		_ev += 1
-	if ext:
+	if cam_tick.is_valid():
+		cam_tick.call(dt)
+	elif ext:
 		_camera()
 	if still_t >= 0.0 and t >= still_t:
 		get_viewport().get_texture().get_image().save_png(still_out)
@@ -463,6 +466,50 @@ func _open_spot(center: Vector3, offs: Array) -> Vector3:
 	return _g(center.x - 6.0, center.z + 4.0)
 
 
+## Capture the flag: "Two castles. Two flags. Carry theirs home... or just pull it toward you with magic.
+## It is not cheating. I checked." Both castles from the air, then a blue wizard drags the red flag
+## to himself with a grab spell, takes it and walks home with it on his back.
+func _shot_ctf() -> void:
+	dur = 11.0
+	_start("ctf", "day")
+	var g := Game.I
+	var c: Ctf = g.ctf
+	if c.bot:
+		c.bot.remove()
+	_external(true)
+	# the road south of Greywatch, open ground; the red flag lies 9 m further south
+	var hp := _g(0.0, -14.0, 0.0, 30.0)
+	var fp := _g(0.6, -5.0, 0.0, 30.0)
+	_place(hp, fp + Vector3(0, 0.4, 0))
+	keys = [
+		[0.0, Vector3(-64.0, 40.0, 0.0), Vector3(12.0, 0.0, 6.0)],
+		[3.39, Vector3(-56.0, 34.0, 12.0), Vector3(14.0, 0.0, 12.0)],
+		[3.4, hp + Vector3(-6.5, 2.4, 3.0), hp + Vector3(0.3, 1.0, 4.2)],
+		[7.6, hp + Vector3(-5.8, 2.2, 4.8), hp + Vector3(0.3, 1.0, 5.2)],
+		[9.0, hp + Vector3(-3.5, 2.4, 9.5), hp + Vector3(0.3, 1.2, 4.0)],
+		[11.0, hp + Vector3(-1.5, 2.6, 10.5), hp + Vector3(0.0, 1.2, 2.0)],
+	]
+	var red: CtfFlag = c.flags[1]
+	_at(3.0, func(): red.drop(fp))   # it lies there (as if its carrier fell), before the cut
+	# "...pull it toward you with magic" (5.6 .. 7.3)
+	_at(5.5, func():
+		_aim(red.global_position + Vector3(0, 0.6, 0))
+		var R = load("res://scripts/spell_rules.gd")
+		var sp: Dictionary = R.normalize_spell({"name": "Manus Arcana", "meaning": "Hand of the Arcane", "element": "arcane",
+			"effects": [{"type": "grab", "target": "item"}]})
+		g.player.cooldowns.clear()
+		var ok := g.cast_spell(sp)
+		print("TRAILER t=%.2f cast grab ok=%s" % [t, ok]))
+	# walk into it and take it, then turn home (north) and walk on with it
+	_at(7.7, func(): Input.action_press("fwd"))
+	_at(8.6, func():
+		Input.action_release("fwd")
+		print("TRAILER t=%.2f red flag %s" % [t, red.state]))
+	_at(8.9, func(): g.player.yaw = 0.0)
+	_at(9.3, func(): Input.action_press("fwd"))
+	_at(10.95, func(): Input.action_release("fwd"))
+
+
 ## The crypt: torchlit halls and its monsters.
 func _shot_dungeon() -> void:
 	dur = 8.0
@@ -496,6 +543,92 @@ func _shot_dungeon() -> void:
 	_at(1.8, func(): _cast("whip", c + Vector3(1.5, 1.0, 0)))
 	_at(5.0, func(): _cast("lantern", c + Vector3(0, 2.0, 0)))
 	_at(6.6, func(): _cast("lantern", c + Vector3(-2.5, 2.2, 1.5)))
+
+
+## The Archivist (make_trailer.py renders it with "--boss archivist" and cuts its first seconds): he
+## wakes, reads the player's book (a thread to the hand), writes his answer, shows the page "in answer
+## to Mille Gladii Sacri" and casts it. The camera circles him, a little closer for the writing.
+func _shot_boss() -> void:
+	dur = 16.5
+	_start("dungeon", "night")
+	var g := Game.I
+	ArchivistAI.counter_hook = func(_ask: Array) -> Dictionary:
+		await get_tree().create_timer(0.3).timeout
+		var R = load("res://scripts/spell_rules.gd")
+		var sp: Dictionary = R.normalize_spell({"name": "Liber Clausus", "meaning": "The Closed Book", "element": "arcane",
+			"flavor": "Twenty-four swords? I have read about swords. They are mostly pointy.",
+			"colors": ["#7fe8ff", "#e8f8ff"], "effects": [{"type": "shield", "amount": 40, "duration": 8, "reflect": true}]})
+		return {spell = sp, source = "claude", ms = 300}
+	_at(0.3, func():
+		g.dungeon._build("ruins", 7, 2)
+		for k in 3:
+			BossLedger.note(1, _spell("swords"))   # what he reads: the thousand holy swords
+		var gen = g.dungeon.gen
+		var r: Dictionary = gen.rooms[gen.boss_room]
+		g.player.global_position = (r.c as Vector3) + Vector3(0, 0.3, 0)
+		g.player.velocity = Vector3.ZERO
+		g.dungeon.cur_room = r.id
+		g.dungeon.visited[r.id] = true
+		g.dungeon._set_inside(true)
+		g.dungeon._visibility()
+		g.dungeon._activate(r)
+		print("TRAILER t=%.2f boss room ready" % t))
+	_external(true)
+	var st := {boss = null, placed = false, pos = Vector3.INF, look = Vector3.INF, clip = ""}
+	cam_tick = func(dt: float) -> void:
+		var b = g.dungeon.boss
+		if b == null or not is_instance_valid(b):
+			if st.boss != null and is_instance_valid(st.boss):
+				b = st.boss
+			else:
+				return
+		st.boss = b
+		var bo: Enemy = b
+		var ar := bo.rig as ArchivistRig
+		if not st.placed:
+			st.placed = true
+			var p := bo.global_position + bo.forward() * 11.0
+			var fy: float = ar.floor_y if ar.floor_y != -INF else bo.global_position.y - 0.35
+			p.y = fy + 0.2
+			# he faces the room's door: stand between him and it, inside the room (or the room sleeps again)
+			var rid: int = g.dungeon.gen.room_at(bo.global_position, 0.0)
+			for dist in [11.0, 9.5, 8.0, 6.5]:
+				p = bo.global_position + bo.forward() * dist
+				p.y = fy + 0.2
+				if g.dungeon.gen.room_at(p, 0.0) == rid:
+					break
+			g.player.global_position = p
+			g.player.velocity = Vector3.ZERO
+			_aim(bo.global_position + Vector3(0, 3.0, 0))
+			print("TRAILER t=%.2f boss at %s" % [t, bo.global_position])
+		var clip := ar.clip_name()
+		var ai := bo.ai as ArchivistAI
+		if clip == "" and ai.awake:
+			ai.rest_t = 0.0   # no pauses between the parts of his opening (a trailer is short)
+		if clip != st.clip:
+			st.clip = clip
+			print("TRAILER t=%.2f boss clip %s" % [t, clip])
+		# side angle, distance, camera height, look height for each part of his opening
+		var v: Array = [22.0, 9.0, 1.6, 3.2]
+		match clip:
+			"intro": v = [18.0 + t * 1.5, 8.5 - minf(t, 5.0) * 0.2, 1.6, 3.0]
+			"read": v = [42.0, 8.5, 2.2, 2.8]
+			"write": v = [-34.0, 5.6, 2.6, 2.7]
+			"show", "cast": v = [-12.0, 9.5, 1.8, 4.0]
+		var fwd := bo.forward()
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var fl: float = ar.floor_y if ar.floor_y != -INF else bo.global_position.y
+		var base := Vector3(bo.global_position.x, fl, bo.global_position.z)
+		var want_p: Vector3 = base + fwd.rotated(Vector3.UP, deg_to_rad(v[0])) * float(v[1]) + Vector3(0, v[2], 0)
+		var want_l: Vector3 = base + Vector3(0, v[3], 0)
+		if st.pos == Vector3.INF:
+			st.pos = want_p
+			st.look = want_l
+		var k := minf(1.0, dt * 1.6)
+		st.pos = (st.pos as Vector3).lerp(want_p, k)
+		st.look = (st.look as Vector3).lerp(want_l, k)
+		_look(st.pos, st.look)
 
 
 ## Dusk: the castle, a last great spell.
