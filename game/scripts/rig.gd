@@ -1117,19 +1117,30 @@ func _body_lean(dt: float, want: String, on_floor: bool) -> void:
 		_bank += _bank_v * h
 		_pitch_v += ((pitch_t - _pitch) * 90.0 - _pitch_v * 15.0) * h
 		_pitch += _pitch_v * h
-	model.transform.basis = Basis(Vector3(0, 0, 1), _bank) * Basis(Vector3(1, 0, 0), -_pitch) * Basis(Vector3.UP, PI)
+	# knocked down on a slope: the body lies along it, and comes upright again as it gets up
+	var lie_t := _ground_up() if want == "knockdown" else Vector3.UP
+	_dead_up = _dead_up.slerp(lie_t, minf(1.0, dt * (3.0 if want == "knockdown" else 2.0))).normalized()
+	var lie := Basis(Quaternion(Vector3.UP, _dead_up)) if _dead_up.dot(Vector3.UP) < 0.9999 else Basis()
+	model.transform.basis = lie * Basis(Vector3(0, 0, 1), _bank) * Basis(Vector3(1, 0, 0), -_pitch) * Basis(Vector3.UP, PI)
+
+
+## The ground's up direction under the body, in the rig's space (UP when there is none).
+func _ground_up() -> Vector3:
+	if not is_inside_tree():
+		return Vector3.UP
+	var gp := global_position
+	var h := get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(gp + Vector3.UP * 1.0, gp + Vector3.DOWN * 1.5, 1))
+	if h.is_empty() or (h.normal as Vector3).y < 0.6:
+		return Vector3.UP
+	return (global_basis.inverse() * (h.normal as Vector3)).normalized()
 
 
 ## A dead body settles onto the slope under it (the clip ends lying on flat ground).
 func _settle_dead(dt: float) -> void:
 	if not is_inside_tree() or dead_t < 0.35:
 		return
-	var up := Vector3.UP
-	var gp := global_position
-	var h := get_world_3d().direct_space_state.intersect_ray(
-		PhysicsRayQueryParameters3D.create(gp + Vector3.UP * 1.0, gp + Vector3.DOWN * 1.5, 1))
-	if not h.is_empty() and (h.normal as Vector3).y > 0.6:
-		up = (global_basis.inverse() * (h.normal as Vector3)).normalized()
+	var up := _ground_up()
 	_dead_up = _dead_up.slerp(up, minf(1.0, dt * 2.5)).normalized()
 	_bank = 0.0
 	_pitch = 0.0

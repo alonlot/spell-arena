@@ -238,6 +238,11 @@ func _flat_spot() -> Vector3:
 	return best
 
 
+func _ground_n() -> Vector3:
+	var gh := g.spells.ray(rp.global_position + Vector3.UP, rp.global_position + Vector3.DOWN * 2.0)
+	return gh.normal if not gh.is_empty() else Vector3.UP
+
+
 func _watch_tp() -> void:
 	if rp == null or not is_instance_valid(rp):
 		return
@@ -332,6 +337,7 @@ func _tp() -> void:
 		var lm: Vector2 = rp.rig._loco_map(float(e[1]))
 		_check(lm.y > 0.5 and lm.y < 2.0, "%s: clip time scale %.2f" % [e[0], lm.y])
 	rp.global_position = spot + across * 3.0
+	rp_vel = across * 6.5
 	# cast while running: the legs keep running
 	_phase("tp cast running")
 	var sp: Dictionary = (g.presets.frostShards as Dictionary).duplicate(true)
@@ -369,16 +375,18 @@ func _tp() -> void:
 	_phase("tp knockdown")
 	rp.rig.push(across, 20.0)
 	_check(rp.rig.is_down(), "a big push knocks down")
-	await _secs(2.8)
+	await _secs(0.9)
+	var kn := _ground_n()
+	var kup: Vector3 = rp.rig.model.global_basis.y.normalized()
+	_check(kup.dot(kn) > 0.97, "knocked down, the body lies along the ground (%.3f)" % kup.dot(kn))
+	await _secs(1.9)
 	_check(not rp.rig.is_down(), "and the wizard gets up")
 	_phase("tp death")
 	rp.alive = false
 	rp.rig.dead_t = 0.0
 	await _secs(2.5)
 	var up: Vector3 = rp.rig.model.global_basis.y.normalized()
-	var gh := g.spells.ray(rp.global_position + Vector3.UP, rp.global_position + Vector3.DOWN * 2.0)
-	if not gh.is_empty():
-		n = gh.normal
+	n = _ground_n()
 	_check(up.dot(n) > 0.97, "the body lies along the slope (%.3f)" % up.dot(n))
 	rp.alive = true
 	rp.revive_look()
