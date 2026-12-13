@@ -309,11 +309,14 @@ func _build_book() -> void:
 	book.rotation = Vector3(PI / 2.0 - 0.55, 0, 0)
 	book.scale = Vector3.ONE * 0.85
 	var leather: Material = Mats.get_mat("leather")
-	var paper := Mats.plain(Color(0.93, 0.88, 0.74), 0.9)
-	# an old hand: IM Fell (a 1670s printer's type) for the text, blackletter for the spell's name
-	var body_font: Font = load("res://assets/fonts/IMFellEnglish.ttf")
+	# parchment, not white: a white page in the sun glows (bloom) over the thin ink
+	var paper := Mats.plain(Color(0.84, 0.77, 0.6), 0.9)
+	# an old hand: IM Fell (a 1670s printer's type) for the text, blackletter for the spell's name.
+	# IM Fell's hairlines are too thin for a page seen at an angle (the letters broke into dots and went
+	# pale), so both faces are drawn bolder.
+	var body_font := _bold_font("res://assets/fonts/IMFellEnglish.ttf", 0.75)
 	var name_font: Font = load("res://assets/fonts/UnifrakturMaguntia.ttf")
-	var quote_font: Font = load("res://assets/fonts/IMFellEnglish-Italic.ttf")
+	var quote_font := _bold_font("res://assets/fonts/IMFellEnglish-Italic.ttf", 0.6)
 	for s in [-1.0, 1.0]:
 		var cover := MeshInstance3D.new()
 		var cb := BoxMesh.new()
@@ -334,7 +337,7 @@ func _build_book() -> void:
 		var lbl := Label3D.new()
 		lbl.pixel_size = 0.00028
 		lbl.font = body_font
-		lbl.font_size = 44
+		lbl.font_size = 48
 		lbl.modulate = Color(0.25, 0.14, 0.06)
 		lbl.outline_size = 0
 		lbl.width = 520
@@ -377,6 +380,14 @@ func _build_book() -> void:
 
 var READ_POS := Vector3(-0.16, -0.19, -0.36)
 var READ_ROT := Vector3(0.62, 0.3, 0.0)
+
+
+## A font drawn with thicker strokes (embolden 0..1 or more).
+static func _bold_font(path: String, embolden: float) -> Font:
+	var v := FontVariation.new()
+	v.base_font = load(path)
+	v.variation_embolden = embolden
+	return v
 
 
 ## Writes the open page of the hand-held spellbook. index 0 is the Spell Creator page.
