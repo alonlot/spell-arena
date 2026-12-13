@@ -1366,6 +1366,7 @@ func _on_hurt(_dealt: float, source: Actor) -> void:
 	if source and is_instance_valid(source):
 		dir = global_position - source.global_position
 	if body:
+		body.hit_power = clampf(_dealt / 35.0, 0.1, 1.0)
 		body.hit(dir)
 	# the arms and the view jolt away from the side the blow came from
 	var local := Vector3(0, 0, 1)

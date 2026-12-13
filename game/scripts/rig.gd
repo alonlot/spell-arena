@@ -12,6 +12,10 @@ extends Node3D
 ## push(dir, force), set_status(t, on), set_weapon(name, enchant_color), is_down(), aim_hold(seconds).
 ## While casting, the upper body and the weapon arm aim at look_at_point (RigMod); casts and blows wind up
 ## and follow through (lean and twist springs), hits jolt the body, and a body at rest breathes.
+## Feet stay on the ground (foot IK on slopes and steps, hips drop), the clips play at the speed that
+## keeps the planted feet still, the body banks into turns and leans with starts and stops, the feet step
+## when the body turns on the spot, a hard blow staggers (owners may set hit_power before hit()), and a
+## dead body settles onto the slope it fell on.
 
 const SK := "Armature/Skeleton3D"
 const ANIMS := "res://assets/models/chars/char_anims.glb"
@@ -48,6 +52,12 @@ const KNOCKDOWN_FORCE := 13.0
 const FLY_FORCE := 9.0
 ## Natural speed of each locomotion clip (m/s) for the blend space.
 const LOCO := [["idle", 0.0], ["walk", 1.6], ["jog", 4.0], ["sprint", 6.6]]
+## How fast the planted foot moves in each clip (m/s, measured on the ball of the foot), and the move
+## speed at which the clip plays alone. Speeds in between blend and scale time so the feet keep pace.
+const NAT := {"walk": 0.94, "jog": 6.0, "sprint": 8.3}
+const ANCHOR := {"walk": 1.3, "jog": 6.3, "sprint": 9.0}
+## Base states in which the feet do not look for the ground.
+const NO_FEET := ["fall", "knockdown", "get_up", "levitate", "death", "death_fly", "leap_air", "hover", "leap_start", "leap_land"]
 
 static var _lib: AnimationLibrary
 static var _roots := {}
@@ -135,6 +145,20 @@ var _sp_twist_v := 0.0
 var _sp_flinch := 0.0
 var _sp_flinch_v := 0.0
 var _aim_t := 0.0
+var hit_power := 0.5          ## how hard the next hit() is (0..1); owners may set it before calling hit()
+var _feet_w := 0.0
+var _yaw_prev := INF
+var _yaw_rate := 0.0
+var _turn_lag := 0.0
+var _feet_yaw := 0.0
+var _step_t := -1.0
+var _step_sign := 1.0
+var _bank := 0.0
+var _bank_v := 0.0
+var _pitch := 0.0
+var _pitch_v := 0.0
+var _prev_hv := Vector3.ZERO
+var _dead_up := Vector3.UP
 
 
 static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
@@ -504,14 +528,22 @@ func hit(dir: Vector3, color := Color.WHITE) -> void:
 		d = -global_transform.basis.z
 	hit_local = (global_transform.basis.inverse() * d.normalized()).normalized()
 	hit_t = 1.0
-	_sp_flinch_v += 7.5 + randf() * 2.0
+	var pw := clampf(hit_power, 0.0, 1.0)
+	hit_power = 0.5
+	_sp_flinch_v += 4.0 + 8.0 * pw + randf() * 1.5
+	# a blow from the side turns the shoulders with it, one from the front rocks the chest back
+	_sp_twist_v += hit_local.x * (2.0 + 5.0 * pw)
+	_sp_lean_v += hit_local.z * (1.0 + 3.0 * pw)
 	_flash_t = 0.12
 	_flash_mat.albedo_color = Color(color.r, color.g, color.b, 0.0).lerp(Color(1, 1, 1, 0), 0.4)
 	if kind == "dummy":
 		_wobble_v += Vector2(hit_local.z, -hit_local.x) * 3.5
 		return
-	if dead_t < 0.0 and _built and _act_w < 0.5 and _kd_t <= 0.0 and not _charging:
-		_play_act("hit_head" if randf() < 0.35 else "hit_chest", false, 0.35)
+	if dead_t < 0.0 and _built and _kd_t <= 0.0 and not _charging:
+		if pw > 0.7 and _act != "stagger" and absf(_loco_pos) < 2.0:
+			_play_act("stagger", true, 0.85)       # a hard blow: the whole body staggers
+		elif pw > 0.2 and _act_w < 0.5:
+			_play_act("hit_head" if randf() < 0.35 else "hit_chest", false, 0.3 + 0.15 * pw)
 
 
 ## A push of the given force (from Actor.knockback): big ones knock the character down.
@@ -698,13 +730,9 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 	_hip_yaw = lerpf(_hip_yaw, yaw_t, minf(1.0, dt * 8.0))
 	_loco_pos = lerpf(_loco_pos, signed_sp, minf(1.0, dt * 10.0))
 	if not frozen:
-		tree.set("parameters/base/loco/bs/blend_position", clampf(_loco_pos, -6.0, 7.5))
-		var ts := 1.0
-		if absf(_loco_pos) > 6.6:
-			ts = absf(_loco_pos) / 6.6
-		elif absf(_loco_pos) > 0.3 and absf(_loco_pos) < 1.6:
-			ts = lerpf(0.7, 1.0, (absf(_loco_pos) - 0.3) / 1.3)
-		tree.set("parameters/base/loco/ts/scale", ts * (0.6 if st.has("slow") else 1.0))
+		var lm := _loco_map(_loco_pos)
+		tree.set("parameters/base/loco/bs/blend_position", clampf(lm.x, -6.0, 7.5))
+		tree.set("parameters/base/loco/ts/scale", lm.y * (0.6 if st.has("slow") else 1.0))
 	# action layer weight
 	var act_on := _act != "" and _act_t < _act_len
 	if not act_on and _act != "" and not _charging:
@@ -720,7 +748,10 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 			tree.set("parameters/guard/blend_amount", _guard_w)
 	_act_t += dt
 	# procedural layers
-	mod.hip_yaw = -_hip_yaw
+	_ground_feet(dt, want, on_floor)
+	_turn_steps(dt, want)
+	_body_lean(dt, want, on_floor)
+	mod.hip_yaw = -_hip_yaw + _turn_lag
 	if hit_t > 0.0:
 		hit_t = maxf(0.0, hit_t - dt * 4.0)
 	var hl := Vector3(-hit_local.x, 0, -hit_local.z)    # model space (the model is turned by PI)
@@ -856,6 +887,144 @@ func _gather_statuses() -> Dictionary:
 	return out
 
 
+# ---------------------------------------------------------------- feet, turns, lean
+## Blend position and time scale for a signed move speed: the planted feet keep pace with the ground.
+func _loco_map(v: float) -> Vector2:
+	var pts: Array = LOCO if profile.is_empty() else profile.loco
+	var av := absf(v)
+	var sg := -1.0 if v < 0.0 else 1.0
+	var p0 := float(pts[0][1])
+	var a0 := 0.0
+	var n0 := 0.0
+	for k in range(1, pts.size()):
+		var clip := String(pts[k][0])
+		var pos := float(pts[k][1])
+		var nat := float(NAT.get(clip, pos))
+		var anc := float(ANCHOR.get(clip, pos))
+		if av <= anc:
+			var t := clampf((av - a0) / maxf(anc - a0, 1e-3), 0.0, 1.0)
+			var ne := lerpf(n0, nat, t)
+			var ts := av / ne if ne > 0.05 else 1.0
+			return Vector2(sg * lerpf(p0, pos, t), clampf(ts, 0.5, 2.0))
+		p0 = pos
+		a0 = anc
+		n0 = nat
+	return Vector2(sg * p0, clampf(av / maxf(n0, 0.05), 0.5, 2.0))
+
+
+## Cast a ray under each foot (near the camera only) and hand the ground to RigMod.
+func _ground_feet(dt: float, want: String, on_floor: bool) -> void:
+	var ok: bool = on_floor and position.y > -0.05 and not NO_FEET.has(want) and not profile.get("float", false) \
+		and (profile.is_empty() or String(profile.loco[0][0]) != "hover")
+	if ok and is_inside_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam and cam.global_position.distance_squared_to(global_position) > 45.0 * 45.0:
+			ok = false
+	_feet_w = move_toward(_feet_w, 1.0 if ok else 0.0, dt * (4.0 if ok else 7.0))
+	mod.feet_w = _feet_w
+	if _feet_w <= 0.0 or not is_inside_tree():
+		mod.ground_ok = [false, false]
+		return
+	var sk_xf := skeleton.global_transform
+	var inv := sk_xf.affine_inverse()
+	var s := sk_xf.basis.get_scale().y
+	var space := get_world_3d().direct_space_state
+	for i in 2:
+		var wp: Vector3 = sk_xf * (mod.foot_mid[i] as Vector3)
+		var q := PhysicsRayQueryParameters3D.create(wp + Vector3.UP * 0.75 * s, wp + Vector3.DOWN * 0.8 * s, 1)
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			mod.ground_ok[i] = false
+			continue
+		var hp: Vector3 = inv * (h.position as Vector3)
+		var n: Vector3 = (inv.basis * (h.normal as Vector3)).normalized()
+		if absf(hp.y) > 0.5 or n.y < 0.5:
+			mod.ground_ok[i] = false      # a wall, a ledge or a hole: keep the clip
+			continue
+		mod.ground[i] = hp.y
+		mod.ground_n[i] = n
+		mod.ground_ok[i] = true
+
+
+## Turning on the spot: the feet stay where they stand while the upper body turns, then step around.
+func _turn_steps(dt: float, want: String) -> void:
+	var f := global_transform.basis.z
+	var yaw_now := atan2(f.x, f.z)
+	if _yaw_prev == INF:
+		_yaw_prev = yaw_now
+		_feet_yaw = yaw_now
+	var dy := wrapf(yaw_now - _yaw_prev, -PI, PI)
+	_yaw_prev = yaw_now
+	_yaw_rate = lerpf(_yaw_rate, clampf(dy / maxf(dt, 1e-3), -12.0, 12.0), minf(1.0, dt * 8.0))
+	var standing := want == "loco" and absf(_loco_pos) < 0.5 and _feet_w > 0.5 and _act_w < 0.6
+	var lift_l := 0.0
+	var lift_r := 0.0
+	if not standing:
+		_turn_lag = lerpf(_turn_lag, 0.0, minf(1.0, dt * 8.0))
+		_feet_yaw = yaw_now + _turn_lag
+		_step_t = -1.0
+	else:
+		_turn_lag = wrapf(_feet_yaw - yaw_now, -PI, PI)
+		if absf(_turn_lag) > 1.15:
+			_turn_lag = signf(_turn_lag) * 1.15
+			_feet_yaw = yaw_now + _turn_lag
+		if _step_t < 0.0 and absf(_turn_lag) > 0.6:
+			_step_t = 0.0
+			_step_sign = -signf(_turn_lag)     # +1 = turning left
+		if _step_t >= 0.0:
+			_step_t += dt
+			var ph := _step_t / 0.42
+			_feet_yaw = lerp_angle(_feet_yaw, yaw_now, minf(1.0, dt * 9.0))
+			_turn_lag = wrapf(_feet_yaw - yaw_now, -PI, PI)
+			# the foot on the turning side steps first, then the other
+			var first := sin(clampf(ph * 2.0, 0.0, 1.0) * PI) * 0.07
+			var second := sin(clampf(ph * 2.0 - 1.0, 0.0, 1.0) * PI) * 0.06
+			lift_l = first if _step_sign > 0.0 else second
+			lift_r = second if _step_sign > 0.0 else first
+			if ph >= 1.0:
+				_step_t = -1.0
+	mod.lift = [lift_l, lift_r]
+
+
+## The body banks into turns and leans with starts and stops (the whole model, about the feet).
+func _body_lean(dt: float, want: String, on_floor: bool) -> void:
+	var hv := Vector3(_vel.x, 0, _vel.z)
+	var acc := (hv - _prev_hv) / maxf(dt, 1e-3)
+	_prev_hv = hv
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 1e-6 else Vector3.FORWARD
+	var bank_t := 0.0
+	var pitch_t := 0.0
+	if want == "loco" and on_floor:
+		bank_t = clampf(_yaw_rate * hv.length() * 0.02, -0.18, 0.18)
+		pitch_t = clampf(acc.dot(fwd) * 0.006, -0.1, 0.1)
+	var steps := int(ceil(dt / 0.012))
+	var h := dt / maxf(1.0, float(steps))
+	for _i in steps:
+		_bank_v += ((bank_t - _bank) * 70.0 - _bank_v * 14.0) * h
+		_bank += _bank_v * h
+		_pitch_v += ((pitch_t - _pitch) * 90.0 - _pitch_v * 15.0) * h
+		_pitch += _pitch_v * h
+	model.transform.basis = Basis(Vector3(0, 0, 1), _bank) * Basis(Vector3(1, 0, 0), -_pitch) * Basis(Vector3.UP, PI)
+
+
+## A dead body settles onto the slope under it (the clip ends lying on flat ground).
+func _settle_dead(dt: float) -> void:
+	if not is_inside_tree() or dead_t < 0.35:
+		return
+	var up := Vector3.UP
+	var gp := global_position
+	var h := get_world_3d().direct_space_state.intersect_ray(
+		PhysicsRayQueryParameters3D.create(gp + Vector3.UP * 1.0, gp + Vector3.DOWN * 1.5, 1))
+	if not h.is_empty() and (h.normal as Vector3).y > 0.6:
+		up = (global_basis.inverse() * (h.normal as Vector3)).normalized()
+	_dead_up = _dead_up.slerp(up, minf(1.0, dt * 2.5)).normalized()
+	_bank = 0.0
+	_pitch = 0.0
+	model.transform.basis = Basis(Quaternion(Vector3.UP, _dead_up)) * Basis(Vector3.UP, PI)
+
+
 # ---------------------------------------------------------------- death
 func _animate_dead(dt: float, st: Dictionary) -> void:
 	if _dead_mode == "":
@@ -906,10 +1075,15 @@ func _animate_dead(dt: float, st: Dictionary) -> void:
 			_fly_v.y = 0.0
 	if dead_t > 3.0:
 		position.y = -minf(2.5, (dead_t - 3.0) * 0.6)
+	_settle_dead(dt)
 
 
 func _revive() -> void:
 	_dead_mode = ""
+	_dead_up = Vector3.UP
+	_bank = 0.0
+	_pitch = 0.0
+	model.transform.basis = Basis(Vector3.UP, PI)
 	_kd_t = 0.0
 	_act = ""
 	_charging = false
