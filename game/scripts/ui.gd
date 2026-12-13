@@ -1564,6 +1564,7 @@ func _list_name(sp: Dictionary, k: String) -> String:
 
 ## Tutorial: one short instruction at a time, top center. Empty title hides it.
 func tutorial_panel(title: String, body: String) -> void:
+	body = GameSettings.keys_bb(body)   # SETTINGS hook: the player's keys or gamepad buttons
 	if tut_panel == null:
 		tut_panel = PanelContainer.new()
 		tut_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -1637,7 +1638,7 @@ func trade_offer(bb: String) -> void:
 		trade_panel.add_child(trade_text)
 		screens.hud.add_child(trade_panel)
 	trade_panel.visible = bb != ""
-	trade_text.text = bb
+	trade_text.text = GameSettings.keys_bb(bb)   # SETTINGS hook
 
 
 ## Pause menu (network games): offer a page from a list, for players who cannot aim at the other one.

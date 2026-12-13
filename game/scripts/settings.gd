@@ -113,7 +113,7 @@ const KEY_NAMES := {"QuoteLeft": "`", "BracketLeft": "[", "BracketRight": "]", "
 	"Comma": ",", "Period": ".", "Slash": "/", "BackSlash": "\\", "Minus": "-", "Equal": "="}
 ## "[b]V[/b]"-style key names in the game's messages and the action each one stands for.
 const HINT_TOKENS := {"V": "ptt", "E": "take", "Tab": "book", "M": "map", "Enter": "type", "Q": "cast",
-	"T": "chat", "O": "offer", "Y": "answer_yes", "N": "answer_no", "F": "flask_hp", "G": "flask_mana"}
+	"T": "chat", "O": "offer", "Y": "answer_yes", "N": "answer_no", "F": "flask_hp", "G": "flask_mana", "Esc": "pause"}
 
 signal changed(key: String)
 
@@ -241,6 +241,10 @@ func setup(g: Node) -> void:
 	if graphics_at_start():
 		apply_graphics(true)
 	refresh_hints()
+	var u = g.get("ui")
+	var battle: Node = u.screens.menu.find_child("Battle", true, false) if u else null
+	if battle:
+		PadInput.wrap_focus(battle.get_parent())   # main menu: down on Quit goes back to Battle
 
 
 ## The saved graphics are applied at start only in a normal game (no test, no --quality).

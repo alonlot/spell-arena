@@ -51,6 +51,7 @@ func open(tab := "") -> void:
 	_back_focus = f
 	visible = true
 	is_open = true
+	u.root.visible = false   # the menus under this one: no focus can move there
 	bug_box.visible = false
 	waiting.clear()
 	if tab in TABS:
@@ -69,6 +70,7 @@ func close() -> void:
 	visible = false
 	is_open = false
 	bug_box.visible = false
+	u.root.visible = true
 	if _back_focus and is_instance_valid(_back_focus) and _back_focus.is_visible_in_tree():
 		_back_focus.grab_focus()
 	elif PadInput.I and PadInput.I.using_pad:
@@ -120,6 +122,7 @@ func _build() -> void:
 	tabs.add_theme_color_override("font_selected_color", Color(1, 0.92, 0.7))
 	tabs.add_theme_color_override("font_unselected_color", UI.INK.darkened(0.2))
 	v.add_child(tabs)
+	tabs.get_tab_bar().focus_mode = Control.FOCUS_ALL
 	_graphics_tab(_tab("Graphics"))
 	_controls_tab(_tab("Controls"))
 	_audio_tab(_tab("Audio"))

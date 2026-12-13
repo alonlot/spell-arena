@@ -100,9 +100,27 @@ static func focus_first(under: Node) -> bool:
 	for c in under.find_children("*", "BaseButton", true, false):
 		var b := c as BaseButton
 		if b.is_visible_in_tree() and not b.disabled and b.focus_mode != Control.FOCUS_NONE:
+			wrap_focus(b.get_parent())
 			b.grab_focus()
 			return true
 	return false
+
+
+## A column of menu buttons: down on the last one goes to the first, up on the first to the last
+## (the steps in between are Godot's own: the nearest control in that direction).
+static func wrap_focus(box: Node) -> void:
+	if not (box is VBoxContainer):
+		return
+	var list: Array = []
+	for c in box.get_children():
+		if c is BaseButton and (c as Control).visible and (c as Control).focus_mode != Control.FOCUS_NONE:
+			list.append(c)
+	if list.size() < 2:
+		return
+	var first: Control = list[0]
+	var last: Control = list[-1]
+	first.focus_neighbor_top = first.get_path_to(last)
+	last.focus_neighbor_bottom = last.get_path_to(first)
 
 
 func _physics_process(dt: float) -> void:
