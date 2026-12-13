@@ -73,7 +73,7 @@ func _secs(s: float) -> void:
 
 func _shot(nm: String) -> void:
 	root.get_viewport().disable_3d = false
-	for i in 4:
+	for i in (1 if mode == "clip" else 4):
 		await process_frame
 	var img := root.get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
@@ -275,8 +275,9 @@ func _clip() -> void:
 	Input.action_press("fwd")
 	var sp := _spell("sweep")
 	for i in 100:
-		if i == 30:
+		if i == 12:
 			Input.action_release("fwd")
+		if i == 30:
 			pl.mana = 999.0
 			pl.cooldowns.clear()
 			g.spells.cast(pl, sp)

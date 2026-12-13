@@ -173,6 +173,7 @@ var _turn := -1.0              # page turn 0..1 (-1 none)
 var _turn_dir := 1.0           # 1 forward (right to left), -1 back
 var _page_idx := -1
 var _pending := {}             # unused (kept for older code): page texts now change at once
+var _wall_k := 0.0             # 0..1 hands drawn in from a wall in front
 var _hide_left := false         # while a leaf turns: the side it will land on stays hidden until it lands
 var _thumb_lift := 0.0
 var _death_t := -1.0
@@ -1197,6 +1198,12 @@ func _view(dt: float) -> void:
 	r_xf.basis = Basis.from_euler(Vector3(-0.3, 0.05, 0.1) * ca) * r_xf.basis
 	r_xf.origin += _rp - Vector3(0, 0, -recoil * 0.05)
 	r_xf.basis = Basis.from_euler(_rr) * r_xf.basis
+	# a wall right in front: the hands draw in and the staff comes upright, so nothing sinks into it
+	_wall_k = move_toward(_wall_k, _wall_near(), dt * 3.5)
+	var wk := _wall_k * _wall_k * (3.0 - 2.0 * _wall_k)
+	if wk > 0.001:
+		r_xf.origin += Vector3(0.03, -0.06, 0.2) * wk
+		r_xf.basis = Basis(Vector3.RIGHT, 0.35 * wk) * r_xf.basis
 	_r_pivot.transform = r_xf
 	# ---- the book hand
 	var l_walk := Vector3(-sin(ph + 0.4) * 0.011, -absf(sin(ph + 0.4)) * 0.013 + 0.007, 0.0) * bob_amt
@@ -1215,6 +1222,9 @@ func _view(dt: float) -> void:
 			rp = READ_POS.lerp(L_REST_P, 0.45)
 		lp = lp.lerp(rp + l_walk * 0.5, read_k)
 		lr = lr.lerp(READ_ROT, read_k)
+	if wk > 0.001:
+		lp += Vector3(0.05, -0.05, 0.19) * wk
+		lr.x += 0.3 * wk
 	_l_pivot.position = lp + _lp
 	_l_pivot.rotation = lr + _lr
 	_l_base = _l_pivot.transform
@@ -1263,6 +1273,21 @@ func _tick_fidget(dt: float) -> void:
 			_thumb_lift = 1.0
 			if _fidget_n == 1:
 				_narrate_once("anim_idle_glance")
+
+
+## 0..1: how close a wall is in front of the hands (two short rays from the eye).
+func _wall_near() -> float:
+	if not is_inside_tree() or camera == null:
+		return 0.0
+	var space := get_world_3d().direct_space_state
+	var o := camera.global_position
+	var k := 0.0
+	for d in [Vector3(0, -0.15, -1), Vector3(-0.4, -0.35, -0.85), Vector3(0.35, -0.3, -0.88)]:
+		var dir := (camera.global_basis * (d as Vector3)).normalized()
+		var h := space.intersect_ray(PhysicsRayQueryParameters3D.create(o, o + dir * 0.9, 1))
+		if not h.is_empty():
+			k = maxf(k, clampf((0.9 - o.distance_to(h.position)) / 0.55, 0.0, 1.0))
+	return k
 
 
 ## The forge is writing in the book (it must stay open and readable).
