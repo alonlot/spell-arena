@@ -16,6 +16,7 @@ var boss: Enemy
 var ai: ArchivistAI
 var ar: ArchivistRig
 var cam: Camera3D
+var huds := {}
 var t0 := -1
 var done := {}
 var forced := false
@@ -49,10 +50,13 @@ func _shot(name_s: String) -> void:
 	done[name_s] = true
 	if not only.is_empty() and not only.has(name_s):
 		return
+	var info := "(clip %s %.2f, phase %d)" % [ar.clip_name(), ar.clip_time(), ai.phase]
+	# the camera and HUD just changed: save the frame drawn with them
+	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	var p := "%s_%s.png" % [out, name_s]
 	img.save_png(p)
-	print("SHOT ", p, "  (clip %s %.2f, phase %d)" % [ar.clip_name(), ar.clip_time(), ai.phase])
+	print("SHOT ", p, "  ", info)
 
 
 func _aim_cam(side_deg: float, dist: float, h: float, look_h: float) -> void:
@@ -62,8 +66,33 @@ func _aim_cam(side_deg: float, dist: float, h: float, look_h: float) -> void:
 	var dir := fwd.rotated(Vector3.UP, deg_to_rad(side_deg))
 	var base := boss.global_position
 	var fl := ar.floor_y if ar.floor_y != -INF else base.y
+	var at := Vector3(base.x, fl + look_h, base.z)
+	# the boss room has thick pillars: turn around him until the camera sees him (and is not inside a pillar)
+	var space := cam.get_world_3d().direct_space_state
 	var p := Vector3(base.x, fl, base.z) + dir * dist + Vector3(0, h, 0)
-	cam.look_at_from_position(p, Vector3(base.x, fl + look_h, base.z), Vector3.UP)
+	for k in 13:
+		var turn := deg_to_rad(15.0 * ((k + 1) / 2) * (1 if k % 2 == 1 else -1))
+		var q := Vector3(base.x, fl, base.z) + dir.rotated(Vector3.UP, turn) * dist + Vector3(0, h, 0)
+		var clear := true
+		for tgt in [at, Vector3(base.x, fl + 1.0, base.z), Vector3(base.x, fl + 4.0, base.z)]:
+			var rq := PhysicsRayQueryParameters3D.create(q, tgt)
+			var hit := space.intersect_ray(rq)
+			if not hit.is_empty() and hit.collider != boss and hit.collider != Game.I.player \
+					and (hit.position as Vector3).distance_to(tgt) > 2.0:
+				clear = false
+				break
+		if clear:
+			p = q
+			break
+	cam.look_at_from_position(p, at, Vector3.UP)
+
+
+## The HUD hides for the shots (the counter shot keeps it: the feed line belongs to it).
+func _hud(on: bool) -> void:
+	for c in root.find_children("*", "CanvasLayer", true, false):
+		if not huds.has(c):
+			huds[c] = (c as CanvasLayer).visible
+		(c as CanvasLayer).visible = on and bool(huds[c])
 
 
 func _process(_dt: float) -> bool:
@@ -120,27 +149,28 @@ func _process(_dt: float) -> bool:
 		p2.y = g.spells.ground_at(p2.x, p2.z, p2.y + 3.0) + 0.1
 		g.player.global_position = p2
 	if killed_f < 0:
-		_aim_cam(28.0, 12.5, 2.1, 3.0)
+		_aim_cam(28.0, 9.5, 2.1, 3.0)
+	_hud(clip == "cast")
 	if clip == "intro" and ct >= 2.75:
-		_aim_cam(18.0, 10.5, 1.9, 2.9)
+		_aim_cam(18.0, 8.0, 1.8, 3.0)
 		_shot("intro")
 	elif clip == "read" and ct >= 1.85:
-		_aim_cam(40.0, 12.0, 2.4, 2.8)
+		_aim_cam(40.0, 8.5, 2.2, 2.9)
 		_shot("read")
 	elif clip == "cast" and ct >= 0.25 and not done.has("counter"):
-		_aim_cam(10.0, 12.0, 2.0, 4.6)
+		_aim_cam(-10.0, 10.0, 1.7, 4.2)   # from 10 m, eye height: what a player sees
 		_shot("counter")
 	elif clip == "slam" and ct >= 1.05 and not done.has("slam_tele"):
-		_aim_cam(35.0, 15.0, 3.2, 2.2)
+		_aim_cam(35.0, 11.0, 3.4, 1.6)
 		_shot("slam_tele")
 	elif clip == "slam" and ct >= 1.52:
-		_aim_cam(35.0, 15.0, 3.2, 2.2)
+		_aim_cam(35.0, 11.0, 3.4, 1.6)
 		_shot("slam_hit")
 	elif clip == "chain" and ct >= 1.55:
-		_aim_cam(70.0, 12.0, 2.5, 2.6)
+		_aim_cam(70.0, 10.0, 2.5, 2.6)
 		_shot("chain")
 	elif clip == "storm" and ct >= 1.95:
-		_aim_cam(20.0, 14.0, 2.4, 3.2)
+		_aim_cam(20.0, 10.0, 2.4, 3.2)
 		_shot("storm")
 	# after the counter is cast: his attacks, then death
 	if done.has("counter") and not forced and clip == "":
@@ -153,7 +183,7 @@ func _process(_dt: float) -> bool:
 		boss.take_damage(boss.hp + 100.0, g.player)
 	if killed_f > 0:
 		var dt := (f - killed_f) / 30.0
-		_aim_cam(25.0, 10.0, 2.0, 2.0)
+		_aim_cam(25.0, 7.5, 2.0, 1.8)
 		if dt >= 1.1:
 			_shot("death1")
 		if dt >= 3.0:

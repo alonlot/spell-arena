@@ -387,16 +387,17 @@ func _make_halo() -> void:
 	m.emission_enabled = true
 	m.emission_texture = _tex(GLYPHS)
 	m.emission = INK
-	m.emission_energy_multiplier = 1.6
+	m.emission_energy_multiplier = 0.9
 	m.uv1_scale = Vector3(0.5, 0.5, 1)
-	m.roughness = 0.9
+	m.roughness = 1.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	_halo.material_override = m
 	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_halo)
 	for i in HALO_N:
 		_halo_seed.append([TAU * i / HALO_N + randf_range(-0.12, 0.12), randf_range(-0.5, 0.5), randf_range(0.8, 1.25), randf() * TAU])
 		_halo_gone.append(0.0)
-		var c := Color(0.95, 0.9, 0.8).darkened(randf() * 0.25)
+		var c := Color(0.6, 0.53, 0.42).darkened(randf() * 0.3)   # (a bright page under the book light reads as a white box)
 		mm.set_instance_color(i, c)
 
 
@@ -582,9 +583,13 @@ func _make_page() -> void:
 		root.add_child(l)
 		_lbl[r[0]] = l
 	(_lbl.name as Label).clip_text = false
+	# a thick dark outline: the name must read from 10 m and more
+	(_lbl.name as Label).add_theme_constant_override("outline_size", 12)
+	(_lbl.mean as Label).add_theme_constant_override("outline_size", 3)
+	(_lbl.mean as Label).add_theme_color_override("font_outline_color", Color(0.2, 0.1, 0.04))
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, blend_mix, depth_draw_always;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_always, fog_disabled;
 uniform sampler2D page_tex : source_color, filter_linear_mipmap;
 uniform sampler2D text_tex : source_color, filter_linear;
 uniform float reveal = 1.0;
@@ -641,7 +646,7 @@ void fragment() {
 	_page_mat.set_shader_parameter("glow_color", INK)
 	_page = MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(3.2, 2.0)
+	q.size = Vector2(3.8, 2.375)
 	_page.mesh = q
 	_page.material_override = _page_mat
 	_page.visible = false
@@ -678,7 +683,8 @@ func set_counter(info: Dictionary) -> void:
 	(_lbl.mean as Label).text = String(info.get("meaning", ""))
 	(_lbl.flavor as Label).text = String(info.get("flavor", "")).left(140)
 	var c := Color(String(info.get("color", "#5fe8ff")))
-	(_lbl.name as Label).add_theme_color_override("font_color", c.darkened(0.55))
+	(_lbl.name as Label).add_theme_color_override("font_color", c.darkened(0.45))
+	(_lbl.name as Label).add_theme_color_override("font_outline_color", c.darkened(0.85))
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_page_mat.set_shader_parameter("glow_color", c.lerp(INK, 0.3))
 	_write_mat.set_shader_parameter("glow_color", c.lerp(INK, 0.3))
@@ -1675,7 +1681,7 @@ func _tick_page(dt: float) -> void:
 	# rises out of the book, unrolls, hangs high above it with a slow sway, then burns away
 	var rise := smoothstep(0.0, 0.9, t)
 	var from := _book.position + Vector3(0, 0.3, 0)
-	var to := Vector3(0, 6.2 + float(_c.rise), -1.6)
+	var to := Vector3(2.7, 4.7 + float(_c.rise), -1.4)   # beside his head: his face and the page both read
 	_page.position = from.lerp(to, rise) + Vector3(0.12 * sin(t * 0.9), 0.08 * sin(t * 1.3), 0)
 	_page.scale = Vector3(lerpf(0.25, 1.0, rise), lerpf(0.05, 1.0, smoothstep(0.3, 1.1, t)), 1.0)
 	_page_mat.set_shader_parameter("reveal", clampf((t - 0.5) / 1.1, 0.0, 1.0))

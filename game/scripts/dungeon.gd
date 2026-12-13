@@ -1486,7 +1486,7 @@ func d_cleared(id: String, secs: int, kills: int, new_level: int) -> void:
 	game.music.sting("wave_clear")
 	var lines := "[font_size=34][color=#f0d890]✦ %s is cleared ✦[/color][/font_size]\n\n" % DEFS[id].name
 	lines += "Time  [b]%d:%02d[/b]     Foes slain  [b]%d[/b]     Chests  [b]%d[/b]\n" % [secs / 60, secs % 60, kills, int(stats.get("chests", 0))]
-	lines += "%s falls. The next descent will be harder: [b]level %d[/b].\n\n" % [String(DEFS[id].boss_name).capitalize(), new_level]
+	lines += "%s falls. The next descent will be harder: [b]level %d[/b].\n\n" % [(boss_name if boss_name != "" else String(DEFS[id].boss_name)).capitalize(), new_level]   # BOSS: the boss that was there
 	if not stats.get("loot", []).is_empty():
 		lines += "[color=#d0c0a0]Found:[/color] " + ", ".join(PackedStringArray(stats.loot)) + "\n"
 	lines += "\n[i]The boss chest has opened. A portal back to the vale shimmers at the end of the hall.[/i]"
