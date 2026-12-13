@@ -25,6 +25,11 @@ var watch_fp := false
 var watch_tp := false
 var _gaps := [0.0, 0.0]
 var _bb_max := 0.0
+var _slip_prev := [Vector3.INF, Vector3.INF]
+var _slip_d := 0.0
+var _slip_t := 0.0
+var _slip_on := false
+var _slip_time := 0.0
 
 
 func _initialize() -> void:
@@ -210,11 +215,48 @@ func _slope_spot() -> Vector3:
 
 
 ## Called when the skeleton's final pose is ready (after RigMod): the poses read here are the ones drawn.
+## Open flat ground with a straight 26 m run along +X (for the foot slide measure).
+func _flat_spot() -> Vector3:
+	var c := g.player.global_position
+	var best := Vector3.INF
+	var best_d := INF
+	for ix in range(-25, 26):
+		for iz in range(-25, 26):
+			var p := c + Vector3(ix * 5.0, 0, iz * 5.0)
+			if absf(p.x) > TD.MAP_HALF - 35.0 or absf(p.z) > TD.MAP_HALF - 10.0:
+				continue
+			var ok := true
+			for k in 14:
+				var q := p + Vector3(k * 2.0, 0, 0)
+				if TD.normal_at(q.x, q.z).y < 0.995 or absf(_ground(q).y - TD.height_at(q.x, q.z)) > 0.05:
+					ok = false
+					break
+			var d := p.distance_squared_to(c)
+			if ok and d < best_d:
+				best_d = d
+				best = _ground(p)
+	return best
+
+
 func _watch_tp() -> void:
 	if rp == null or not is_instance_valid(rp):
 		return
 	var sk := rp.rig.skeleton
 	_gaps = _foot_gaps()
+	# planted feet should not slide: horizontal motion of a ball of the foot that touches the ground
+	if g.time == _slip_time:
+		return       # the skeleton can update twice in one game step
+	var step := g.time - _slip_time
+	_slip_time = g.time
+	for i in 2:
+		var bi := sk.find_bone("ball_" + "lr"[i])
+		var w := sk.global_transform * sk.get_bone_global_pose(bi).origin
+		var low: bool = _gaps[i] < 0.03
+		if _slip_on and low and _slip_prev[i] != Vector3.INF:
+			var dd := Vector2(w.x - _slip_prev[i].x, w.z - _slip_prev[i].z).length()
+			_slip_d += dd
+			_slip_t += step
+		_slip_prev[i] = w if low else Vector3.INF
 	var bb: Vector2 = rp.rig._bb_ang
 	_bb_max = maxf(_bb_max, bb.length() if bb.is_finite() else 99.0)
 	if not watch_tp or bad_tp.size() > 8:
@@ -268,12 +310,28 @@ func _tp() -> void:
 	_check(absf(gaps[0]) < 0.05 and absf(gaps[1]) < 0.05, "both feet on the slope (gaps %.3f, %.3f m)" % [gaps[0], gaps[1]])
 	_check(rp.rig.mod.hip_drop < -0.02, "the hips dropped for the lower foot (%.3f)" % rp.rig.mod.hip_drop)
 	_bb_max = 0.0
+	var flat := _flat_spot()
+	_check(flat != Vector3.INF, "found flat ground to run on")
 	for e in [["tp walk", 1.4], ["tp jog", 5.0], ["tp run", 6.5], ["tp sprint", 10.0]]:
 		_phase(e[0])
-		rp_vel = across * float(e[1])
-		await _secs(1.0)
+		if flat != Vector3.INF:
+			rp.global_position = flat
+			rp.yaw = atan2(-1.0, 0.0)
+			rp_vel = Vector3.RIGHT * float(e[1])
+		else:
+			rp_vel = across * float(e[1])
+		await _secs(0.5)
+		_slip_d = 0.0
+		_slip_t = 0.0
+		_slip_on = true
+		await _secs(1.2)
+		_slip_on = false
+		var slip := _slip_d / maxf(_slip_t, 1e-3)
+		print("     %s at %.1f m/s: planted feet slide %.2f m/s (%.0f%% of the frames touch)" % [e[0], e[1], slip, 100.0 * _slip_t / 2.4])
+		_check(slip < 0.15 * float(e[1]) + 0.15, "%s: the planted feet keep pace with the ground (slide %.2f m/s)" % [e[0], slip])
 		var lm: Vector2 = rp.rig._loco_map(float(e[1]))
 		_check(lm.y > 0.5 and lm.y < 2.0, "%s: clip time scale %.2f" % [e[0], lm.y])
+	rp.global_position = spot + across * 3.0
 	# cast while running: the legs keep running
 	_phase("tp cast running")
 	var sp: Dictionary = (g.presets.frostShards as Dictionary).duplicate(true)
@@ -318,6 +376,9 @@ func _tp() -> void:
 	rp.rig.dead_t = 0.0
 	await _secs(2.5)
 	var up: Vector3 = rp.rig.model.global_basis.y.normalized()
+	var gh := g.spells.ray(rp.global_position + Vector3.UP, rp.global_position + Vector3.DOWN * 2.0)
+	if not gh.is_empty():
+		n = gh.normal
 	_check(up.dot(n) > 0.97, "the body lies along the slope (%.3f)" % up.dot(n))
 	rp.alive = true
 	rp.revive_look()

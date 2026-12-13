@@ -326,7 +326,24 @@ static func _anim_node(clip: String, backward := false) -> AnimationNodeAnimatio
 	a.animation = clip
 	if backward:
 		a.play_mode = AnimationNodeAnimation.PLAY_MODE_BACKWARD
+	if NAT.has(clip):
+		# gait clips share one cycle (they all start at the left foot's contact), so a blend of two
+		# keeps the feet in step; the loco time scale is then cycles per second
+		a.use_custom_timeline = true
+		a.timeline_length = 1.0
+		a.stretch_time_scale = true
+		a.loop_mode = Animation.LOOP_LINEAR
 	return a
+
+
+## Metres moved per playback second at time scale 1: a stretched gait clip covers its stride in one
+## second, any other clip moves at its blend position's speed.
+static func _speed_unit(clip: String, pos: float) -> float:
+	if not NAT.has(clip):
+		return pos
+	var lib := _library()
+	var l := lib.get_animation(clip).length if lib.has_animation(clip) else 1.0
+	return float(NAT[clip]) * l
 
 
 static func _tree_root(idle: String, loco_set: Array = [], guard_on := false) -> AnimationNodeBlendTree:
@@ -987,21 +1004,23 @@ func _loco_map(v: float) -> Vector2:
 	var sg := -1.0 if v < 0.0 else 1.0
 	var p0 := float(pts[0][1])
 	var a0 := 0.0
-	var n0 := 0.0
+	var u0 := 0.0
 	for k in range(1, pts.size()):
 		var clip := String(pts[k][0])
 		var pos := float(pts[k][1])
-		var nat := float(NAT.get(clip, pos))
+		var u := _speed_unit(clip, pos)
 		var anc := float(ANCHOR.get(clip, pos))
 		if av <= anc:
 			var t := clampf((av - a0) / maxf(anc - a0, 1e-3), 0.0, 1.0)
-			var ne := lerpf(n0, nat, t)
-			var ts := av / ne if ne > 0.05 else 1.0
-			return Vector2(sg * lerpf(p0, pos, t), clampf(ts, 0.5, 2.0))
+			var ue := lerpf(u0, u, t)
+			var ts := av / ue if ue > 0.05 else 1.0
+			if u0 <= 0.0:
+				ts = maxf(ts, 1.0 - t)      # from standing: the idle keeps breathing
+			return Vector2(sg * lerpf(p0, pos, t), clampf(ts, 0.4, 2.2))
 		p0 = pos
 		a0 = anc
-		n0 = nat
-	return Vector2(sg * p0, clampf(av / maxf(n0, 0.05), 0.5, 2.0))
+		u0 = u
+	return Vector2(sg * p0, clampf(av / maxf(u0, 0.05), 0.4, 2.2))
 
 
 ## Cast a ray under each foot (near the camera only) and hand the ground to RigMod.
