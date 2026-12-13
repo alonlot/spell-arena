@@ -36,7 +36,7 @@ const BOOK_H := 1.32
 const PAGE_Z := 0.152                        # the page surface above the cover (book space)
 
 ## Rest pose of the actions: where the book floats and how it tilts (rig space, front is -Z).
-const BOOK_READ := Vector3(-1.02, 2.95, -0.8)    # chest height, out at his left side: the hood and the eyes always read
+const BOOK_READ := Vector3(-1.05, 2.55, -0.85)   # chest height (its top edge stays under his chin), out at his left side: the hood and the eyes always read
 const BOOK_READ_E := Vector3(-0.85, 0.9, 0.0)     # turned in and tilted up to him; from the front it is seen edge-on
 const DEATH_BOOK_OPEN := 0.6                     # the fallen book lies face down, half open (a tent)
 const BOOK_S := 0.68                              # the grimoire's size (book-space points scale with it)
