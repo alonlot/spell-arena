@@ -60,6 +60,8 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 ## Made for this game
 
 - Trees, bushes, weapons, knight and wizard: Blender scripts in `game/tools/blender/`
+- Wizard faces (sculpted heads, eyes, brows, beards), the knight's great helm: `game/tools/blender/make_skinned_chars.py`;
+  the painted face and the beard strand textures (`textures/chars/face_*`, `hair_*`): `game/tools/make_face_textures.py`
 - Leaf, pine and grass atlases: `game/tools/make_foliage_atlas.py`
 - Castle, village and other buildings: built in code in `game/scripts/structures.gd`
 - UI blips, the spell-weaving hum, choir and howl layers and a few fallback sounds: made in code in `game/scripts/audio.gd`
