@@ -24,6 +24,7 @@ var bad_tp := []
 var watch_fp := false
 var watch_tp := false
 var _gaps := [0.0, 0.0]
+var _bb_max := 0.0
 
 
 func _initialize() -> void:
@@ -214,6 +215,8 @@ func _watch_tp() -> void:
 		return
 	var sk := rp.rig.skeleton
 	_gaps = _foot_gaps()
+	var bb: Vector2 = rp.rig._bb_ang
+	_bb_max = maxf(_bb_max, bb.length() if bb.is_finite() else 99.0)
 	if not watch_tp or bad_tp.size() > 8:
 		return
 	var base := sk.global_position
@@ -264,6 +267,7 @@ func _tp() -> void:
 	print("     slope %.0f deg, foot gaps %.3f %.3f m, hips dropped %.3f" % [rad_to_deg(acos(n.y)), gaps[0], gaps[1], rp.rig.mod.hip_drop])
 	_check(absf(gaps[0]) < 0.05 and absf(gaps[1]) < 0.05, "both feet on the slope (gaps %.3f, %.3f m)" % [gaps[0], gaps[1]])
 	_check(rp.rig.mod.hip_drop < -0.02, "the hips dropped for the lower foot (%.3f)" % rp.rig.mod.hip_drop)
+	_bb_max = 0.0
 	for e in [["tp walk", 1.4], ["tp jog", 5.0], ["tp run", 6.5], ["tp sprint", 10.0]]:
 		_phase(e[0])
 		rp_vel = across * float(e[1])
@@ -280,6 +284,10 @@ func _tp() -> void:
 	rp_vel = Vector3.ZERO
 	_phase("tp stop")
 	await _secs(1.0)
+	var bbk: Node3D = rp.rig._belt_book
+	var pel := rp.rig.skeleton.global_transform * rp.rig.skeleton.get_bone_global_pose(rp.rig.skeleton.find_bone("pelvis")).origin
+	_check(bbk != null and bbk.global_position.distance_to(pel) < 0.5, "the belt book hangs at the hip")
+	_check(_bb_max > 0.05 and _bb_max < 1.4, "and swings with the running and the stop (%.2f rad)" % _bb_max)
 	# a turn on the spot: the feet lag, then step
 	_phase("tp turn")
 	var y0 := rp.yaw

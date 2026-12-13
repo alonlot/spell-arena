@@ -159,6 +159,12 @@ var _pitch := 0.0
 var _pitch_v := 0.0
 var _prev_hv := Vector3.ZERO
 var _dead_up := Vector3.UP
+var _belt_book: Node3D        # wizards: a book hanging from the belt that swings as they move
+var _bb_ang := Vector2.ZERO   # swing (x: forward/back, y: sideways), radians
+var _bb_vel := Vector2.ZERO
+var _bb_prev_p := Vector3.INF
+var _bb_prev_v := Vector3.ZERO
+var _bb_acc := Vector3.ZERO
 
 
 static func make(kind_name: String, tint_c: Color, trim_c: Color, weapon_name_s: String) -> Rig:
@@ -234,6 +240,8 @@ func _build() -> void:
 		shield = sh
 		_add_meshes(sh)
 	set_weapon(weapon_name, _enchant)
+	if kind == "wizard":
+		_build_belt_book()
 	if kind != "knight" and (profile.is_empty() or profile.get("legacy", false)):
 		cast_glow = OmniLight3D.new()
 		cast_glow.light_color = trim
@@ -786,6 +794,7 @@ func animate(dt: float, speed: float, active: bool, on_floor: bool) -> void:
 		cast_glow.global_position = tip
 		cast_glow.light_energy = lerpf(cast_glow.light_energy, (2.5 + sin(anim * 25.0)) if _charging else 0.4, minf(1.0, dt * 6.0))
 	_finish(dt)
+	_swing_belt_book(dt)
 	if swing > 0.9 and _prev_swing < 0.5 and dead_t < 0.0:
 		# a blow lands: the body follows the weapon through
 		_sp_twist_v += 6.0
@@ -885,6 +894,89 @@ func _gather_statuses() -> Dictionary:
 		for k in (p as Actor).statuses:
 			out[k] = true
 	return out
+
+
+# ---------------------------------------------------------------- belt book (wizards)
+## A small spellbook on a strap at the left hip: cover, page block, clasp.
+func _build_belt_book() -> void:
+	var bi := skeleton.find_bone("pelvis")
+	if bi < 0:
+		return
+	var pel := skeleton.get_bone_global_rest(bi)
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = "pelvis"
+	skeleton.add_child(ba)
+	var hook := Node3D.new()
+	# skeleton space: the model faces +Z, its left is +X; the belt sits a little below the pelvis bone
+	hook.transform = pel.affine_inverse() * Transform3D(Basis(), Vector3(0.2, pel.origin.y - 0.03, 0.02))
+	ba.add_child(hook)
+	_belt_book = Node3D.new()
+	hook.add_child(_belt_book)
+	var leather := CharMats.pbr("leather", 0.25, tint.darkened(0.55).lerp(Color(0.32, 0.2, 0.12), 0.6), 0.6)
+	var paper := CharMats.plain(Color(0.86, 0.8, 0.66), 0.9)
+	var brass := CharMats.plain(Color(0.72, 0.55, 0.28), 0.35, 0.9)
+	# the strap from the belt, then the book hanging below it (spine toward the front)
+	_bb_box(Vector3(0.012, 0.07, 0.025), Vector3(0, -0.035, 0), leather)
+	_bb_box(Vector3(0.045, 0.2, 0.15), Vector3(0, -0.17, 0), leather)
+	_bb_box(Vector3(0.036, 0.19, 0.14), Vector3(0, -0.17, -0.006), paper)
+	_bb_box(Vector3(0.05, 0.03, 0.02), Vector3(0, -0.12, -0.075), brass)
+	_add_meshes(_belt_book)
+
+
+func _bb_box(size: Vector3, pos: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_belt_book.add_child(mi)
+
+
+## The book swings like a pendulum from its strap: it lags behind starts and stops, sways with the
+## steps and turns, and cannot swing into the leg.
+func _swing_belt_book(dt: float) -> void:
+	if _belt_book == null or dt <= 0.0:
+		return
+	var hook := _belt_book.get_parent() as Node3D
+	var p := hook.global_position
+	if _bb_prev_p == Vector3.INF:
+		_bb_prev_p = p
+	var v := (p - _bb_prev_p) / dt
+	_bb_prev_p = p
+	if v.length() > 30.0:
+		v = _bb_prev_v
+	_bb_acc = _bb_acc.lerp((v - _bb_prev_v) / dt, minf(1.0, dt * 20.0))
+	_bb_prev_v = v
+	if dead_t >= 0.0:
+		_bb_ang = Vector2.ZERO
+		_bb_vel = Vector2.ZERO
+		_belt_book.transform = Transform3D()
+		return
+	# the model's frame (it faces +Z, left is +X), upright
+	var yb := (model.global_basis.orthonormalized() if model else global_basis.orthonormalized())
+	var a := yb.inverse() * _bb_acc.limit_length(35.0)
+	var L := 0.17
+	var steps := int(ceil(dt / 0.01))
+	var h := dt / maxf(1.0, float(steps))
+	for _i in steps:
+		var th := _bb_ang.x
+		var ph := _bb_ang.y
+		# about +X: + swings the bottom toward -Z (back); about +Z: + swings it toward +X (outward)
+		var acc_x := (-9.8 * sin(th) - a.y * sin(th) + a.z * cos(th)) / L
+		var acc_z := (-9.8 * sin(ph) - a.y * sin(ph) - a.x * cos(ph)) / L
+		_bb_vel += Vector2(acc_x, acc_z) * h
+		_bb_vel *= maxf(0.0, 1.0 - 5.0 * h)
+		_bb_ang += _bb_vel * h
+		# the leg is inside (+X side is the hip): the book cannot swing in past hanging straight
+		if _bb_ang.y < -0.04:
+			_bb_ang.y = -0.04
+			_bb_vel.y = absf(_bb_vel.y) * 0.3
+		_bb_ang.x = clampf(_bb_ang.x, -0.9, 0.9)
+		_bb_ang.y = minf(_bb_ang.y, 0.9)
+	var want := Basis(Vector3(1, 0, 0), _bb_ang.x) * Basis(Vector3(0, 0, 1), _bb_ang.y)
+	_belt_book.global_transform = Transform3D((yb * want).scaled(hook.global_basis.get_scale()), p)
 
 
 # ---------------------------------------------------------------- feet, turns, lean
