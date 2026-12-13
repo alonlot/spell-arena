@@ -73,6 +73,7 @@ func _ready() -> void:
 			game.on_spoken(args["say"])
 		if args.has("pcm"):
 			_test_voice(game, args["pcm"])
+		if args.has("boss"): ArchivistAI.practice_spawn(game, String(args["boss"]))   # BOSS: -- --start practice --boss archivist
 	if args.has("shot") and args.has("cam"):
 		shot_path = args["shot"]
 		shot_frames = int(args.get("frames", "40"))

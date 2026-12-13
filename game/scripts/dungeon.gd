@@ -332,6 +332,7 @@ func _build(id: String, s: int, lvl: int) -> void:
 	boss_hp = 0.0
 	cleared = false
 	stats = {t0 = Time.get_ticks_msec(), kills = 0, chests = 0, loot = [], deaths = 0}
+	BossLedger.begin_run()   # BOSS: the Archivist answers the spells of this run
 	_make_env(d.theme)
 	print("dungeon: built %s seed %d level %d: %d rooms, %d corridors, %d traps in %d ms" % [id, s, lvl,
 		gen.rooms.size(), gen.cors.size(), gen.traps.size(), Time.get_ticks_msec() - t0])
@@ -713,6 +714,7 @@ func _activate(r: Dictionary) -> void:
 		var bk: String = d.boss
 		if active == "crypt" and cur_level % 2 == 0:
 			bk = "lich"
+		bk = ArchivistAI.dungeon_boss(active, cur_level, bk)   # BOSS: the Archivist (and -- --boss <kind>)
 		_spawn_boss(r, bk, tier, lvl)
 		waves[r.id] = []
 		return
@@ -1484,7 +1486,7 @@ func d_cleared(id: String, secs: int, kills: int, new_level: int) -> void:
 	game.music.sting("wave_clear")
 	var lines := "[font_size=34][color=#f0d890]✦ %s is cleared ✦[/color][/font_size]\n\n" % DEFS[id].name
 	lines += "Time  [b]%d:%02d[/b]     Foes slain  [b]%d[/b]     Chests  [b]%d[/b]\n" % [secs / 60, secs % 60, kills, int(stats.get("chests", 0))]
-	lines += "%s falls. The next descent will be harder: [b]level %d[/b].\n\n" % [String(DEFS[id].boss_name).capitalize(), new_level]
+	lines += "%s falls. The next descent will be harder: [b]level %d[/b].\n\n" % [(boss_name if boss_name != "" else String(DEFS[id].boss_name)).capitalize(), new_level]   # BOSS: the boss that was there
 	if not stats.get("loot", []).is_empty():
 		lines += "[color=#d0c0a0]Found:[/color] " + ", ".join(PackedStringArray(stats.loot)) + "\n"
 	lines += "\n[i]The boss chest has opened. A portal back to the vale shimmers at the end of the hall.[/i]"

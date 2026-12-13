@@ -177,7 +177,9 @@ func _setup_creature(opts: Dictionary) -> void:
 		trim = sc[1]
 	elif elite or boss:
 		trim = Color("ff5030")
-	if CreatureRig.BODIES.has(d.body):
+	if d.body == "archivist":
+		rig = ArchivistRig.new()   # BOSS
+	elif CreatureRig.BODIES.has(d.body):
 		rig = CreatureRig.make_body(d.body, tint, trim)
 		(rig as CreatureRig).spec = {kind = creature, elite = elite, boss = boss}
 	else:
@@ -196,7 +198,7 @@ func _setup_creature(opts: Dictionary) -> void:
 	net_opts = opts.duplicate()
 	rig.scale = Vector3.ONE * scale_base
 	add_child(rig)
-	ai = CreatureAI.new()
+	ai = ArchivistAI.new() if d.ai == "archivist" else CreatureAI.new()   # BOSS
 	ai.setup(self, opts)
 	avoid_side = 1.0 if randf() < 0.5 else -1.0
 	_make_plate()
