@@ -36,8 +36,10 @@ const BOOK_H := 1.32
 const PAGE_Z := 0.152                        # the page surface above the cover (book space)
 
 ## Rest pose of the actions: where the book floats and how it tilts (rig space, front is -Z).
-const BOOK_READ := Vector3(0.0, 2.3, -1.3)
-const BOOK_READ_E := Vector3(-1.3, 0.0, 0.0)
+const BOOK_READ := Vector3(-1.05, 2.55, -0.85)   # chest height (its top edge stays under his chin), out at his left side: the hood and the eyes always read
+const BOOK_READ_E := Vector3(-0.85, 0.9, 0.0)     # turned in and tilted up to him; from the front it is seen edge-on
+const DEATH_BOOK_OPEN := 0.6                     # the fallen book lies face down, half open (a tent)
+const BOOK_S := 0.68                              # the grimoire's size (book-space points scale with it)
 ## The wrist sits this far from the quill's tip (rig space, about).
 const QUILL_GUESS := Vector3(0.07, 0.53, 0.25)
 
@@ -76,6 +78,7 @@ var _flame_mat: ShaderMaterial
 var _l_book: OmniLight3D
 var _l_face: OmniLight3D
 var _l_candle: OmniLight3D
+var _l_candle2: OmniLight3D
 var _eye_quads: Array = []
 var _eye_mat: ShaderMaterial
 var _chains: Array = []                      # [{pts, old, mm}]
@@ -250,6 +253,10 @@ func _mat(albedo: String, tint: Color, uv_m: float, opts := {}) -> ShaderMateria
 	m.set_shader_parameter("roughness_mul", float(opts.get("rough", 1.0)))
 	m.set_shader_parameter("metallic", float(opts.get("metal", 0.0)))
 	m.set_shader_parameter("rim_amount", float(opts.get("rim", 0.18)))
+	# a warm rim: the cold teal of the dungeon fog swallowed his cyan one
+	m.set_shader_parameter("rim_color", opts.get("rim_c", Color(0.95, 0.72, 0.45)))
+	m.set_shader_parameter("tatter", float(opts.get("tatter", 0.0)))
+	m.set_shader_parameter("rune_base", float(opts.get("rune_base", 0.0)))
 	m.set_shader_parameter("flutter", float(opts.get("flutter", 0.0)))
 	if opts.has("emit"):
 		m.set_shader_parameter("emit_color", opts.emit)
@@ -267,17 +274,17 @@ func _mat(albedo: String, tint: Color, uv_m: float, opts := {}) -> ShaderMateria
 
 func _make_materials() -> void:
 	_mats = {
-		"a_robe": _mat("quatrefoil_jacquard_fabric", Color(0.3, 0.25, 0.42), 0.7, {world = true, flutter = 0.012, rim = 0.3}),
-		"a_robe_in": _mat("wool", Color(0.36, 0.09, 0.08), 0.6, {flutter = 0.012}),
+		"a_robe": _mat("quatrefoil_jacquard_fabric", Color(0.34, 0.28, 0.48), 0.7, {world = true, flutter = 0.012, rim = 0.55, tatter = 0.42}),
+		"a_robe_in": _mat("wool", Color(0.42, 0.1, 0.09), 0.6, {flutter = 0.012, rim = 0.35, tatter = 0.5}),
 		"a_trim": _mat("metal_plate", Color(1.0, 0.74, 0.36), 0.4, {world = true, metal = 0.9, rough = 0.6}),
 		"a_gold": _mat("metal_plate", Color(1.0, 0.78, 0.4), 0.3, {world = true, metal = 0.95, rough = 0.45}),
-		"a_mantle": _mat("velvet", Color(0.16, 0.12, 0.2), 0.5, {rim = 0.35}),
-		"a_parch": _mat("", Color(0.92, 0.84, 0.66), 1.6, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
+		"a_mantle": _mat("velvet", Color(0.2, 0.15, 0.25), 0.5, {rim = 0.7}),
+		"a_parch": _mat("", Color(0.56, 0.46, 0.35), 1.6, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
 		"a_page": _mat("", Color(0.86, 0.78, 0.62), 3.0, {tex = PARCH}),   # (one tile: its burnt border drew a grid)
-		"a_bone": _mat("white_plaster_rough_01", Color(0.8, 0.74, 0.62), 0.35, {world = true, rough = 0.95, rim = 0.25}),
+		"a_bone": _mat("white_plaster_rough_01", Color(0.86, 0.8, 0.68), 0.35, {world = true, rough = 0.95, rim = 0.35}),
 		"a_socket": _mat("", Color(0.01, 0.01, 0.012), 1.0, {rim = 0.0}),
-		"a_eye": _mat("", Color(0.6, 0.95, 1.0), 1.0, {emit = INK, energy = 9.0}),
-		"a_rune": _mat("velvet", Color(0.12, 0.1, 0.16), 0.4, {emit = INK, energy = 3.5, mode = 1, glyph = 2.0, pulse = 1.0}),
+		"a_eye": _mat("", Color(0.6, 0.95, 1.0), 1.0, {emit = INK, energy = 16.0}),
+		"a_rune": _mat("velvet", Color(0.12, 0.1, 0.16), 0.4, {emit = INK, energy = 6.0, mode = 1, glyph = 2.0, pulse = 1.0, rune_base = 0.22}),
 		"a_iron": _mat("dark_steel", Color(0.55, 0.55, 0.6), 0.3, {metal = 0.9, rough = 0.7}),
 		"a_wax": _mat("", Color(0.88, 0.82, 0.66), 1.0, {rough = 0.45, emit = Color(1.0, 0.6, 0.25), energy = 0.25}),
 		"a_wick": _mat("", Color(0.02, 0.02, 0.02), 1.0),
@@ -370,34 +377,74 @@ void fragment() {
 	_book.add_child(_l_book)
 
 
+## A loose page: a small sheet curled along its width and a little along its length (no flat white squares).
+static func bent_page(w: float, h: float, curl: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := 6
+	var ny := 4
+	for j in ny + 1:
+		for i in nx + 1:
+			var u := float(i) / nx
+			var v := float(j) / ny
+			var x := (u - 0.5) * w
+			var y := (v - 0.5) * h
+			var z := curl * w * (pow(u * 2.0 - 1.0, 2.0) - 0.3) * 0.5 + 0.06 * h * sin(v * PI) + 0.05 * w * (u - 0.5) * (v - 0.5) * 4.0
+			st.set_uv(Vector2(u, 1.0 - v))
+			st.add_vertex(Vector3(x, y, z))
+	for j in ny:
+		for i in nx:
+			var a := j * (nx + 1) + i
+			var b := a + 1
+			var c := a + nx + 1
+			var d := c + 1
+			st.add_index(a)
+			st.add_index(c)
+			st.add_index(b)
+			st.add_index(b)
+			st.add_index(c)
+			st.add_index(d)
+	st.generate_normals()
+	return st.commit()
+
+
+## Parchment for the loose pages: dim, written with faint ink glyphs (they must not bloom in a dark room).
+static func page_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = CharMats.tex(PARCH)
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.emission_enabled = true
+	m.emission_texture = CharMats.tex(GLYPHS)
+	m.emission = INK
+	m.emission_energy_multiplier = 0.2
+	m.detail_enabled = true
+	m.detail_albedo = CharMats.tex(INK_LINES)
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_SUB
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
+	m.uv1_scale = Vector3(0.6, 0.6, 1)
+	m.uv1_offset = Vector3(0.2, 0.2, 0)
+	m.roughness = 1.0
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	return m
+
+
 func _make_halo() -> void:
 	_halo = MultiMeshInstance3D.new()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.instance_count = HALO_N
-	var q := QuadMesh.new()
-	q.size = Vector2(0.34, 0.46)
-	mm.mesh = q
+	mm.mesh = bent_page(0.24, 0.32, 0.35)
 	_halo.multimesh = mm
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _tex(PARCH)
-	m.vertex_color_use_as_albedo = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.emission_enabled = true
-	m.emission_texture = _tex(GLYPHS)
-	m.emission = INK
-	m.emission_energy_multiplier = 0.9
-	m.uv1_scale = Vector3(0.5, 0.5, 1)
-	m.roughness = 1.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var m := page_material()
 	_halo.material_override = m
 	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_halo)
 	for i in HALO_N:
 		_halo_seed.append([TAU * i / HALO_N + randf_range(-0.12, 0.12), randf_range(-0.5, 0.5), randf_range(0.8, 1.25), randf() * TAU])
 		_halo_gone.append(0.0)
-		var c := Color(0.6, 0.53, 0.42).darkened(randf() * 0.3)   # (a bright page under the book light reads as a white box)
+		var c := Color(0.55, 0.45, 0.31).darkened(randf() * 0.3)   # (a bright page under the book light reads as a white box)
 		mm.set_instance_color(i, c)
 
 
@@ -439,14 +486,25 @@ void fragment() {
 		var sp: Dictionary = _sockets.get("candle%d" % i, {})
 		if not sp.is_empty():
 			sum += Vector3(float(sp.pos[0]), float(sp.pos[1]), float(sp.pos[2]))
+	# a warm key from each shoulder on the hood, the collar and the face (it reads against the cold room)
 	_l_candle = OmniLight3D.new()
 	_l_candle.light_color = Color(1.0, 0.62, 0.3)
-	_l_candle.omni_range = 4.5
-	_l_candle.light_energy = 1.4
+	_l_candle.omni_range = 6.0
+	_l_candle.light_energy = 2.6
+	_l_candle.light_specular = 0.3
 	_l_candle.shadow_enabled = false
 	var cs := _socket("candle0")
 	cs.add_child(_l_candle)
-	_l_candle.position = Vector3(-0.2, 0.25, 0.1)
+	_l_candle.position = Vector3(-0.2, 0.3, 0.35)
+	_l_candle2 = OmniLight3D.new()
+	_l_candle2.light_color = Color(1.0, 0.58, 0.28)
+	_l_candle2.omni_range = 5.0
+	_l_candle2.light_energy = 2.2
+	_l_candle2.light_specular = 0.3
+	_l_candle2.shadow_enabled = false
+	var cs2 := _socket("candle3")
+	cs2.add_child(_l_candle2)
+	_l_candle2.position = Vector3(0.2, 0.3, 0.35)
 
 
 func _make_eyes() -> void:
@@ -468,7 +526,7 @@ void fragment() {
 	_eye_mat.shader = sh
 	_eye_mat.set_shader_parameter("color", INK)
 	var q := QuadMesh.new()
-	q.size = Vector2(0.32, 0.32)
+	q.size = Vector2(0.46, 0.46)
 	for nm in ["eye_l", "eye_r"]:
 		var s := _socket(nm)
 		var mi := MeshInstance3D.new()
@@ -480,8 +538,8 @@ void fragment() {
 		_eye_quads.append(mi)
 	_l_face = OmniLight3D.new()
 	_l_face.light_color = INK
-	_l_face.omni_range = 2.6
-	_l_face.light_energy = 0.9
+	_l_face.omni_range = 3.2
+	_l_face.light_energy = 1.3
 	_l_face.shadow_enabled = false
 	var e := _socket("eye_l")
 	e.add_child(_l_face)
@@ -840,11 +898,11 @@ static func _env(t: float, a: float, b: float, c: float, d: float) -> float:
 
 ## A point in book space -> rig space (the current, smoothed book pose).
 func _bk(p: Vector3) -> Vector3:
-	return (_c.bk as Vector3) + Basis.from_euler(_c.bk_e as Vector3) * p
+	return (_c.bk as Vector3) + Basis.from_euler(_c.bk_e as Vector3) * (p * BOOK_S)
 
 
 func _bk_t(p: Vector3) -> Vector3:
-	return (_t.bk as Vector3) + Basis.from_euler(_t.bk_e as Vector3) * p
+	return (_t.bk as Vector3) + Basis.from_euler(_t.bk_e as Vector3) * (p * BOOK_S)
 
 
 func _floor_local() -> float:
@@ -924,16 +982,16 @@ func _targets_idle(st: Dictionary) -> void:
 	var breath := sin(t * 1.25)
 	_t.rise = 0.06 * sin(t * 0.9) + 0.03 * breath
 	_t.lean = 0.12 + 0.03 * breath
-	_t.head_p = 0.32 + 0.05 * sin(t * 0.37)
+	_t.head_p = 0.14 + 0.05 * sin(t * 0.37)          # reading, but the face stays visible
 	_t.head_r = 0.1 * sin(t * 0.23) + 0.06            # the reader's tilt
 	_t.roll = 0.03 * sin(t * 0.31)
 	var bob := Vector3(0.04 * sin(t * 0.7), 0.06 * sin(t * 1.1 + 0.6), 0.0)
 	_t.bk = BOOK_READ + bob
 	_t.bk_e = BOOK_READ_E + Vector3(0.04 * sin(t * 0.8), 0.06 * sin(t * 0.43), 0.05 * sin(t * 0.61))
-	# left fingertips trace the lines, the quill waits over the right page
+	# left fingertips trace the lines
 	var trace := Vector3(-0.52 + 0.18 * sin(t * 0.55), 0.18 - 0.12 * fposmod(t * 0.11, 1.0), 0.36)
 	_t.wl = _bk_t(trace)
-	_t.wr = _bk_t(Vector3(0.62, -0.05, 0.5)) + Vector3(0, 0.03 * sin(t * 1.7), 0)
+	_t.wr = Vector3(0.5, 2.5, -0.85) + Vector3(0, 0.03 * sin(t * 1.7), 0)   # the quill hand waits at his right side
 	_t.glow = 1.0 + studying * 1.2
 	if dormant:
 		_t.rise = -0.45 + 0.03 * breath
@@ -945,7 +1003,7 @@ func _targets_idle(st: Dictionary) -> void:
 		_t.halo_r = 1.3
 		_t.halo_h = 2.6
 		_t.halo_spin = 0.12
-		_t.bk = Vector3(0, 1.75, -1.15) + bob * 0.5
+		_t.bk = Vector3(-0.45, 1.75, -1.15) + bob * 0.5
 	if st.has("stun") or st.has("freeze"):
 		_t.look = 0.0
 		_t.head_p = 0.5
@@ -971,7 +1029,7 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 			_t.lean = lerpf(0.3, -0.12, up) * (1.0 - settle) + float(_t.lean) * settle
 			_t.head_p = lerpf(0.55, -0.12, _ss(1.4, 2.6, t)) * (1.0 - settle) + float(_t.head_p) * settle
 			_t.look = _ss(2.4, 3.2, t)
-			var hold := Vector3(0, lerpf(1.75, 3.05, up), lerpf(-1.15, -1.55, up))
+			var hold := Vector3(lerpf(-0.45, -1.2, up), lerpf(1.75, 2.8, up), lerpf(-1.15, -1.3, up))
 			var e := Vector3(lerpf(-1.3, -0.15, up), PI * _ss(1.0, 2.6, t) * (1.0 - _ss(3.6, 4.6, t)), 0.0)
 			_t.bk = hold.lerp(_t.bk as Vector3, settle)
 			_t.bk_e = e.lerp(_t.bk_e as Vector3, settle)
@@ -1007,10 +1065,10 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 		"write":
 			# head down to the book, the quill scratches the answer on the right page
 			var w := _env(t, 0.0, 0.35, 2.45, 2.8)
-			_t.head_p = lerpf(float(_t.head_p), 0.62, w)
+			_t.head_p = lerpf(float(_t.head_p), 0.4, w)
 			_t.look = 1.0 - w
 			_t.hunch = 0.1 + 0.18 * w
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(0, 2.55, -1.2), w)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-0.98, 2.5, -1.0), w)
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-1.05, 0.0, 0.0), w)
 			_t.wl = (_t.wl as Vector3).lerp(_bk_t(Vector3(-0.98, 0.05, 0.12)), w)
 			_t.fist_l = lerpf(0.25, 0.55, w)
@@ -1026,7 +1084,7 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 		"show":
 			# he turns the book to the wizards and lifts it high: the counter page rises out of it
 			var s := _env(t, 0.0, 0.55, 2.0, 2.4)
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(0, 3.0, -1.75), s)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-1.05, 2.95, -1.6), s)
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-0.3, PI, 0.0), s)
 			kmul.bk_e = 1.4
 			_t.wl = (_t.wl as Vector3).lerp(_bk_t(Vector3(1.08, 0.0, 0.08)), s)
@@ -1045,7 +1103,7 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 			var big := clip == "cast"
 			var rel := 0.85 if not big else 1.1
 			var a := _env(t, 0.0, rel * 0.8, rel + 0.15, n)
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(0, 2.85 if big else 2.6, -1.65), a) + Vector3(0, 0, 0.35) * _env(t, rel, rel + 0.04, rel + 0.08, rel + 0.4)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-1.15, 2.75 if big else 2.6, -1.45), a) + Vector3(0, 0, 0.35) * _env(t, rel, rel + 0.04, rel + 0.08, rel + 0.4)
 			kmul.bk = 1.6
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-0.45, PI, 0.0), a)
 			_t.look = 1.0
@@ -1099,7 +1157,7 @@ func _targets_action(clip: String, t: float, n: float, kmul: Dictionary) -> void
 		"storm":
 			# the book opens wide, arms spread, the halo of pages grows and spins, then volleys fly
 			var a := _env(t, 0.0, 1.0, 3.0, 3.6)
-			_t.bk = (_t.bk as Vector3).lerp(Vector3(0, 3.0, -1.45), a)
+			_t.bk = (_t.bk as Vector3).lerp(Vector3(-1.35, 3.0, -1.05), a)
 			_t.bk_e = (_t.bk_e as Vector3).lerp(Vector3(-0.9, PI, 0.0), a)
 			var thrust := 0.0
 			for vt in [1.3, 1.9, 2.5]:
@@ -1413,7 +1471,7 @@ func _pose_book(dt: float) -> void:
 		p = _death.book_p
 	_book.position = p + Vector3(0, float(_c.rise), 0) * (0.0 if _death.has("book_p") else 1.0)
 	var e: Vector3 = _c.bk_e if not _death.has("book_e") else _death.book_e
-	_book.basis = Basis.from_euler(e)
+	_book.basis = Basis.from_euler(e).scaled(Vector3.ONE * BOOK_S)
 	var o := clampf(_c.bk_open, 0.0, 1.05)
 	var cl := 1.0 - o
 	if _cov_r:
@@ -1500,19 +1558,21 @@ func _tick_lights(dt: float) -> void:
 	var glowv := clampf(_c.glow, 0.0, 4.0)
 	var cand := clampf(_c.candle, 0.0, 1.5)
 	if _eye_mat:
-		_eye_mat.set_shader_parameter("k", eyes * 0.9)
+		_eye_mat.set_shader_parameter("k", eyes * 1.3)
 	if _mats.has("a_eye"):
-		(_mats.a_eye as ShaderMaterial).set_shader_parameter("emit_energy", 9.0 * eyes)
+		(_mats.a_eye as ShaderMaterial).set_shader_parameter("emit_energy", 16.0 * eyes)
 	for k in ["a_rune", "a_ink", "a_parch"]:
 		if _mats.has(k):
-			var base := {"a_rune": 3.5, "a_ink": 6.0, "a_parch": 0.9}[k] as float
+			var base := {"a_rune": 6.0, "a_ink": 6.0, "a_parch": 0.9}[k] as float
 			(_mats[k] as ShaderMaterial).set_shader_parameter("emit_energy", base * glowv)
 	if _l_face:
-		_l_face.light_energy = 0.7 * eyes
+		_l_face.light_energy = 1.3 * eyes
 	if _l_book:
 		_l_book.light_energy = 0.6 + 0.9 * glowv
 	if _l_candle:
-		_l_candle.light_energy = 1.4 * cand * _flicker
+		_l_candle.light_energy = 2.6 * cand * _flicker
+	if _l_candle2:
+		_l_candle2.light_energy = 2.2 * cand * (2.0 - _flicker)
 	if _flame_mat:
 		_flame_mat.set_shader_parameter("k", cand)
 	for f in _flip:
@@ -1681,7 +1741,7 @@ func _tick_page(dt: float) -> void:
 	# rises out of the book, unrolls, hangs high above it with a slow sway, then burns away
 	var rise := smoothstep(0.0, 0.9, t)
 	var from := _book.position + Vector3(0, 0.3, 0)
-	var to := Vector3(2.7, 4.7 + float(_c.rise), -1.4)   # beside his head: his face and the page both read
+	var to := Vector3(-2.75, 4.6 + float(_c.rise), -1.3)   # beside his head, over the book: his face and the page both read
 	_page.position = from.lerp(to, rise) + Vector3(0.12 * sin(t * 0.9), 0.08 * sin(t * 1.3), 0)
 	_page.scale = Vector3(lerpf(0.25, 1.0, rise), lerpf(0.05, 1.0, smoothstep(0.3, 1.1, t)), 1.0)
 	_page_mat.set_shader_parameter("reveal", clampf((t - 0.5) / 1.1, 0.0, 1.0))
@@ -1727,7 +1787,7 @@ func _tick_death(dt: float) -> void:
 	if not _death.has("start"):
 		_death.start = true
 		_death.book_p = _book.position
-		_death.book_e = _book.basis.get_euler()
+		_death.book_e = _book.basis.orthonormalized().get_euler()
 		_death.book_v = Vector3(randf_range(-0.6, 0.6), 1.5, -1.2)
 		_death.halo_t = 0.0
 		_death.chain_free = true
@@ -1740,17 +1800,20 @@ func _tick_death(dt: float) -> void:
 				var a := TAU * i / HALO_N
 				var p := to_global(Vector3(cos(a) * float(_c.halo_r), float(_c.halo_h), sin(a) * float(_c.halo_r)))
 				v.debris("leaf", p, 2, 5.0, 0.3, 3.5, Vector3(cos(a), 0.6, sin(a)), 0.6, Color(0.92, 0.85, 0.66))
-	# the book falls, lands and burns
+	# the book falls, lands face down, its covers tented (a dropped book, not a flat board), and burns
 	var fl := _floor_local()
 	var bp: Vector3 = _death.book_p
 	var bv: Vector3 = _death.book_v
+	_c.bk_open = lerpf(float(_c.bk_open), DEATH_BOOK_OPEN, minf(1.0, dt * 4.0))
+	var fold := (1.0 - clampf(_c.bk_open, 0.0, 1.0)) * PI * 0.5
+	var tent := 0.02 + BOOK_S * (BOOK_W * sin(fold) + PAGE_Z * cos(fold))   # the spine's height over the floor
 	if not _death.has("book_down"):
 		bv.y -= 9.8 * dt
 		bp += bv * dt
 		var e: Vector3 = _death.book_e
-		_death.book_e = e.lerp(Vector3(-PI * 0.5, e.y + 0.6, 0.0), minf(1.0, dt * 2.5))
-		if bp.y <= fl + 0.08:
-			bp.y = fl + 0.08
+		_death.book_e = e.lerp(Vector3(PI * 0.5, e.y + 0.6, 0.0), minf(1.0, dt * 2.5))
+		if bp.y <= fl + tent:
+			bp.y = fl + tent
 			_death.book_down = t
 			if Game.I:
 				Game.I.audio.sfx("wood", to_global(bp), 1.0, 0.7)
@@ -1765,7 +1828,8 @@ func _tick_death(dt: float) -> void:
 		for mi in _book_meshes:
 			if is_instance_valid(mi):
 				(mi as GeometryInstance3D).set_instance_shader_parameter("dissolve", burn)
-		_c.bk_open = lerpf(float(_c.bk_open), 1.0, minf(1.0, dt * 2.0))
+		bp.y = fl + tent
+		_death.book_p = bp
 		if v and bt > 0.3 and burn < 1.0 and randf() < dt * 30.0:
 			var fp := to_global(bp) + Vector3(randf_range(-0.8, 0.8), 0.1, randf_range(-0.6, 0.6))
 			v.flame(fp, Vector3(0, randf_range(1.5, 3.0), 0), Color(1.0, 0.5, 0.15), randf_range(0.25, 0.5), 0.7)

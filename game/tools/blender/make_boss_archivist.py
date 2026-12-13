@@ -57,24 +57,30 @@ def rnd(seed):
 # ---------------------------------------------------------------- skeleton
 SKIRT_N = 8
 SKIRT_TOP = 1.92
-SKIRT_HEM = 0.42
+SKIRT_HEM = 0.02           # the wisp tips (he floats: no feet, the robe thins out into tatters)
 SPINE = [V((0, 0.02, 1.86)), V((0, 0.0, 2.22)), V((0, -0.1, 2.62)), V((0, -0.26, 2.98)), V((0, -0.46, 3.28))]
 NECK = [V((0, -0.46, 3.28)), V((0, -0.66, 3.5))]
 HEAD = [V((0, -0.66, 3.5)), V((0, -0.8, 3.92))]
 
 
 def arm_pts(s):
-    """Shoulder, elbow, wrist, knuckles of the arm on side s (+1 = left, at +X)."""
-    sh = V((0.66 * s, -0.34, 3.2))
-    el = V((0.98 * s, -0.42, 2.28))
-    wr = V((1.02 * s, -0.86, 1.5))
-    kn = V((1.03 * s, -1.02, 1.24))
+    """Shoulder, elbow, wrist, knuckles of the arm on side s (+1 = left, at +X). Narrow, sloping shoulders
+    and long arms: the hands hang to the knees of a man who has none."""
+    sh = V((0.55 * s, -0.36, 3.06))
+    el = V((0.84 * s, -0.46, 2.1))
+    wr = V((0.92 * s, -0.9, 1.26))
+    kn = V((0.94 * s, -1.06, 1.02))
     return sh, el, wr, kn
 
 
-FINGER_DEF = [  # name, spread (m across the knuckles), length f1, f2, curl
-    ('index', 0.06, 0.15, 0.2, 0.25), ('middle', 0.02, 0.17, 0.22, 0.3), ('ring', -0.02, 0.16, 0.2, 0.35),
-    ('pinky', -0.055, 0.12, 0.16, 0.42)]
+def robe_prof(t):
+    """Robe width along its length (0 = waist, 1 = the wisp tips): it swells a little, then tapers."""
+    return 1.0 + 0.3 * math.sin(math.pi * min(1.0, t * 1.1)) * (1.0 - 0.3 * t) - 0.32 * t * t
+
+
+FINGER_DEF = [  # name, spread (m across the knuckles), length f1, f2, curl: long, bony, tapering
+    ('index', 0.065, 0.21, 0.28, 0.25), ('middle', 0.022, 0.24, 0.31, 0.3), ('ring', -0.022, 0.22, 0.28, 0.35),
+    ('pinky', -0.062, 0.17, 0.22, 0.42)]
 
 
 def skeleton_def():
@@ -114,7 +120,7 @@ def skeleton_def():
             nm = 'skirt%d_%d' % (k, j + 1)
             bones.append((nm, p[j], p[j + 1], par))
             par = nm
-    cp = [V((0, 0.2, 3.12)), V((0, 0.52, 2.3)), V((0, 0.68, 1.3)), V((0, 0.78, 0.4))]
+    cp = [V((0, 0.3, 3.12)), V((0, 0.45, 2.3)), V((0, 0.56, 1.4)), V((0, 0.62, 0.6))]
     par = 'chest'
     for j in range(3):
         nm = 'cape%d' % (j + 1)
@@ -129,11 +135,11 @@ def skeleton_def():
 def skirt_chain(k):
     a = TAU * k / SKIRT_N
     d = V((math.sin(a), -math.cos(a), 0))
-    rx0, ry0, rx1, ry1 = 0.46, 0.4, 1.12, 0.98
+    rx0, ry0 = 0.46, 0.4
     pts = []
     for t in (0.0, 0.33, 0.66, 1.0):
-        rx = rx0 + (rx1 - rx0) * t ** 1.3
-        ry = ry0 + (ry1 - ry0) * t ** 1.3
+        rx = rx0 * robe_prof(t)
+        ry = ry0 * robe_prof(t)
         z = SKIRT_TOP + (SKIRT_HEM - SKIRT_TOP) * t
         pts.append(V((d.x * rx, d.y * ry + 0.02, z)))
     return pts
@@ -219,7 +225,7 @@ def cyl(name, a, b, r, m, n=10, caps=True, r2=None):
 def build_skirts(P):
     """The inner robe (a full circle) and the outer robe (open at the front), both to the hem."""
     rows_in, rows_out = [], []
-    nz = 14
+    nz = 18
     for layer, rows in (('in', rows_in), ('out', rows_out)):
         n = 56 if layer == 'out' else 44
         a0, a1 = (0.42, TAU - 0.42) if layer == 'out' else (0.0, TAU)
@@ -227,12 +233,12 @@ def build_skirts(P):
         for i in range(nz + 1):
             t = i / nz
             z = SKIRT_TOP + 0.05 + (SKIRT_HEM - SKIRT_TOP - 0.05) * t
-            rx = 0.47 + (1.14 - 0.47) * t ** 1.25
-            ry = 0.41 + (1.0 - 0.41) * t ** 1.25
+            rx = 0.47 * robe_prof(t)
+            ry = 0.41 * robe_prof(t)
             if layer == 'in':
-                rx *= 0.9
-                ry *= 0.9
-            amp = 0.02 + 0.09 * t
+                rx *= 0.92
+                ry *= 0.92
+            amp = 0.02 + 0.07 * t
             ring = []
             cnt = n if closed else n + 1
             for j in range(cnt):
@@ -248,14 +254,13 @@ def build_skirts(P):
         pc = Piece('skirt_' + layer, 'center')
         trim_rows = nz - 1
         mat = 'a_robe' if layer == 'out' else 'a_robe_in'
-        pc.loft(rows, lambda i, j, mm=mat: ('a_trim' if i == nz - 1 and layer == 'out' else mm), closed=closed)
+        pc.loft(rows, lambda i, j, mm=mat: mm, closed=closed)
         P.append(skirt_weights(pc))
     # the open edges of the outer robe: a gold band with a line of glowing runes
     for s in (1, -1):
         a = 0.42 if s > 0 else TAU - 0.42
         pts = []
-        for i in range(nz + 1):
-            t = i / nz
+        for i in range(int(nz * 0.7) + 1):   # (stops above the wisps)
             pts.append(rows_out[i][0 if s > 0 else -1])
         band = Piece('edge', None)
         rr = []
@@ -309,7 +314,7 @@ def build_torso(P):
     """The robe's upper body: waist to shoulders, following the hunched spine."""
     rows = []
     zs = [1.84, 2.05, 2.3, 2.55, 2.8, 3.0, 3.15, 3.27, 3.36]
-    radii = [(0.47, 0.41), (0.46, 0.39), (0.47, 0.39), (0.52, 0.41), (0.6, 0.44), (0.66, 0.45), (0.7, 0.43), (0.62, 0.38), (0.36, 0.28)]
+    radii = [(0.46, 0.4), (0.43, 0.37), (0.42, 0.36), (0.44, 0.37), (0.47, 0.39), (0.5, 0.4), (0.49, 0.37), (0.42, 0.33), (0.29, 0.24)]
     n = 40
     for z, (rx, ry) in zip(zs, radii):
         c, tdir = torso_center(z)
@@ -332,6 +337,29 @@ def build_torso(P):
     P.append(pc)
 
 
+MANTLE_DROP = 0.34
+
+
+def mantle_ring(t):
+    z = 3.42 - 0.62 * t - 0.1 * t * t
+    c = V((0, -0.5 + 0.34 * t, z))
+    return z, c, 0.28 + 0.5 * t ** 0.85, 0.25 + 0.33 * t ** 0.85
+
+
+def mantle_top(x, y):
+    """The mantle's surface height above the point (x, y) (for things that sit on the shoulders)."""
+    best, bz = 9.0, 3.3
+    for i in range(101):
+        t = i / 100
+        z, c, rx, ry = mantle_ring(t)
+        a = math.atan2(x / rx, -(y - c.y) / ry)
+        px, py = math.sin(a) * rx, -math.cos(a) * ry + c.y
+        d = (px - x) ** 2 + (py - y) ** 2
+        if d < best:
+            best, bz = d, z - MANTLE_DROP * math.sin(a) ** 2 * t
+    return bz
+
+
 def build_mantle(P):
     """A heavy shoulder mantle: neck to the upper arms, folds and a ragged gold-trimmed hem."""
     rows = []
@@ -339,10 +367,7 @@ def build_mantle(P):
     steps = 7
     for i in range(steps + 1):
         t = i / steps
-        z = 3.42 - 0.72 * t - 0.12 * t * t
-        c = V((0, -0.5 + 0.36 * t, z))
-        rx = 0.3 + 0.78 * t ** 0.8
-        ry = 0.26 + 0.42 * t ** 0.8
+        z, c, rx, ry = mantle_ring(t)
         ring = []
         for j in range(n):
             a = TAU * j / n
@@ -351,8 +376,8 @@ def build_mantle(P):
             if i == steps:
                 zz = 0.06 * noise.noise(V((math.cos(a) * 4, math.sin(a) * 4, 3.3))) + 0.08 * abs(math.sin(a * 6 + 1.0)) ** 8
                 zz -= 0.1 * max(0.0, math.cos(a)) * 0.0
-            # drapes lower over the shoulders (the sides), higher at the chest and back
-            drop = 0.12 * abs(math.sin(a)) ** 2 * t
+            # drapes much lower over the shoulders (the sides): they slope away from the neck
+            drop = MANTLE_DROP * abs(math.sin(a)) ** 2 * t
             ring.append(c + V((math.sin(a) * rx * f, -math.cos(a) * ry * f, -drop - zz)))
         rows.append(ring)
     pc = Piece('mantle', 'center')
@@ -369,18 +394,18 @@ def build_collar(P):
     ribs = []
     for k in range(nrib):
         u = k / (nrib - 1)
-        a = math.radians(-112 + 224 * u)        # around the back of the neck (0 = straight back)
+        a = math.radians(-108 + 216 * u)        # around the back of the neck (0 = straight back)
         out = V((math.sin(a), math.cos(a), 0))
-        b0 = base_c + out * 0.34 + V((0, 0, -0.04))
-        h = 1.05 + 0.32 * math.cos(a) ** 2       # tallest behind the head
-        tip = base_c + out * (0.72 + 0.12 * abs(math.sin(a))) + V((0, 0.1, h))
+        b0 = base_c + out * 0.32 + V((0, 0, -0.04))
+        h = 0.5 + 0.3 * math.cos(a) ** 2         # tallest behind the head: a fan that frames the hood, not a sail
+        tip = base_c + out * (0.62 + 0.14 * abs(math.sin(a))) + V((0, 0.1, h))
         mid = b0.lerp(tip, 0.5) + out * 0.12
         ribs.append([b0, mid, tip])
-        r = C.tube('rib', [b0, b0.lerp(mid, 0.5), mid, mid.lerp(tip, 0.6), tip], lambda t: 0.032 * (1 - 0.7 * t) + 0.006, 'a_gold', n=7)
+        r = C.tube('rib', [b0, b0.lerp(mid, 0.5), mid, mid.lerp(tip, 0.6), tip], lambda t: 0.038 * (1 - 0.7 * t) + 0.007, 'a_gold', n=7)
         P.append(rigid(r, 'chest'))
         # a knob and a spike at the tip
         P.append(rigid(C.ellip('knob', tip, (0.04, 0.04, 0.04), 'a_gold', 8, 5), 'chest'))
-        P.append(rigid(cyl('spike', tip, tip + (tip - mid).normalized() * 0.18, 0.022, 'a_gold', 6, True, 0.002), 'chest'))
+        P.append(rigid(cyl('spike', tip, tip + (tip - mid).normalized() * 0.17, 0.02, 'a_gold', 6, True, 0.002), 'chest'))
     # membranes: parchment panels between ribs, slightly sagging, torn at the top
     for k in range(nrib - 1):
         A, B = ribs[k], ribs[k + 1]
@@ -404,7 +429,7 @@ def build_collar(P):
         pc.loft(rows, lambda i, j: 'a_parch', closed=False)
         P.append(rigid(pc, 'chest'))
     # a gold band at the base of the collar
-    band = C.tube('cband', [base_c + V((math.sin(math.radians(a)), math.cos(math.radians(a)), 0)) * 0.36 + V((0, 0, -0.03)) for a in range(-115, 116, 10)],
+    band = C.tube('cband', [base_c + V((math.sin(math.radians(a)), math.cos(math.radians(a)), 0)) * 0.36 + V((0, 0, -0.03)) for a in range(-105, 106, 10)],
                   lambda t: 0.035, 'a_gold', n=6, caps=True)
     P.append(rigid(band, 'chest'))
 
@@ -477,6 +502,10 @@ def build_head(P, S):
         q = p.copy()
         if d.z > 0.3 and d.y > -0.2:
             q += V((0, 0.12, 0.1)) * (d.z - 0.3) * max(0.0, d.y + 0.2) * 2.0
+        # a tall pointed peak, leaning back
+        pk = max(0.0, (d.z - 0.3) / 0.7) ** 2.2
+        q += V((0, 0.16, 0.36)) * pk
+        q -= V((d.x, 0, 0)) * 0.08 * pk
         q += d * 0.012 * noise.noise(p * 9.0)
         if d.y < -0.55:
             q += V((0, -0.06, 0)) * (-(d.y + 0.55))
@@ -516,7 +545,7 @@ def build_arm(P, S, s, sd):
     n = 28
     rows = []
     axis = [sh + V((0, 0.02, 0.06)), sh.lerp(el, 0.5), el, el.lerp(wr, 0.45), el.lerp(wr, 0.78)]
-    rads = [0.2, 0.2, 0.22, 0.32, 0.44]
+    rads = [0.18, 0.18, 0.2, 0.26, 0.33]
     for i, (p, r) in enumerate(zip(axis, rads)):
         nxt = axis[min(i + 1, len(axis) - 1)]
         prv = axis[max(i - 1, 0)]
@@ -566,11 +595,11 @@ def build_arm(P, S, s, sd):
         _, b2 = BONES['%s2_%s' % (nm, sd)]
         mc0 = wr + hd * 0.06 + V((0, sp * 0.5, 0))
         P.append(rigid(C.tube('meta', C.seg_pts(mc0, b0, 4), C.bone_profile(0.013, 0.5), 'a_bone', 6), 'hand_' + sd))
-        P.append(rigid(C.tube('phal', C.seg_pts(b0, b1, 4), C.bone_profile(0.012, 0.55), 'a_bone', 6), '%s1_%s' % (nm, sd)))
-        mid = b1.lerp(b2, 0.5)
-        P.append(rigid(C.tube('phal', C.seg_pts(b1, mid, 3), C.bone_profile(0.011, 0.5), 'a_bone', 6), '%s2_%s' % (nm, sd)))
+        P.append(rigid(C.tube('phal', C.seg_pts(b0, b1, 5), lambda t: 0.0125 * (1.0 - 0.3 * t) * (1.0 + 0.45 * math.exp(-((1 - t) / 0.12) ** 2)), 'a_bone', 6), '%s1_%s' % (nm, sd)))
+        mid = b1.lerp(b2, 0.55)
+        P.append(rigid(C.tube('phal', C.seg_pts(b1, mid, 4), lambda t: 0.0095 * (1.0 - 0.25 * t) * (1.0 + 0.4 * math.exp(-((1 - t) / 0.14) ** 2)), 'a_bone', 6), '%s2_%s' % (nm, sd)))
         tipd = (b2 - mid).normalized()
-        P.append(rigid(C.tube('claw', [mid, mid.lerp(b2, 0.5), b2 + tipd * 0.02], lambda t: 0.01 * (1 - t) + 0.001, 'a_bone', 6), '%s2_%s' % (nm, sd)))
+        P.append(rigid(C.tube('claw', [mid, mid.lerp(b2, 0.5), b2 + tipd * 0.05], lambda t: 0.0085 * (1 - t) + 0.0008, 'a_bone', 6), '%s2_%s' % (nm, sd)))
         if nm in ('index', 'ring'):
             ring_c = b0.lerp(b1, 0.45)
             P.append(rigid(C.tube('ring', [ring_c + (b1 - b0).normalized() * -0.012, ring_c + (b1 - b0).normalized() * 0.012], lambda t: 0.019, 'a_gold', 8), '%s1_%s' % (nm, sd)))
@@ -609,20 +638,20 @@ def build_quill(P, S):
 
 
 def build_cape(P):
-    """A long back cape from the shoulders, cut into tatters below the knees."""
+    """A back cape from the shoulders, close to the robe, cut into ragged pointed strips."""
     rr = rnd(3)
-    strips = 7
+    strips = 9
     for k in range(strips):
         u0 = k / strips
         u1 = (k + 1) / strips
         rows = []
         n = 12
-        ln = 1.0 if k % 2 == 0 else 0.86
+        ln = rr.uniform(0.78, 1.0)
         for i in range(n + 1):
             t = i / n
-            z = 3.14 - (3.14 - 0.36) * t * ln
-            y = 0.22 + 0.62 * t ** 0.8
-            half = 0.5 + 0.45 * t
+            z = 3.14 - (3.14 - 0.55) * t * ln
+            y = 0.3 + 0.32 * t ** 0.8
+            half = 0.36 + 0.12 * t
             row = []
             for uu in (u0, u1):
                 x = (uu * 2 - 1) * half
@@ -631,6 +660,11 @@ def build_cape(P):
                 if i == n:
                     zz += rr.uniform(-0.05, 0.12)
                 row.append(V((x, yy, zz)))
+            if i == n:
+                # a ragged point
+                wd = row[1].x - row[0].x
+                row[0].x += wd * 0.42
+                row[1].x -= wd * 0.42
             if t > 0.45:
                 gap = (t - 0.45) * 0.07
                 row[0].x += gap
@@ -675,8 +709,8 @@ def build_belt(P, S):
     n = 30
     for k in range(n):
         a = TAU * k / n
-        p = V((math.sin(a) * 0.5, -math.cos(a) * 0.44 + 0.03, z + 0.015 * math.sin(a * 3)))
-        tang = V((math.cos(a) * 0.5, math.sin(a) * 0.44, 0)).normalized()
+        p = V((math.sin(a) * 0.475, -math.cos(a) * 0.415 + 0.03, z + 0.015 * math.sin(a * 3)))
+        tang = V((math.cos(a) * 0.475, math.sin(a) * 0.415, 0)).normalized()
         link = Piece('link', 'center')
         rows = []
         for i in range(8):
@@ -717,10 +751,10 @@ def build_belt(P, S):
 def build_candles(P, S):
     """Candle stubs melted onto the shoulders (their flames are made in Godot)."""
     rr = rnd(11)
-    spots = [(1, 0.5, -0.38, 0.36), (1, 0.68, -0.28, 0.24), (1, 0.38, -0.2, 0.2), (-1, 0.55, -0.32, 0.3), (-1, 0.7, -0.22, 0.18)]
+    spots = [(1, 0.4, -0.38, 0.36), (1, 0.52, -0.28, 0.24), (1, 0.3, -0.2, 0.2), (-1, 0.44, -0.32, 0.3), (-1, 0.55, -0.22, 0.18)]
     for k, (s, x, y, h) in enumerate(spots):
         sd = 'l' if s > 0 else 'r'
-        base = V((x * s, y, 3.33 - 0.25 * (x - 0.3)))
+        base = V((x * s, y, mantle_top(x * s, y) - 0.02))
         r = rr.uniform(0.045, 0.065)
         top = base + V((rr.uniform(-0.02, 0.02), rr.uniform(-0.02, 0.02), h))
 
@@ -739,12 +773,17 @@ def build_candles(P, S):
         S['candle%d' % k] = ('clav_' + sd, top + V((0, 0, 0.07)))
     # a pool of melted wax on each shoulder
     for s, sd in ((1, 'l'), (-1, 'r')):
-        P.append(rigid(C.ellip('waxpool', V((0.55 * s, -0.3, 3.29)), (0.2, 0.14, 0.035), 'a_wax', 12, 6), 'clav_' + sd))
+        P.append(rigid(C.ellip('waxpool', V((0.43 * s, -0.3, mantle_top(0.43 * s, -0.3))), (0.17, 0.13, 0.035), 'a_wax', 12, 6), 'clav_' + sd))
 
 
 # ---------------------------------------------------------------- the body
+TATTER_N = 11   # wisps around the robe (archivist.gdshader cuts them; the inner robe's sit between the outer's)
+
+
 def sway_colors(ob):
-    """Vertex color red: how much the shader's wind moves this vertex (0 on the body, 1 at the hems)."""
+    """Vertex color red: how much the shader's wind moves this vertex (0 on the body, 1 at the hems).
+    On the robe: green = how far down the robe (0 waist .. 1 the wisp tips), blue / alpha = the angle around
+    it as 0.5 + 0.5 cos / sin (smooth across the seam), for the shader's tattered hem."""
     me = ob.data
     names = {g.index: g.name for g in ob.vertex_groups}
     if 'Col' in me.color_attributes:
@@ -774,7 +813,12 @@ def sway_colors(ob):
             sw = max(sw, 0.25)
         if m in ('a_bone', 'a_gold', 'a_iron', 'a_wax', 'a_wick', 'a_eye', 'a_ink', 'a_leather', 'a_feather'):
             sw = 0.0
-        col.data[v.index].color = (min(1.0, sw), 0.0, 0.0, 1.0)
+        g, b, al = 0.0, 0.5, 0.5
+        if m in ('a_robe', 'a_robe_in') and any(names[gr.group].startswith('skirt') for gr in v.groups):
+            g = max(0.0, min(1.0, (SKIRT_TOP - v.co.z) / (SKIRT_TOP - SKIRT_HEM)))
+            a = math.atan2(v.co.x, -(v.co.y - 0.03)) + (math.pi / TATTER_N if m == 'a_robe_in' else 0.0)
+            b, al = 0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a)
+        col.data[v.index].color = (min(1.0, sw), g, b, al)
     me.color_attributes.active_color = col
 
 

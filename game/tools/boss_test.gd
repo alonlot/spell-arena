@@ -112,6 +112,7 @@ func _process(_dt: float) -> bool:
 				if ar.counter_visible() or seen.has("show"):
 					print("COUNTER PAGE: ", JSON.stringify(ArchivistAI.last_counter.get("spell", {}).get("name", "")))
 				_stage("fight1")
+				ai.queue.append_array([5, 6, 7, 4])   # (his choice is random: make sure each attack plays once)
 		"fight1":
 			if not stun_checked and ai.act_id >= 0 and stage_f > 30:
 				stun_checked = true
