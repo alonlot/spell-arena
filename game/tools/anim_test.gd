@@ -160,6 +160,32 @@ func _fp() -> void:
 	await _secs(0.6)
 	pl.show_page({}, 0, 2)
 	await _secs(0.8)
+	# a wall right in front: the hands draw in
+	_phase("wall")
+	# face open ground first (the walk may have ended near a wall)
+	for k in 8:
+		if pl._wall_near() <= 0.0:
+			break
+		pl.yaw += PI / 4.0
+		await physics_frame
+	await _secs(0.8)
+	var wall := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(4, 4, 0.2)
+	cs.shape = bx
+	wall.add_child(cs)
+	wall.collision_layer = 1
+	main.add_child(wall)
+	var fwd := -pl.camera.global_basis.z
+	wall.global_position = pl.camera.global_position + fwd * 0.55
+	wall.look_at(pl.camera.global_position)
+	var r_before: Vector3 = pl._r_pivot.position
+	await _secs(0.8)
+	_check(pl._wall_k > 0.5 and pl._r_pivot.position.z - r_before.z > 0.08, "a wall in front: the hands draw in (%.2f, right hand %.2f m back)" % [pl._wall_k, pl._r_pivot.position.z - r_before.z])
+	wall.queue_free()
+	await _secs(0.8)
+	_check(pl._wall_k < 0.2, "and come back when it is gone (%.2f)" % pl._wall_k)
 	_phase("grab")
 	pl.grab_pose(true)
 	await _secs(0.6)
