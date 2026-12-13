@@ -26,6 +26,7 @@ func _ready() -> void:
 	role = a[a.find("--mptest") + 1]
 
 
+## The offers run before 3 s: from then on the voice chat test walks the client 5 to 60 m away.
 func _physics_process(dt: float) -> void:
 	var g: Game = Game.I
 	var mp: MP = g.mp
@@ -45,11 +46,11 @@ func _physics_process(dt: float) -> void:
 			cid = id
 		if cid == 0:
 			return
-		if step == 0 and gt > 4.0:
+		if step == 0 and gt > 1.0:
 			step = 1
 			var rp: RemotePlayer = mp.peers[cid]
 			g.player.global_position = rp.global_position + Vector3(2.0, 0.0, 0.0)
-		if step == 1 and gt > 4.4:
+		if step == 1 and gt > 1.4:
 			step = 2
 			print("MPTEST host trade: offering %s to the client" % OFFER.name)
 			tr.offer(cid, OFFER)
@@ -59,7 +60,7 @@ func _physics_process(dt: float) -> void:
 			tr.note_cast(1, TORN)
 			tr.wizard_slain(1, cid)   # as if the client had defeated the host in PvP
 	elif role == "client":
-		if step == 0 and gt > 5.5:
+		if step == 0 and gt > 2.0:
 			step = 1
 			tr.offer(1, CHEAT)
 			tr.offer_raw(1, "{\"name\": \"" + "x".repeat(MP.MAX_SPELL_JSON + 100) + "\"}")
