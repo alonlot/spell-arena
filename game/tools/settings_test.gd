@@ -231,6 +231,9 @@ func _menu() -> void:
 	m.open("Controls")
 	await _wait(0.1)
 	_check(SettingsMenu.is_open and m.tabs.current_tab == 1, "settings open on the Controls tab")
+	_check(s.labels.has("voice_talk") and m.key_rows.has("voice_mute"), "the voice chat keys are in the key table")
+	_check(m.voice_opt != null and m.voice_opt.selected == VoiceChat.MODES.find(g.mp.voice_chat.mode)
+		and is_equal_approx(m.voice_vol.value, g.mp.voice_chat.volume), "Audio tab shows the voice chat mode and volume")
 	m._wait_for("jump", 1)
 	var k := InputEventKey.new()
 	k.physical_keycode = KEY_K
