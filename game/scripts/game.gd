@@ -80,6 +80,7 @@ var forge_hook := Callable()
 var _cast_via := ""
 var settings: GameSettings      # SETTINGS hook: settings menu, gamepad, subtitles (scripts/settings.gd)
 var narrator: Narrator          # the old wizard's voice (scripts/narrator.gd)
+var ctf: Ctf                    # CTF hook: capture the flag (scripts/ctf.gd; child of mp, same path everywhere)
 
 
 func _init() -> void:
@@ -117,6 +118,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	trade = SpellTrade.new()
 	trade.name = "Trade"
 	mp.add_child(trade)
+	ctf = Ctf.new()   # CTF hook
+	ctf.name = "Ctf"
+	mp.add_child(ctf)
 	dungeon = Dungeon.new()
 	add_child(dungeon)
 	dungeon.setup(self)
@@ -284,6 +288,7 @@ func start(m: String) -> void:
 	mode = m
 	if m == "dungeon":
 		narrate("ev_dungeon")
+	ctf.end()   # CTF hook
 	dungeon.reset_session()
 	_clear_bots()
 	spells.clear()
@@ -304,6 +309,8 @@ func start(m: String) -> void:
 	if m == "practice" and not mp.puppet():
 		for p in structures.dummy_spots:
 			_spawn_dummy(p)
+	if m == "ctf":
+		ctf.begin()   # CTF hook: flags, the castles' spawns, the bot offline
 	book_open = false
 	map_open = false
 	ui.show_screen("hud")
@@ -315,7 +322,8 @@ func start(m: String) -> void:
 		dungeon.d_sync_req.rpc_id(1)
 	ui.feed({"battle": "Knights and wizards march on Castle Greywatch. Speak your first spell!",
 		"dungeon": "Three dungeons wait in the vale: the Crypt under the castle, the Spider Caves in the eastern cliffs and the Sunken Ruins by the lake ([b]M[/b] map).",
-		"pvp": "The arena is open. Every wizard for themselves!"}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
+		"pvp": "The arena is open. Every wizard for themselves!",
+		"ctf": "Capture the flag: take the enemy flag from their castle and bring it to your stand."}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
 
 
 func pause() -> void:
@@ -338,6 +346,7 @@ func resume() -> void:
 func to_menu() -> void:
 	if tutorial:
 		stop_tutorial(false)
+	ctf.end()   # CTF hook
 	mp.leave()
 	dungeon.reset_session()
 	if typing:
@@ -362,6 +371,7 @@ func to_menu() -> void:
 
 ## Network games: the lobby before a match (the world turns slowly behind it).
 func show_lobby() -> void:
+	ctf.end()   # CTF hook
 	dungeon.reset_session()
 	state = "lobby"
 	mode = "menu"
@@ -753,6 +763,8 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 	if cd > 0.0:
 		ui.ptt("bad", "[b]%s[/b] is recharging (%.1fs)" % [spell.name, cd])
 		return false
+	if Ctf.has_blink(spell) and ctf.no_blink(p):
+		return false   # CTF hook: a flag carrier's blink fizzles (no mana spent)
 	if p.mana < float(spell.manaCost):
 		ui.ptt("bad", "Not enough mana for [b]%s[/b] (%d)" % [spell.name, spell.manaCost])
 		audio.play("fizzle", p.hand_pos())
@@ -1141,6 +1153,8 @@ func _physics_process(dt: float) -> void:
 				for rp in mp.peers.values():
 					rp.heal(35.0)
 					rp.mana = rp.max_mana
+	if mode == "ctf":
+		ctf.tick(dt)   # CTF hook: the rules, the bot, respawns offline
 	if mode == "practice" and not mp.puppet():
 		for r in respawns.duplicate():
 			r.t -= dt
@@ -1151,7 +1165,7 @@ func _physics_process(dt: float) -> void:
 		_dead_t -= dt
 		player.camera.rotation.z = lerpf(player.camera.rotation.z, 0.5, dt * 2.0)
 		player.camera.position.y = lerpf(player.camera.position.y, 0.4, dt * 2.0)
-		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active:
+		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active and mode != "ctf":   # CTF hook: ctf.gd brings you back
 			_dead_t = -5.0
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			if mode == "dungeon":
@@ -1352,9 +1366,9 @@ func _set_setting(section: String, key: String, value) -> void:
 
 # ================================================================ the narrator
 ## The old wizard says a recorded line (scripts/narrator.gd), if he is on and has it. Local only.
-func narrate(id: String) -> void:
+func narrate(id: String, force := false) -> void:
 	if narrator:
-		narrator.say(id)
+		narrator.say(id, force)
 
 
 ## The words asked for more of something than any spell may have (a thousand swords, a hundred

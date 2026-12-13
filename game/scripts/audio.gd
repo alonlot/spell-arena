@@ -535,8 +535,7 @@ func duck(db: float, delay := 0.0) -> void:
 func _surface(pos: Vector3) -> String:
 	if pos.y > 150.0:
 		return "step_stone" if _bank.has("step_stone") else "step"   # dungeons
-	var c := TD.CASTLE
-	if TD.rect_dist(pos.x, pos.z, c.x, c.z, c.hw, c.hd) <= 0.0:
+	if TD.in_castle(pos.x, pos.z):   # either castle (CTF)
 		return "step_stone" if _bank.has("step_stone") else "step"
 	if absf(pos.x - TD.BRIDGE_X) < 3.5 and absf(pos.z - TD.bridge_z()) < 9.0:
 		return "step_wood" if _bank.has("step_wood") else "step"
@@ -609,8 +608,7 @@ func _update_zones() -> void:
 	if _dungeon_zones():
 		return
 	var l := _listener()
-	var c := TD.CASTLE
-	var in_castle := 1.0 - clampf(TD.rect_dist(l.x, l.z, c.x, c.z, c.hw, c.hd) / 14.0, 0.0, 1.0)
+	var in_castle := 1.0 - clampf(minf(TD.castle_dist(TD.CASTLE, l.x, l.z), TD.castle_dist(TD.CASTLE2, l.x, l.z)) / 14.0, 0.0, 1.0)
 	var forest := 0.0
 	for f in TD.FORESTS:
 		var d := Vector2(l.x - f.x, l.z - f.z).length()

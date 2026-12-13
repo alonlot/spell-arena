@@ -550,6 +550,7 @@ func _control_texture() -> ImageTexture:
 			var cob := 1.0 - TD.smooth(7.5, 10.0, vd + (TD.fbm(x * 0.4, z * 0.4, 2) - 0.5) * 3.0)
 			var cd := TD.rect_dist(x, z, TD.CASTLE.x, TD.CASTLE.z, TD.CASTLE.hw - 2.0, TD.CASTLE.hd - 2.0)
 			cob = maxf(cob, 1.0 - TD.smooth(0.0, 1.5, cd))
+			cob = maxf(cob, 1.0 - TD.smooth(0.0, 1.5, TD.castle_dist(TD.CASTLE2, x, z, -2.0)))   # CTF: the second castle
 			var meadow := clampf((TD.fbm(x * 0.05 + 100.0, z * 0.05, 3) - 0.6) * 4.0, 0.0, 1.0)
 			img.set_pixel(ix, iz, Color(road[iz * res + ix], clampf((fm - 0.25) * 1.6, 0.0, 1.0), cob, meadow))
 	return ImageTexture.create_from_image(img)

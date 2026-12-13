@@ -58,7 +58,8 @@ func has_line(id: String) -> bool:
 	return lines.has(id) or lines.has(id + "_1")
 
 
-func say(id: String) -> bool:
+## force: an end-of-match line, said even right after another event line.
+func say(id: String, force := false) -> bool:
 	if not enabled or volume <= 0.001:
 		return false
 	var pick := id
@@ -72,10 +73,10 @@ func say(id: String) -> bool:
 		if vars.is_empty():
 			return false
 		pick = vars[randi() % vars.size()]
-	if _now - float(_last.get(pick, -1000.0)) < REPEAT:
+	if _now - float(_last.get(pick, -1000.0)) < REPEAT and not force:
 		return false
 	var event := not pick.begins_with("tut_")
-	if event and _now - _last_event < EVENT_GAP:
+	if event and _now - _last_event < EVENT_GAP and not force:
 		return false
 	if _speaking != "":
 		# a tutorial step replaces what waits; events wait behind it

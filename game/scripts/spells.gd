@@ -1718,6 +1718,8 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 
 func blink(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
+	if c.ctf_carry and Game.I.ctf and Game.I.ctf.no_blink(c):
+		return   # CTF hook: a flag carrier cannot blink
 	var start := c.center()
 	var fwd := c.forward()
 	fwd.y = 0.0

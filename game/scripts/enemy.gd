@@ -66,6 +66,8 @@ var ai: CreatureAI
 ## Pathfinding (Nav.follow): this walker's path, and the push away from walkers too close (Nav).
 var route: Nav.Route
 var sep := Vector3.ZERO
+## CTF hook: where a capture-the-flag bot walks (ctf_bot.gd); INF = the normal wizard.
+var ctf_goal := Vector3.INF
 
 
 static func rname(a: Array) -> String:
@@ -463,7 +465,7 @@ func tick(dt: float) -> void:
 		wish = _update_knight(dt, dist, to_p)
 		if wish.length_squared() > 0.0:
 			var spd := 6.0 * speed_mul() * (0.3 if windup > 0.0 else 1.0)
-			var nw := nav_wish(player.global_position, spd, dt, 8.2) if dist > 2.1 and windup <= 0.0 else Vector3.INF
+			var nw := nav_wish(player.global_position, spd, dt, 8.2) if dist > 2.1 and windup <= 0.0 and ctf_goal == Vector3.INF else Vector3.INF   # CTF hook
 			if nw != Vector3.INF:
 				wish = nw
 			else:
@@ -516,7 +518,7 @@ func tick(dt: float) -> void:
 		if wish.length_squared() > 0.0:
 			wish = wish.normalized() * 5.2 * speed_mul() * (0.85 if boss else 1.0)
 		if wish.length_squared() > 0.0 and dodge_t <= 0.25:
-			var nw := nav_wish(player.global_position, 5.2 * speed_mul() * (0.85 if boss else 1.0), dt, 8.2) if chase else Vector3.INF
+			var nw := nav_wish(player.global_position, 5.2 * speed_mul() * (0.85 if boss else 1.0), dt, 8.2) if chase and ctf_goal == Vector3.INF else Vector3.INF   # CTF hook: one route (to ctf_goal)
 			if nw != Vector3.INF:
 				wish = nw
 			else:
@@ -562,11 +564,32 @@ func tick(dt: float) -> void:
 		back.y = 0.0
 		if back.length() > 0.5:
 			wish = back.normalized() * 2.0
+	if ctf_goal != Vector3.INF:
+		wish = _ctf_walk(dt, wish, down)   # CTF hook
 	integrate(dt, wish if wish.length_squared() > 0.0 else Vector3.INF, 40.0)
 	if not dummy and player.alive and can_act() and not down and not _panic:
 		var target_yaw := atan2(-to_p.x, -to_p.z)
 		yaw += wrapf(target_yaw - yaw, -PI, PI) * minf(1.0, dt * 8.0)
+	if ctf_goal != Vector3.INF and (not has_los or not player.alive) and Vector2(velocity.x, velocity.z).length() > 0.5:
+		yaw += wrapf(atan2(-velocity.x, -velocity.z) - yaw, -PI, PI) * minf(1.0, dt * 8.0)   # CTF hook: face the way
 	_animate(dt)
+
+
+## CTF hook: walk a path to ctf_goal (the wizard still casts at its foe on the way). Never "lost"
+## (Game.relocate would teleport it, and a teleport must not carry a flag).
+func _ctf_walk(dt: float, wish: Vector3, down: bool) -> Vector3:
+	lost_t = 0.0
+	if dummy or not can_act() or down or _panic or dodge_t > 0.25:
+		return wish
+	var spd := 5.2 * speed_mul()
+	if Vector2(ctf_goal.x - global_position.x, ctf_goal.z - global_position.z).length() < 0.6:
+		return Vector3.ZERO
+	var nw := nav_wish(ctf_goal, spd, dt, 8.2)
+	if nw != Vector3.INF:
+		return nw
+	var d := ctf_goal - global_position
+	d.y = 0.0
+	return _steer(d.normalized() * spd, dt)
 
 
 ## In a joined game the host runs this enemy; here it only follows the host's state.

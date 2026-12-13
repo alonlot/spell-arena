@@ -19,7 +19,8 @@ Greywatch Vale is a 260 m × 260 m valley with mountains on all sides:
 
 | Place | What is there |
 |---|---|
-| Castle Greywatch | Walls, towers, gatehouse, keep, wall walk, training yard. The armory has a **longsword** and a **maul**. |
+| Castle Greywatch | Walls, towers, gatehouse, keep, wall walk, training yard. The armory has a **longsword** and a **maul**. Blue banners. |
+| Castle Emberhold | The second castle, across the river in the south, with red banners. Same walls and keep, its gate faces west. Capture the flag is played between the two castles. |
 | Millbrook | Village with timber houses, market and a blacksmith. The forge has a **war axe**. |
 | River and bridge | Stone bridge and a ford with stepping stones. Deep water slows you. |
 | Old Watchtower | Ruins on a hill. A **longbow** lies on a pedestal. |
@@ -113,7 +114,7 @@ The native game has multiplayer on your local network for 2 to 12 players (8 by 
 1. One player clicks **Host game** in the menu and picks a name, the mode, the most players and an optional password. That computer is the host: it starts its spell server and forges the spells of every player (see [Hosting](#hosting-and-the-spell-server)).
 2. The other players click **Join game**. Games on the network show in a list; click **Join**. Or type the host's IP address (the host box in the lobby shows it) and click **Join**.
 3. Players who do not host need no Claude Code and no server. They speak or type their spells as usual; the host forges them and turns their voice into text.
-4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
+4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. In capture the flag the lobby shows each player's team (Blue or Red). The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
 5. A player who joins during a match comes straight into it.
 
 | Mode | What it is |
@@ -121,12 +122,13 @@ The native game has multiplayer on your local network for 2 to 12 players (8 by 
 | Co-op | All players defend the castle against the waves together. A dead player comes back after 4 seconds. |
 | PvP | Every wizard is on their own team. Kills show as a score at the top. |
 | Practice | Training dummies, no deaths. Use it to show your spells to friends. |
+| Capture the flag | Two teams, Blue in Castle Greywatch and Red in Castle Emberhold, 1v1 up to 4v4 (the host keeps the teams even). See [Capture the flag](#capture-the-flag). |
 
 Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold the **backtick** key (`` ` ``, under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
 
 Up to 8 players by default; the host can allow 2 to 12. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
 
-From the command line (after `--`): `--host coop|pvp|practice|dungeon` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--password <word>`, `--no_server` (host without starting a spell server), `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
+From the command line (after `--`): `--host coop|pvp|practice|dungeon|ctf` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--password <word>`, `--no_server` (host without starting a spell server), `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
 
 The game is made for one local network. Joining by IP also works through a VPN that puts the computers on one network (for example Tailscale or ZeroTier); the game list only shows games on the same network.
 
@@ -261,7 +263,20 @@ Every key can be changed in **Settings > Controls** (the HUD hints follow your k
 - **Accessibility**: subtitles (on by default: the words other wizards speak to make or cast a spell, with their name; voice chat is not written out) and text size (small, normal, large).
 - **Report a bug** (also in the pause menu) saves a folder `bug_reports/<date-time>` in the game's user folder with the game's log, your settings (without your name or ids), the game version, OS and graphics chip, the last 200 messages and your own note, and opens it. Nothing is sent anywhere.
 
-**Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
+**Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die. **Capture the flag vs a bot** (next to Practice Yard in the main menu) is a 1v1 against an enemy wizard.
+
+## Capture the flag
+
+Each castle has a flag on a stone stand in its courtyard: blue in Castle Greywatch (north), red in Castle Emberhold (south, across the bridge). You start, and come back 4 seconds after you fall, in your own castle yard.
+
+- **Take** the enemy flag: walk into it. You carry it on your back and everybody sees it (a glow trail follows you).
+- A carrier walks **10% slower** and **cannot blink**: a blink spell fizzles with a message (no mana is spent).
+- **Capture**: bring the enemy flag to your own stand. It only counts while your own flag is home on its stand.
+- When a carrier falls, the flag drops where they fell (never under the ground; a flag that falls in deep water floats to the nearest bank). Walk into your own dropped flag to send it home. An enemy who walks into it carries it on. A dropped flag goes home by itself after 30 seconds (a countdown shows over it).
+- **3 captures win.** After 15 minutes the team with more captures wins; if it is even, sudden death: the next capture wins.
+- The top of the screen shows the score, the clock and both flags (home, carried by whom, dropped with the seconds left). Big messages and sounds tell you when a flag is taken, dropped, returned or captured. Markers at the screen edge and on the minimap and map show where the flags are.
+
+Offline, **Capture the flag vs a bot** in the main menu: you are Blue, an enemy wizard is Red. It goes for your flag, carries it home, chases you when you have its flag, runs to its dropped flag and defends its stand, casting its spells at you on the way. It has no blink spells. Over the network, host a game and pick **Capture the flag** as the mode (1v1 up to 4v4). The host decides every touch with its own copy of the players' positions; a late joiner gets the score, the clock and the flags at once.
 
 ## Tutorial
 
@@ -382,7 +397,11 @@ game/scripts/enemy.gd        Knight and wizard AI
 game/scripts/rig.gd          Character animation (walk, swing, cast, death)
 game/scripts/world.gd        Terrain mesh, sky, sun, fog, water
 game/scripts/terrain_data.gd Heightmap, river, lake, roads, forests, place names
-game/scripts/structures.gd   Castle, village, bridge, ruins, shrine, windmill, dock, farm
+game/scripts/structures.gd   Castles, village, bridge, ruins, shrine, windmill, dock, farm, flag stands
+game/scripts/ctf.gd          Capture the flag: rules (host), teams, spawns, state sync, safe flag drops
+game/scripts/ctf_flag.gd     A flag: pole, waving cloth, light, beam; home, carried, dropped
+game/scripts/ctf_bot.gd      The enemy wizard of capture the flag vs a bot
+game/scripts/ctf_hud.gd      Capture the flag HUD: score, clock, flag lines, big messages, markers
 game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
 game/scripts/ui.gd           HUD, menus, lobby, spellbook screen, minimap and map
 game/scripts/audio.gd        Sound mixer: CC0 samples in game/assets/sfx/ plus sounds made in code
@@ -455,6 +474,16 @@ godot --headless --path . -s res://tools/spells3_test.gd -- --join 127.0.0.1 --p
 # the same over the network: the client joins a running match and must see the same world (no --fixed-fps)
 godot --headless --path . -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
 godot --headless --path . -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
+# capture the flag, single player with the bot: fair paths between the castles, spawns, take, carry (10% slower),
+# blink fizzles, capture rules, drop on death, return by touch, auto return, win at 3, the clock, safe drops,
+# the bot scores when you stand still and a scripted player beats it ("CTF TEST DONE pass=N fail=0", --only part,...)
+godot --headless --path . --fixed-fps 30 -s res://tools/ctf_test.gd -- --start ctf --quality 1
+# capture the flag over the network: host, guest, then a late joiner some 40 s later (each prints CTFNET <role> PASS)
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --host ctf --port 7922 --name Hosta --crole host --quality 1
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --join 127.0.0.1 --port 7922 --name Guesto --crole client --quality 1
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --join 127.0.0.1 --port 7922 --name Latey --crole late --quality 1
+# draw calls, lights, colliders of the castles and the frame time (ms) of a scene
+godot --headless --path . -s res://tools/ctf_perf.gd -- --start practice --quality 1
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
 # add --out /abs/prefix --times 0.3,1.0 with xvfb-run (no --headless) to save side-view screenshots
 godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice

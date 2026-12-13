@@ -32,17 +32,21 @@ var map_shapes: Array = []       # {kind, x, z, hx, hz, yaw, r, color}
 var animated: Array = []         # Callable(t)
 var spawn_points := {}
 var dungeon_entrances := {}      # id -> {pos (stand here, E), out (back in the vale), yaw, name}
+var flag_stands: Array = []      # CTF: the top of each castle's flag stand (0 = Greywatch, 1 = Emberhold)
 var geo: Geo
 var _props := {}                 # model file -> Array[Transform3D] (current site)
 var _site: Node3D
 var _body: StaticBody3D
 var _site_range := 0.0
 var time := 0.0
+var _banner := "banner_blue"     # CTF: the castle being built flies its team's color (Fx.banner names)
 
 
 static func blocked(x: float, z: float, margin := 0.0) -> bool:
 	var c := TD.CASTLE
 	if TD.rect_dist(x, z, c.x, c.z, c.hw + 6.0 + margin, c.hd + 8.0 + margin) < 1.0:
+		return true
+	if TD.castle_dist(TD.CASTLE2, x, z, 6.0 + margin) < 1.0:   # CTF: the second castle
 		return true
 	if Vector2(x - TD.VILLAGE.x, z - TD.VILLAGE.z).length() < TD.VILLAGE.r + 2.0 + margin:
 		return true
@@ -52,7 +56,7 @@ static func blocked(x: float, z: float, margin := 0.0) -> bool:
 		return true
 	if Vector2(x, z).distance_to(TD.WINDMILL) < 7.0 + margin:
 		return true
-	if Vector2(x - 14.0, z - 70.0).length() < 7.0 + margin:
+	if Vector2(x, z).distance_to(TD.CAMP) < 7.0 + margin:
 		return true
 	if absf(x - TD.BRIDGE_X) < 5.0 + margin and absf(z - TD.bridge_z()) < 14.0:
 		return true
@@ -67,7 +71,7 @@ static func blocked(x: float, z: float, margin := 0.0) -> bool:
 
 func build() -> void:
 	rng.seed = 1337
-	_begin("Castle"); _castle(); _end()
+	_begin("Castle"); _castle(TD.CASTLE, "banner_blue"); _end()
 	_begin("Village", 220.0); _village(); _end()
 	_begin("Bridge"); _bridge(); _end()
 	_begin("Ruins"); _ruins(); _end()
@@ -77,12 +81,16 @@ func build() -> void:
 	_begin("Camp", 160.0); _camp(); _end()
 	_begin("Farm", 200.0); _farm(); _end()
 	_dungeon_entrances()
+	# CTF: the second castle comes last with its own seed, so everything above is built as before
+	rng.seed = 7331
+	_begin("Castle2"); _castle(TD.CASTLE2, "banner"); _end()
 	for f in flames:
 		add_child(Fx.torch(f, 2.2, hero_flames.has(f)))
 	var c := TD.CASTLE
 	spawn_points = {
 		"castle": Vector3(c.x, c.ground, c.z + 12.0),
 		"village": Vector3(TD.VILLAGE.x - 4.0, 0, TD.VILLAGE.z + 6.0),
+		"castle2": TD.castle_xf(TD.CASTLE2) * Vector3(c.x, c.ground, c.z + 12.0),
 	}
 	for k in spawn_points:
 		var p: Vector3 = spawn_points[k]
@@ -485,7 +493,61 @@ func _weapon_rack(fr: Transform3D, lx: float, lz: float) -> void:
 
 
 # ---------------------------------------------------------------- castle
-func _castle() -> void:
+## A castle (TD.CASTLE or TD.CASTLE2): built in CASTLE's own place, then its site node is moved and
+## turned there (TD.castle_xf), with what the builder records (flames, map shapes, pickups). team:
+## the Fx.banner name every banner of it flies. Only the first castle has training dummies.
+func _castle(c: Dictionary, team: String) -> void:
+	var xf := TD.castle_xf(c)
+	_site.transform = xf
+	_banner = team
+	var n_fl := flames.size()
+	var n_hf := hero_flames.size()
+	var n_ms := map_shapes.size()
+	var n_pk := pickup_spots.size()
+	var n_dm := dummy_spots.size()
+	_castle_layout()
+	_flag_stand(TD.CASTLE.x, TD.CASTLE.z + 7.0, TD.CASTLE.ground)
+	var top: Vector3 = flag_stands.pop_back()
+	flag_stands.append(xf * top)
+	var turn := float(c.get("yaw", 0.0))
+	for i in range(n_fl, flames.size()):
+		flames[i] = xf * (flames[i] as Vector3)
+	for i in range(n_hf, hero_flames.size()):
+		hero_flames[i] = xf * (hero_flames[i] as Vector3)
+	for i in range(n_ms, map_shapes.size()):
+		var s: Dictionary = map_shapes[i]
+		var p := xf * Vector3(s.x, 0.0, s.z)
+		s.x = p.x
+		s.z = p.z
+		if s.has("yaw"):
+			s.yaw = float(s.yaw) + turn
+	for i in range(n_pk, pickup_spots.size()):
+		pickup_spots[i].pos = xf * (pickup_spots[i].pos as Vector3)
+	if c != TD.CASTLE:
+		dummy_spots.resize(n_dm)
+	_banner = "banner_blue"
+
+
+## CTF: the stone stand of the castle's flag in the yard before the keep (an empty plinth in the other
+## modes; ctf_flag.gd puts the flag, its ring and its light on it). Records its top in flag_stands.
+func _flag_stand(x: float, z: float, G: float) -> void:
+	var b := Transform3D(Basis(), Vector3(x, G, z))
+	geo.ground = G
+	geo.new_piece()
+	geo.lathe("b_ashlar_dark", b, [Vector2(1.3, -0.1), Vector2(1.3, 0.2), Vector2(1.18, 0.24)], 8, PI / 8.0, PI / 8.0 + TAU)
+	geo.disc("b_ashlar_dark", Transform3D(Basis(Vector3.UP, -PI / 8.0), b.origin), 1.18, 0.24, 8)
+	geo.lathe("b_ashlar", b, [Vector2(0.98, 0.24), Vector2(0.98, 0.44), Vector2(0.9, 0.47)], 8, PI / 8.0, PI / 8.0 + TAU)
+	geo.disc("b_ashlar", Transform3D(Basis(Vector3.UP, -PI / 8.0), b.origin), 0.9, 0.47, 8)
+	geo.lathe("b_wall", b, [Vector2(0.5, 0.47), Vector2(0.44, 0.62), Vector2(0.36, 0.68), Vector2(0.33, 1.12)], 8, PI / 8.0, PI / 8.0 + TAU)
+	geo.lathe("b_ashlar", b, [Vector2(0.33, 1.12), Vector2(0.46, 1.16), Vector2(0.5, 1.26), Vector2(0.5, 1.34)], 8, PI / 8.0, PI / 8.0 + TAU)
+	geo.disc("b_ashlar", Transform3D(Basis(Vector3.UP, -PI / 8.0), b.origin), 0.5, 1.34, 8)
+	geo.lathe("b_iron", b, [Vector2(0.09, 1.34), Vector2(0.09, 1.52), Vector2(0.06, 1.54)], 8)
+	_collide_cyl(Vector3(x, G - 0.1, z), 0.55, 1.45)
+	map_shapes.append({kind = "cyl", x = x, z = z, r = 1.3, color = Color("6d685f")})
+	flag_stands.append(Vector3(x, G + 1.34, z))
+
+
+func _castle_layout() -> void:
 	var cx: float = TD.CASTLE.x
 	var cz: float = TD.CASTLE.z
 	var hw: float = TD.CASTLE.hw
@@ -560,9 +622,9 @@ func _castle() -> void:
 		if len > 30.0:
 			for s: float in [-0.25, 0.25]:
 				var bp := fr * Vector3(uc + ul * s, wall_h + 0.5, o + 0.52)
-				var b := Fx.banner(bp, 1.3, 4.2, "banner" if s < 0.0 else "banner_blue", true)
+				var b := Fx.banner(bp, 1.3, 4.2, _banner, true)
 				b.rotation.y = yaw
-				add_child(b)
+				_site.add_child(b)
 
 	var tr_c := 4.2
 	var tr_m := 3.2
@@ -653,10 +715,10 @@ func _tower(x: float, z: float, r: float, h: float, kind: String, roof_mat: Stri
 		geo.lathe("b_planks", base, [Vector2(r, y0 - 0.15), Vector2(hr, y0 - 0.15)], seg, 0.0, TAU, hr)
 		geo.lathe("b_timber", base, [Vector2(hr + 0.03, y0 + 1.75), Vector2(hr + 0.03, y0 + 1.95)], seg)
 		var top := cone_roof(x, G + y0 + 1.95, z, hr + 0.75, (hr + 0.75) * 2.3, _m(roof_mat))
-		add_child(Fx.banner(Vector3(x + 0.05, top + 1.25, z), 1.4, 0.8, "banner", false))
+		_site.add_child(Fx.banner(Vector3(x + 0.05, top + 1.25, z), 1.4, 0.8, _banner, false))
 	elif kind == "roof":
 		var top := cone_roof(x, G + h + 0.55, z, ro + 0.55, (ro + 0.55) * 2.2, _m(roof_mat))
-		add_child(Fx.banner(Vector3(x + 0.05, top + 1.25, z), 1.4, 0.8, "banner", false))
+		_site.add_child(Fx.banner(Vector3(x + 0.05, top + 1.25, z), 1.4, 0.8, _banner, false))
 	else:
 		var nm := int(round(TAU * ro / 1.9))
 		for k in nm:
@@ -666,7 +728,7 @@ func _tower(x: float, z: float, r: float, h: float, kind: String, roof_mat: Stri
 			fbox(fr, Vector3(0, h + 0.55, 0), Vector3(1.0, mh, 0.6), "b_wall", {collide = true, bev = 0.05})
 			fbox(fr, Vector3(0, h + 0.55 + mh, 0), Vector3(1.12, 0.12, 0.72), "b_ashlar")
 		cyl(0.06, 0.06, 4.0, x, G + h, z, "iron", {seg = 6, g = -100.0})
-		add_child(Fx.banner(Vector3(x + 0.05, G + h + 4.0, z), 1.6, 1.0, "banner_blue", false))
+		_site.add_child(Fx.banner(Vector3(x + 0.05, G + h + 4.0, z), 1.6, 1.0, _banner, false))
 
 
 func _gatehouse(cx: float, z: float, G: float, wall_h: float, th: float) -> void:
@@ -749,8 +811,8 @@ func _gatehouse(cx: float, z: float, G: float, wall_h: float, th: float) -> void
 		cyl(0.06, 0.04, 0.6, tx, G + 3.1, zf + 0.35, "timber", {seg = 6})
 		flames.append(Vector3(tx, G + 3.85, zf + 0.35))
 		hero_flames.append(flames[-1])
-		add_child(Fx.banner(Vector3(cx + sx * 5.6, G + 10.0, z + 3.75), 1.4, 4.5, "banner", true))
-	add_child(Fx.banner(Vector3(cx, G + top - 0.1, zf + 0.55), 1.8, 3.2, "banner_blue", true))
+		_site.add_child(Fx.banner(Vector3(cx + sx * 5.6, G + 10.0, z + 3.75), 1.4, 4.5, _banner, true))
+	_site.add_child(Fx.banner(Vector3(cx, G + top - 0.1, zf + 0.55), 1.8, 3.2, _banner, true))
 
 
 func _stairs(cx: float, cz: float, hw: float, hd: float, G: float, th: float) -> void:
@@ -849,10 +911,10 @@ func _keep(kx: float, kz: float, G: float) -> void:
 	fbox(df, Vector3(0, dh, 0.12), Vector3(dw + 1.0, 0.5, 0.34), "b_ashlar")
 	fbox(df, Vector3(0, dh + 0.5, 0.15), Vector3(dw + 1.3, 0.14, 0.42), "b_ashlar")
 	for sx: float in [-1.0, 1.0]:
-		add_child(Fx.banner(Vector3(kx + sx * 4.2, G + 11.5, dz + 0.16), 1.6, 6.0, "banner", true))
+		_site.add_child(Fx.banner(Vector3(kx + sx * 4.2, G + 11.5, dz + 0.16), 1.6, 6.0, _banner, true))
 		flames.append(Vector3(kx + sx * 2.3, G + 2.95, dz + 0.55))
 		hero_flames.append(flames[-1])
-		add_child(Fx.window_light(Vector3(kx + sx * 5.2, G + 4.6, dz + 1.2), 0.9, 5.0))
+		_site.add_child(Fx.window_light(Vector3(kx + sx * 5.2, G + 4.6, dz + 1.2), 0.9, 5.0))
 		box(0.1, 0.5, 0.4, kx + sx * 2.3, G + 2.2, dz + 0.2, "iron", {bev = 0.0})
 		cyl(0.06, 0.04, 0.55, kx + sx * 2.3, G + 2.3, dz + 0.45, "timber", {seg = 6})
 	for i in 3:
@@ -1393,8 +1455,8 @@ func _dock() -> void:
 
 # ---------------------------------------------------------------- camp
 func _camp() -> void:
-	var x := 14.0
-	var z := 70.0
+	var x := TD.CAMP.x
+	var z := TD.CAMP.y
 	var g := TD.height_at(x, z)
 	for t in [[-3.0, -2.0, "banner"], [3.0, -2.5, "hay"], [0.0, 3.5, "banner_blue"]]:
 		var tx: float = x + t[0]
