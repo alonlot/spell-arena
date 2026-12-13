@@ -278,6 +278,17 @@ Each castle has a flag on a stone stand in its courtyard: blue in Castle Greywat
 
 Offline, **Capture the flag vs a bot** in the main menu: you are Blue, an enemy wizard is Red. It goes for your flag, carries it home, chases you when you have its flag, runs to its dropped flag and defends its stand, casting its spells at you on the way. It has no blink spells. Over the network, host a game and pick **Capture the flag** as the mode (1v1 up to 4v4). The host decides every touch with its own copy of the players' positions; a late joiner gets the score, the clock and the flags at once.
 
+## The Archivist (a boss who reads your spellbook)
+
+In the dungeons the Archivist can wait at the end instead of the usual boss (in the Sunken Ruins on even levels and in the Crypt every third level). He is an undead librarian-archmage, about 4.4 m tall, floating over the floor with a grimoire on chains at his side and a halo of pages around him.
+
+- **He reads your spellbook.** The game notes every spell each player casts during the dungeon run. When the fight starts, and again at 66% and 33% of his health, he reads the spells you cast most (a glowing thread runs from his book to your hand) and Claude forges a **counter spell** for them (`POST /api/counter`). He writes its name in his book, a large page with *"in answer to <your spell>"* rises beside his head, and he casts it. The feed says: *The Archivist answers <your spell> with <his spell>*.
+- **Fair counters.** He is never immune: his resistance to an element he studied is at most 40%. Counter spells cannot summon, morph, make illusions, blink or revive. When the forge cannot answer, he writes an offline counter (the feed line says "(offline)"). He reads at most 3 times in a fight. Change your spells and his answers stop fitting.
+- **His attacks**: a book slam (an orange rune ring on the floor before it lands: jump or step out), a page storm (volleys of flying pages), a chain that grabs a wizard, pulls them in and throws them, and bolts from his book. At each phase he staggers and the room's traps wake.
+- In multiplayer the host decides everything; the others see his reading, his page, his casts and his death.
+
+To meet him at once: `-- --start practice --boss archivist` (18 m ahead of you), or `-- --boss archivist` with a dungeon.
+
 ## Tutorial
 
 Click **Tutorial** in the main menu (the game also offers it once, the first time you start it). It is a short lesson in the castle yard, about 3 to 5 minutes, one instruction at a time at the top of the screen:
@@ -460,6 +471,10 @@ godot --headless --path . --fixed-fps 30 -s res://tools/settings_test.gd -- --st
 # the narrator: lines and recordings, tutorial steps, gaps and repeats, volume (NARRATOR TEST DONE fails=0)
 godot --headless --path . --fixed-fps 30 -s res://tools/narrator_test.gd -- --start practice --quality 1 --narrator
 godot --headless --path . --fixed-fps 30 -s res://tools/anim_test.gd -- --start practice --quality 1   # first-person arms, grips, gestures; foot IK, foot slide, knockdowns
+godot --headless --path . --fixed-fps 30 -s res://tools/boss_test.gd -- --start practice --quality 1   # the Archivist: every attack, 3 counters, phases, death
+godot --headless --path . -s res://tools/boss_mptest.gd -- --host coop --port 7944 --bmp host --no_server
+godot --headless --path . -s res://tools/boss_mptest.gd -- --join 127.0.0.1 --port 7944 --bmp client --no_server
+godot --headless --fixed-fps 60 --path . -s tools/dungeon_test.gd -- --seed 3 --boss archivist
 # subtitles over the network (host first; each prints WORDS host/client PASS)
 godot --headless --path . -s res://tools/words_mptest.gd -- --host coop --port 7899 --name Hosta --wrole host
 godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --port 7899 --name Guesto --wrole client
