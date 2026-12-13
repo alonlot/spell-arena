@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node scripts/test-schema.js && node scripts/test-vfx-ext.js && node scripts/test-forge-cli.js && node scripts/test-server.js",
+    "test": "node scripts/test-schema.js && node scripts/test-vfx-ext.js && node scripts/test-forge-cli.js && node scripts/test-server.js && node scripts/test-counter.js",
     "fetch-speech-model": "node scripts/fetch-speech-model.js"
   },
   "engines": {

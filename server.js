@@ -12,6 +12,7 @@ import { startSpellSounds, handleSoundRequest, soundsEnabled, configure as confi
 import { normalizeSpell, normalizeEnchant, normalizeIncantation } from './public/js/spell-schema.js';
 import { Forge } from './server/forge.js';
 import { Books } from './server/books.js';
+import { Counter, handleCounter } from './server/counter.js';
 import { clientIp, playerId, makeLimits, takeBoth, isLoopback } from './server/guard.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,7 @@ if (process.env.LOG_FILE) {
 const forge = new Forge({ dataDir: DATA });
 const books = new Books(DATA);
 const limits = makeLimits();
+const counter = new Counter({ forge, dataDir: DATA });   // the Archivist boss's counter-spells
 
 // Generated sounds of a spell (server/spell_sounds.js); a no-op without an ElevenLabs key.
 function withSounds(spell, key, pid) {
@@ -176,6 +178,11 @@ const server = http.createServer(async (req, res) => {
     if (handleSoundRequest(req, res, url)) return;
     if ((p === '/api/spell' || p === '/api/enchant') && req.method === 'POST') {
       await handleForge(req, res, url, ip, pid);
+      return;
+    }
+    if (p === '/api/counter' && req.method === 'POST') {
+      const r = await handleCounter(await readJson(req, 8192), { ip, pid, limits, counter });
+      sendJson(res, r.status, r.json);
       return;
     }
     // Network games: the host cleans a spell (or enchantment) that came from another player,
