@@ -142,6 +142,7 @@ func _build() -> void:
 	m.set_shader_parameter("tint", color.lerp(Color.WHITE, 0.12))   # the fabric is dark: a full color
 	m.set_shader_parameter("hanging", false)
 	m.set_shader_parameter("strength", 0.42)
+	m.set_shader_parameter("glow", 0.55)   # reads as a team color from far away, also in shade
 	q.material = m
 	_cloth = MeshInstance3D.new()
 	_cloth.mesh = q
@@ -313,8 +314,9 @@ func _process(dt: float) -> void:
 		var b := Basis(Vector3.UP, yaw)
 		global_position = carrier.global_position + b * Vector3(0.12, carrier.height * 0.38 * s, 0.34 * s)
 		rotation = Vector3(0, yaw, 0)
-		_pole.rotation = Vector3(0.28, 0.0, 0.0)   # leans back over the shoulders
-		_pole.scale = Vector3.ONE * clampf(s, 0.6, 1.4)
+		# strapped across the back, low and leaning back: under the name and health bar, the cloth streams behind
+		_pole.rotation = Vector3(0.6, 0.0, 0.0)
+		_pole.scale = Vector3.ONE * 0.72 * clampf(s, 0.6, 1.4)
 		# a light trail
 		_trail += dt * minf(40.0, 8.0 + carrier.velocity.length() * 4.0)
 		var tip := _cloth.global_position

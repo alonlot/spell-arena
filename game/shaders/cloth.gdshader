@@ -6,6 +6,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable
 uniform vec3 tint : source_color = vec3(0.75, 0.12, 0.1);
 uniform bool hanging = true;   // true: fixed at the top; false: fixed at the pole (UV.x = 0)
 uniform float strength = 0.18;
+uniform float glow = 0.0;     // flags in capture the flag: the cloth glows a little in its team color
 
 void vertex() {
 	vec3 org = MODEL_MATRIX[3].xyz;
@@ -25,4 +26,5 @@ void fragment() {
 	ALBEDO = mix(c, vec3(0.8, 0.6, 0.25), clamp(edge, 0.0, 1.0));
 	ROUGHNESS = 0.85;
 	BACKLIGHT = ALBEDO * 0.4;
+	EMISSION = c * glow * (1.0 - clamp(edge, 0.0, 1.0));
 }
