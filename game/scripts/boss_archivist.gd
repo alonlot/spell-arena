@@ -63,6 +63,9 @@ var _floor_t := 0.0
 var _vol_done := 0
 var _fx_done := {}
 var _bar_on := false
+var _papers: Array = []           # [paper mesh, tumble axis, tumble rate] of the page storm's projectiles
+static var _paper_mesh: ArrayMesh
+static var _paper_mat: StandardMaterial3D
 
 
 func setup(enemy: Enemy, opts: Dictionary) -> void:
@@ -386,6 +389,8 @@ func _volley(t: Actor) -> void:
 		var ctx := {caster = e, spell = spell, team = e.team, depth = 1, root = false, pos = p, dir = dir, point = aim,
 			target = t, hit_actor = null}
 		Game.I.spells.run_list([eff], ctx)
+		# the clients see the same pages (they fly as paper there too, see _paper_tick)
+		Game.I.mp.send_enemy_cast(e, spell, {origin = p, dir = dir, point = aim})
 
 
 func _grab_try(t: Actor) -> void:
@@ -621,10 +626,48 @@ func _release_fx(id: int, _pitch: float) -> void:
 			v.flash(e.hand_pos(), INK, 4.0, 8.0, 0.25)
 
 
+## The page storm's projectiles fly as tumbling sheets of paper (with their trail), not as orbs. Only the look
+## changes: the projectile (its flight, homing and damage) is the spells.gd one.
+func _paper_tick(dt: float) -> void:
+	var sp := Game.I.spells
+	for p in sp.projectiles:
+		if p.get("caster") != e or p.has("_paper") or String(p.ctx.spell.get("name", "")) != "page":
+			continue
+		p["_paper"] = true
+		var node: Node3D = p.node
+		if node == null or not is_instance_valid(node):
+			continue
+		for c in node.get_children():
+			if c is Node3D and not (c is AudioStreamPlayer3D) and not (c is Light3D):
+				(c as Node3D).visible = false
+		if _paper_mesh == null:
+			_paper_mesh = ArchivistRig.bent_page(0.38, 0.5, 0.55)
+			_paper_mat = ArchivistRig.page_material()
+			_paper_mat.vertex_color_use_as_albedo = false
+			_paper_mat.albedo_color = Color(0.82, 0.74, 0.6)
+			_paper_mat.emission_energy_multiplier = 0.9
+		var mi := MeshInstance3D.new()
+		mi.mesh = _paper_mesh
+		mi.material_override = _paper_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		_papers.append([mi, Vfx.rand_dir(), randf_range(7.0, 13.0)])
+	var i := _papers.size() - 1
+	while i >= 0:
+		var pp: Array = _papers[i]
+		if not is_instance_valid(pp[0]):
+			_papers.remove_at(i)
+		else:
+			(pp[0] as Node3D).rotate_object_local(pp[1], float(pp[2]) * dt)
+		i -= 1
+
+
 ## Per-frame telegraphs and the visual threads (host and clients).
 func _visual_tick(_dt2: float) -> void:
 	if ar == null:
 		return
+	_paper_tick(_dt2)
 	# a ward he casts makes the actor's shield bubble, sized to him: a big bright egg that hid him and his
 	# telegraphs in the renders, even made faint. On him it stays hidden (the ward still works; the counter
 	# page and the feed say what he cast, and the spell's own layers still show).

@@ -6,7 +6,8 @@ extends SceneTree
 ## The host starts the match and puts the boss in front of the party. He wakes, reads, asks for a counter
 ## (a stub here, no forge needed), writes and shows the page, then casts it. The client must see the boss
 ## (with his own rig and brain), get the counter page text from the host, see the page shown, see the
-## counter spell cast (its ward on him) and the feed line, then see him die. Each side prints BMPTEST lines
+## counter spell cast (its ward on him) and the feed line, the page storm's pages flying as paper, then see
+## him die. Each side prints BMPTEST lines
 ## and "BMPTEST <role> PASS" or "BMPTEST <role> FAIL: ...".
 
 const Rules := preload("res://scripts/spell_rules.gd")
@@ -18,7 +19,7 @@ var fails: Array = []
 var boss: Enemy
 var _t := 0.0
 var _said := 0.0
-var seen := {"boss": false, "rig": false, "awake": false, "page": "", "shown": false, "ward": false, "feed": false, "dead": false}
+var seen := {"boss": false, "rig": false, "awake": false, "page": "", "shown": false, "ward": false, "feed": false, "dead": false, "pages": 0, "paper": 0}
 
 
 func _initialize() -> void:
@@ -88,6 +89,18 @@ func _client_watch(g: Game) -> void:
 			if c is RichTextLabel and (c as RichTextLabel).text.contains("answers"):
 				seen.feed = true
 				print("BMPTEST client feed: ", (c as RichTextLabel).text)
+	for p in g.spells.projectiles:
+		if p.get("caster") == boss and String(p.ctx.spell.get("name", "")) == "page" and not p.has("_counted"):
+			# (judged two frames after it appears: the boss's tick dresses it as paper after this check runs)
+			if not p.has("_seen_t"):
+				p["_seen_t"] = _t
+				continue
+			if _t - float(p._seen_t) < 0.03:
+				continue
+			p["_counted"] = true
+			seen.pages = int(seen.pages) + 1
+			if p.has("_paper"):
+				seen.paper = int(seen.paper) + 1
 	if not boss.alive and not seen.dead:
 		seen.dead = true
 		print("BMPTEST client: he died")
@@ -148,7 +161,13 @@ func _host_run(g: Game, mp: MP) -> void:
 		fails.append("no counter cast")
 	else:
 		print("BMPTEST host: counter %s cast" % ArchivistAI.last_counter.get("spell", {}).get("name", "?"))
-	await _wait(4.0)
+	# a page storm: the client must see the pages fly (as paper)
+	ai.queue = [6]
+	ai.rest_t = 0.0
+	await _until(func(): return ai.act_id == 6, 10.0)
+	await _until(func(): return ai.act_id != 6, 10.0)
+	print("BMPTEST host: page storm done")
+	await _wait(1.0)
 	Actor.hint_element = "holy"
 	boss.take_damage(boss.hp + 50.0, g.player)
 	print("BMPTEST host: killed him")
@@ -175,6 +194,11 @@ func _client_run(g: Game, mp: MP) -> void:
 		fails.append("no feed line")
 	if not seen.dead:
 		fails.append("never saw him die")
+	print("BMPTEST client saw %d storm pages (%d as paper)" % [seen.pages, seen.paper])
+	if int(seen.pages) == 0:
+		fails.append("no storm pages seen")
+	elif int(seen.paper) < int(seen.pages):
+		fails.append("storm pages without the paper look")
 	_done(fails)
 
 
