@@ -315,8 +315,8 @@ func _build_book() -> void:
 	# IM Fell's hairlines are too thin for a page seen at an angle (the letters broke into dots and went
 	# pale), so both faces are drawn bolder.
 	var body_font := _bold_font("res://assets/fonts/IMFellEnglish.ttf", 0.75)
-	var name_font: Font = load("res://assets/fonts/UnifrakturMaguntia.ttf")
-	var quote_font := _bold_font("res://assets/fonts/IMFellEnglish-Italic.ttf", 0.6)
+	var name_font := _bold_font("res://assets/fonts/UnifrakturMaguntia.ttf", 0.45)
+	var quote_font := _bold_font("res://assets/fonts/IMFellEnglish-Italic.ttf", 0.9)
 	for s in [-1.0, 1.0]:
 		var cover := MeshInstance3D.new()
 		var cb := BoxMesh.new()
