@@ -203,10 +203,10 @@ func _process(dt: float) -> void:
 		"gather":
 			strength = clampf(t / GROW, 0.0, 1.0)
 			var k := strength
-			particles.amount_ratio = 0.3 + 0.7 * k
+			particles.amount_ratio = 0.45 + 0.55 * k
 			_pm.set_shader_parameter("k", k)
 			light.visible = not _fp
-			light.light_energy = 0.25 + 1.1 * k + 0.15 * sin(t * 6.0)
+			light.light_energy = 0.6 + 1.4 * k + 0.2 * sin(t * 6.0)
 			if t > TIMEOUT:
 				fail()
 		"collapse":
@@ -273,7 +273,9 @@ func _place() -> void:
 		particles.layers = lay
 	_pm.set_shader_parameter("b_off", b - a)
 	_pm.set_shader_parameter("radius", 0.55 * scale_k * (0.8 + 0.4 * strength))
-	_pm.set_shader_parameter("psize", 0.05 * scale_k * (0.6 if _fp else 1.0))
+	# (seen from a few metres away the motes must still read: bigger in the world than in the own view)
+	_pm.set_shader_parameter("psize", 0.035 if _fp else 0.085)
+	_pm.set_shader_parameter("fall_k", scale_k)
 	_pm.set_shader_parameter("swirl", 2.6 + 3.2 * strength)
 
 
@@ -303,6 +305,7 @@ uniform float k = 0.0;
 uniform float rise = 0.0;
 uniform float flicker = 0.0;
 uniform float bright = 1.7;
+uniform float fall_k = 1.0;
 
 float rnd(inout uint s) {
 	s = s * 747796405u + 2891336453u;
@@ -335,10 +338,10 @@ void process() {
 	if (ash > 0.5) {
 		// the forge failed: grey ash falls from where each mote was, drifting a little
 		float r = CUSTOM.z;
-		pos = USERDATA2.xyz + vec3(sin(ash_t * 2.0 + r * 9.0) * 0.06, -(0.25 + 0.5 * r) * ash_t - 1.1 * ash_t * ash_t, cos(ash_t * 1.7 + r * 7.0) * 0.06);
-		col = vec4(mix(vec3(0.42), vec3(0.62), r), 1.0);
-		a = USERDATA2.w * (1.0 - smoothstep(0.6, 1.7, ash_t));
-		s *= 1.1;
+		pos = USERDATA2.xyz + vec3(sin(ash_t * 2.0 + r * 9.0) * 0.06, -(0.25 + 0.5 * r) * ash_t - 0.8 * ash_t * ash_t, cos(ash_t * 1.7 + r * 7.0) * 0.06) * fall_k;
+		col = vec4(mix(vec3(0.22), vec3(0.45), r), 1.0);
+		a = max(USERDATA2.w, 0.5) * (1.0 - smoothstep(0.7, 1.7, ash_t));
+		s *= 1.8;
 		if (ash_t > 1.75 || USERDATA2.w <= 0.0) {
 			ACTIVE = false;
 		}
