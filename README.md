@@ -337,8 +337,9 @@ A spell is a list of effects. Effects can nest (`onHit`, `onExpire`, `fire`) and
 | `chain` | Lightning that jumps between enemies |
 | `rain` | Things fall from the sky over an area |
 | `wall` | Line or ring of walls that block movement and projectiles |
-| `summon` | Turrets that cast effects, orbiters that circle you and block projectiles, or creatures that fight for you (skeletons, wolves, wraiths, golems ...; they rise from a rune circle and leave when their time is up) |
-| `heal`, `shield` (can reflect), `blink`, `buff` | Self effects |
+| `summon` | Turrets that cast effects, orbiters that circle you and block projectiles, or creatures that fight for you (skeletons, wolves, wraiths, golems, wisp spirits that shoot bolts ...; they rise from a rune circle and leave when their time is up). Creatures take the spell's element (its `style`, else the spell element): fire wolves glow with embers and set foes burning, ice ones have a frost rim and slow, lightning ones crackle and stun, shadow ones smoke, holy ones wear a halo, poison ones drip. Their blows count as that element, so world combos work (fire on a poisoned foe bursts, lightning on a wet one conducts). They keep a thin team ring |
+| `heal`, `shield`, `blink`, `buff` | Self effects. A reflecting shield (`reflect: true`) sends projectiles back, cuts a beam at you and sends the rest back at its caster for as long as it lasts (paid from the shield), and makes a chain jump back to its caster; explosions, zones, rain and melee blows are only absorbed |
+| `grab` | Telekinesis on what you look at (aim assist, never through walls): `mode` pull (brings a foe to your feet), hold (lifts it in front of you for `duration`) or throw (lifts, then flings it with `force`; a body only takes damage when it slams into the ground or a wall, at most 18). `target` auto, actor or item; `range` 4 to 30; `strength` decides how far heavy bodies move (bosses barely move). Friends are only taken by `target: actor` with `mode: pull`. A weapon on the ground flies to your hand (like pressing E); other items (group `grabbable`, see `game/scripts/grab.gd`) follow their own rule, for example a dragged flag. The host decides who is taken |
 | `barrier` | A dome, a bubble that follows a wizard, or a glowing ward line. Friends walk through; it stops enemy projectiles, beams and lightning, and can store the damage and burst when it ends |
 | `support` | Heal, haste, mana, cleanse or revive yourself or your friends, or an aura ring that buffs friends inside it |
 | `illusion` | A decoy that lures foes, mirror copies that repeat your spells weakly, invisibility until you attack, a phantom army that makes foes flee, or a fake wall that hides you |
@@ -405,6 +406,8 @@ game/scripts/spell_trade.gd  Spell pages between players, torn pages (PvP)
 game/scripts/book_forge.gd   The forge wait shown in the hand-held book
 game/scripts/tutorial.gd     The guided first lesson
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
+game/scripts/grab.gd         The grab effect (telekinesis): targets, pull/hold/throw, items in group "grabbable", tether
+game/scripts/element_ally.gd Summoned creatures in their spell's element: look, light, particles, element blows
 game/scripts/voice.gd        Microphone push-to-talk (and the one reader of the microphone)
 game/scripts/voice_chat.gd   Proximity voice chat (sending, host relay, 3D voices, echo guard)
 game/scripts/voice_codec.gd  Voice chat codec (16 kHz IMA ADPCM, resampler, test voice)
@@ -441,6 +444,11 @@ godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --p
 bash tools/check_spell_rules.sh
 # world reactions (fire, ice, lightning in water, earth, wind, combos, ms per frame): "WORLD TEST DONE pass=N fail=0"
 godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --start practice --quality 1
+# grab (pull, hold, throw, weapons, walls, bosses, friends, drag-only items), element summons, reflected beams and chains
+# ("SPELLS3 TEST DONE pass=N fail=0"); --s3net host / client (host first, no --fixed-fps) checks grabs across the network
+godot --headless --path . --fixed-fps 30 -s res://tools/spells3_test.gd -- --start practice --quality 1
+godot --headless --path . -s res://tools/spells3_test.gd -- --host coop --port 7933 --s3net host --quality 1
+godot --headless --path . -s res://tools/spells3_test.gd -- --join 127.0.0.1 --port 7933 --s3net client --quality 1
 # the same over the network: the client joins a running match and must see the same world (no --fixed-fps)
 godot --headless --path . -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
 godot --headless --path . -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
@@ -482,7 +490,7 @@ Server side: `npm test` (spell schema, custom looks, prompt size, `claude -p` fo
 - Hosting, LAN discovery and the release zips were tested on Linux only, with all game processes on one computer. The Windows and macOS zips are built but not run. A real network with a firewall between two computers was not tested.
 - Multiplayer was tested with up to 4 game processes on one computer, with a proxy that adds 120 ms of ping, jitter and 1% packet loss, not over a real internet connection. The host decides all hits. With lag compensation a hit you see is usually a hit, but when you are the target, a spell can still reach you a moment after you stepped away on your screen.
 - The host checks the numbers, mana and cooldown of every spell, but not how a player moves. A changed game could still move too fast. Play with people you trust.
-- In multiplayer, weapons on the ground are local to each player.
+- In multiplayer, weapons on the ground are local to each player (so a grab only brings a weapon to its own caster, on that computer).
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
 - The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
 - The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).

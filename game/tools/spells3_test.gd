@@ -12,6 +12,8 @@ extends SceneTree
 ##   godot --headless --path . -s res://tools/spells3_test.gd -- --host coop --port 7933 --s3net host --quality 1
 ##   godot --headless --path . -s res://tools/spells3_test.gd -- --join 127.0.0.1 --port 7933 --s3net client --quality 1
 ## Prints S3TEST lines, then "SPELLS3 TEST DONE pass=N fail=M" (network: "S3NET <role> PASS/FAIL ...").
+## Screenshots (fire spirits fighting, a held foe on the tether, a beam sent back by a shield), with xvfb-run:
+##   godot --path . --resolution 960x540 --fixed-fps 30 -s res://tools/spells3_test.gd -- --start practice --s3net shot --out /abs/prefix
 
 var main: Node
 var g: Game
@@ -142,6 +144,9 @@ func _run() -> void:
 		return
 	if role == "client":
 		await _net_client()
+		return
+	if role == "shot":
+		await _shots()
 		return
 	g.player.practice_immortal = true
 	base = open_ground(40.0, 60.0)
@@ -554,3 +559,68 @@ func _net_client() -> void:
 	print("S3NET client %s pulled_by_host came %.2f m closer" % ["PASS" if held else "FAIL", best])
 	print("S3NET client %s done" % ("PASS" if tether and close and held else "FAIL"))
 	quit(0 if tether and close and held else 1)
+
+
+# ---------------------------------------------------------------- screenshots
+var cam: Camera3D
+
+
+func snap(prefix: String, name: String, from: Vector3, at: Vector3) -> void:
+	cam.look_at_from_position(from, at, Vector3.UP)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var img := root.get_viewport().get_texture().get_image()
+	var path := "%s_%s.png" % [prefix, name]
+	img.save_png(path)
+	print("S3SHOT saved ", path)
+
+
+func _shots() -> void:
+	var a := OS.get_cmdline_user_args()
+	var prefix: String = a[a.find("--out") + 1] if a.has("--out") else "/tmp/s3shot"
+	for c in root.find_children("*", "CanvasLayer", true, false):
+		(c as CanvasLayer).visible = false
+	cam = Camera3D.new()
+	cam.fov = 55.0
+	cam.far = 600.0
+	root.add_child(cam)
+	cam.current = true
+	g.player.fp_root().visible = false
+	g.player.practice_immortal = true
+	base = open_ground(40.0, 60.0)
+	var side := Vector3(1, 0, 0)
+	# 1. fire spirits fighting a skeleton next to the caster
+	await clear_enemies()
+	var foe := creature("skeleton", ground(base.x, base.z - 8.0))
+	await wait(3)
+	stand(base, foe.center())
+	var sp := spell_of("fire", [{"type": "summon", "kind": "creature", "creature": "spirit", "count": 3, "duration": 20, "at": "self"}])
+	g.cast_spell(sp)
+	for i in 30 * 3:
+		await physics_frame
+		foe.hp = foe.max_hp
+	await snap(prefix, "1_fire_spirits", base + side * 6.5 + Vector3(0, 2.4, -2.0), base + Vector3(0, 1.2, -4.0))
+	# 2. a foe held in the air on the tether
+	await clear_enemies()
+	var w := creature("ghoul", ground(base.x, base.z - 8.0))
+	await wait(3)
+	hold_still(w, 4.0)
+	stand(base, w.center())
+	await wait(2)
+	g.player.cooldowns.clear()
+	g.player.mana = g.player.max_mana
+	g.cast_spell(spell_of("arcane", [{"type": "grab", "mode": "hold", "duration": 3.0, "force": 0, "strength": 0.8}]))
+	await wait_s(1.3)
+	await snap(prefix, "2_grab_hold", base + side * 5.5 + Vector3(0, 1.6, 1.0), base + Vector3(0, 1.8, -3.0))
+	# 3. a fire beam cut at a reflecting shield and sent back at its caster
+	await clear_enemies()
+	var caster := g.spawn_bot({pos = ground(base.x, base.z - 11.0), dummy = true})
+	await wait(3)
+	stand(base, caster.center())
+	g.player.set_shield(80.0, 8.0, true, Color("ffe08a"))
+	g.player.set_meta("shield_cols", [Color("ffe08a"), Color.WHITE])
+	cast_from(caster, {"type": "beam", "duration": 2.0, "range": 30, "width": 0.5, "dps": 20}, "fire", caster.eye(), g.player.center())
+	await wait_s(0.7)
+	await snap(prefix, "3_reflect_beam", base + side * 7.5 + Vector3(0, 2.2, -4.0), base + Vector3(0, 1.2, -5.5))
+	print("S3SHOT DONE")
+	quit(0)
