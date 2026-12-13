@@ -59,6 +59,10 @@ Sky: kloofendal_48d_partly_cloudy_puresky (2k HDRI)
 - IM FELL English (roman and italic) by Igino Marini: the spellbook's text
 - UnifrakturMaguntia by j. 'mach' wust and Peter Wiegel: the spell names in the spellbook
 
+## Narrator voice
+
+- The old wizard (assets/voice/narrator/, tools/trailer_voice/): recorded with ElevenLabs text to speech, stock voice "George"; the lines were written for this game (assets/voice/narrator/lines.json, tools/make_narrator.py)
+
 ## Made for this game
 
 - Trees, bushes, weapons, knight and wizard: Blender scripts in `game/tools/blender/`

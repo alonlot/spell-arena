@@ -339,6 +339,7 @@ func rebuild_keys() -> void:
 func _audio_tab(t: VBoxContainer) -> void:
 	_slider(t, "Master volume", "audio/master", 0.0, 1.0, 0.05, func(x): return "%d%%" % roundi(x * 100.0))
 	_slider(t, "Music volume", "audio/music", 0.0, 1.0, 0.05, func(x): return "%d%%" % roundi(x * 100.0))
+	_slider(t, "Narrator (the old wizard), 0 = off", "audio/narrator", 0.0, 1.0, 0.05, func(x): return "off" if x <= 0.001 else "%d%%" % roundi(x * 100.0))
 	_check(t, "Enemies speak their spells (text to speech)", "audio/tts")
 	listen_opt = OptionButton.new()
 	listen_opt.custom_minimum_size = Vector2(420, 40)

@@ -79,6 +79,7 @@ var tutorial: Tutorial = null
 var forge_hook := Callable()
 var _cast_via := ""
 var settings: GameSettings      # SETTINGS hook: settings menu, gamepad, subtitles (scripts/settings.gd)
+var narrator: Narrator          # the old wizard's voice (scripts/narrator.gd)
 
 
 func _init() -> void:
@@ -140,6 +141,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	_setup_input()
 	forge_fx = BookForge.new()
 	forge_fx.setup(player, player._book)
+	narrator = Narrator.new()
+	narrator.name = "Narrator"
+	add_child(narrator)
 	settings = GameSettings.make(self)   # SETTINGS hook
 	to_menu()
 	load_book()
@@ -214,6 +218,8 @@ func _setup_input() -> void:
 ## file yet) the spells the local spell server remembers are taken over and saved to the file.
 func load_book() -> void:
 	store_on = SpellStore.enabled()
+	# tests and screenshots run without him (they can ask for him with --narrator)
+	narrator.enabled = store_on or main.get("args").has("narrator")
 	var local := {existed = false}
 	if store_on:
 		local = SpellStore.load_book()
@@ -276,6 +282,8 @@ func start(m: String) -> void:
 	if tutorial and not _tutorial_starting:
 		stop_tutorial(false)
 	mode = m
+	if m == "dungeon":
+		narrate("ev_dungeon")
 	dungeon.reset_session()
 	_clear_bots()
 	spells.clear()
@@ -489,6 +497,7 @@ func on_player_death(source: Actor) -> void:
 
 func on_player_death_named(by: String) -> void:
 	state = "dead"
+	narrate("ev_death")
 	ptt_up()
 	_dead_t = 1.8
 	_death_source = by
@@ -755,6 +764,8 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 	p.book_flash = 0.8
 	spells.cast(p, spell)
 	ux_event.emit("cast", {spell = spell, via = via})
+	if float(spell.get("power", 0)) >= 200.0:
+		narrate("ev_huge")
 	return true
 
 
@@ -822,6 +833,8 @@ func on_spoken(text: String, via := "words") -> void:
 		if spell.is_empty():
 			spell = add_spell(presets.emberBolt.duplicate(true), key)   # never: the forge's spells are valid
 		forge_fx.bind(job, spell)
+		if _asked_too_many(words, spell):
+			narrate("ev_thousand")
 		var i := assign_slot(spell)
 		ux_event.emit("forged", {spell = spell})
 		# the page binds (a flash in the book), then the book turns to it
@@ -844,6 +857,7 @@ func on_spoken(text: String, via := "words") -> void:
 	else:
 		var why := String(data.get("error", "no answer"))
 		forge_fx.fail(job, _short_why(why))
+		narrate("ev_forge_fail")
 		ui.ptt("bad", "The weave unravels: %s" % why)
 		audio.play("fizzle", player.hand_pos())
 		ux_event.emit("forge_failed", {why = why})
@@ -1303,6 +1317,8 @@ func start_tutorial() -> void:
 func stop_tutorial(done: bool) -> void:
 	if tutorial == null:
 		return
+	if not done and narrator:
+		narrator.hush()
 	var t := tutorial
 	tutorial = null
 	t.end()
@@ -1332,3 +1348,30 @@ func _set_setting(section: String, key: String, value) -> void:
 	c.set_value(section, key, value)
 	if GameSettings.path() != "":   # tests and screenshots never write the player's file
 		c.save(GameSettings.path())
+
+
+# ================================================================ the narrator
+## The old wizard says a recorded line (scripts/narrator.gd), if he is on and has it. Local only.
+func narrate(id: String) -> void:
+	if narrator:
+		narrator.say(id)
+
+
+## The words asked for more of something than any spell may have (a thousand swords, a hundred
+## wolves ...) and the forge gave the most it can: the narrator has a word about that.
+static func _asked_too_many(words: String, spell: Dictionary) -> bool:
+	var w := words.to_lower()
+	var big := false
+	for k in ["thousand", "hundred", "million", "infinite", "endless", "countless", "1000", "100 "]:
+		if w.contains(k):
+			big = true
+	var re := RegEx.create_from_string("\\b(\\d+)\\b")
+	for m in re.search_all(w):
+		if int(m.get_string(1)) > 24:
+			big = true
+	if not big:
+		return false
+	for e in spell.get("effects", []):
+		if e is Dictionary and int(e.get("count", 0)) >= 24:
+			return true
+	return false
