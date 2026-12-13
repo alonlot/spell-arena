@@ -190,7 +190,8 @@ func _test_fire() -> void:
 		W.fire.ignite_area(Vector3(-72.0 + cos(a) * k * 0.7, 0, -30.0 + sin(a) * k * 0.7) + Vector3(0, TD.height_at(-72.0 + cos(a) * k * 0.7, -30.0 + sin(a) * k * 0.7), 0), 4.0)
 	await wait(2)
 	check("burning_hard_cap", W.fire.count() <= 36 and W.fire.count() >= 20, "burning=%d" % W.fire.count())
-	d.queue_free()
+	if is_instance_valid(d):   # the fire can burn the dummy down first
+		d.queue_free()
 	g.actors.erase(d)
 
 
