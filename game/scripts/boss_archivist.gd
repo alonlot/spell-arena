@@ -625,11 +625,12 @@ func _release_fx(id: int, _pitch: float) -> void:
 func _visual_tick(_dt2: float) -> void:
 	if ar == null:
 		return
-	# a ward he casts makes the actor's shield bubble, sized to him: a big bright egg that would hide him and his
-	# telegraphs. Keep it faint on him (the ward still works).
+	# a ward he casts makes the actor's shield bubble, sized to him: a big bright egg that hid him and his
+	# telegraphs in the renders, even made faint. On him it stays hidden (the ward still works; the counter
+	# page and the feed say what he cast, and the spell's own layers still show).
 	var sf = e.get("_shield_fx")
-	if sf is GeometryInstance3D and (sf as GeometryInstance3D).transparency < 0.82:
-		(sf as GeometryInstance3D).transparency = 0.82
+	if sf is Node3D and (sf as Node3D).visible:
+		(sf as Node3D).visible = false
 	var v := Game.I.vfx
 	var id := act_id
 	var t := act_t
