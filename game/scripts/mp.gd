@@ -2289,3 +2289,43 @@ func _trade_slain(victim: int, source: Actor) -> void:
 	var t: SpellTrade = get_node_or_null("Trade")
 	if t and mode == "pvp":
 		t.wizard_slain(victim, t.pid_of(source))
+
+
+# ================================================================ SETTINGS: spoken spell words (subtitles)
+## The words a wizard spoke for a spell (what its speech-to-text heard for a forge or a cast by name)
+## go to the others, who show them as a subtitle with the speaker's name (subtitles.gd, on by default).
+## Proximity voice chat is not transcribed. The host relays (same rate limit as the chat).
+func send_words(text: String) -> void:
+	var t := Subtitles.clean(text)
+	if t == "" or not active or phase != "game":
+		return
+	if is_host:
+		_words_out(1, t)
+	else:
+		words_up.rpc_id(1, t)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func words_up(text: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host or phase != "game" or not info.has(id) or not _allow(id, "chat"):
+		return
+	var t := Subtitles.clean(text.left(Subtitles.MAX_CHARS * 2))
+	if t != "":
+		_words_out(id, t)
+
+
+func _words_out(id: int, t: String) -> void:
+	for pid in info:
+		if pid != 1 and pid != id:
+			words_line.rpc_id(pid, id, t)
+	if id != 1:
+		words_line(id, t)
+
+
+## Host -> everyone else: wizard id said these words. (Tests call it directly.)
+@rpc("authority", "call_remote", "reliable")
+func words_line(id: int, text: String) -> void:
+	if id == my_id() or Subtitles.I == null:
+		return
+	Subtitles.I.say(String(info.get(id, {}).get("name", "A wizard")), text)

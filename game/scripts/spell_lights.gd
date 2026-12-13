@@ -13,6 +13,7 @@ var _omni: Array[Light3D] = []
 var _spot: Array[Light3D] = []
 var _reqs: Array = []
 var _shadows_ok := true
+var max_omni := MAX_OMNI   # SETTINGS hook: the spell light pool in use (Settings > Graphics)
 var _t := 0.0
 
 
@@ -133,7 +134,7 @@ func _process(dt: float) -> void:
 			if r.spot and want_spot < MAX_SPOT:
 				want = true
 				want_spot += 1
-			elif not r.spot and want_omni < MAX_OMNI:
+			elif not r.spot and want_omni < max_omni:
 				want = true
 				want_omni += 1
 		r.want = want

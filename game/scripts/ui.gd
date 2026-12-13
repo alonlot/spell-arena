@@ -335,6 +335,7 @@ func _build_hud() -> void:
 	hint.position = Vector2(-330, -160)
 	hint.size = Vector2(310, 152)
 	hint.modulate = Color(1, 1, 1, 0.75)
+	hint.name = "KeyHints"   # SETTINGS hook: settings.gd writes the player's keys or gamepad buttons here
 	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[b]C[/b] talk · [b]N[/b] mute mic (voice chat)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
@@ -515,7 +516,7 @@ func set_status(bb: String) -> void:
 func ptt(kind: String, bb: String) -> void:
 	var col: String = {live = "#8ff0ff", weaving = "#e0b0ff", ok = "#a8ffb0", bad = "#ff9a8a"}.get(kind, "#ffffff")
 	var icon: String = {live = "● ", weaving = "✧ ", ok = "", bad = "✕ "}.get(kind, "")
-	ptt_label.text = "[color=%s]%s[/color]%s" % [col, icon, bb]
+	ptt_label.text = GameSettings.keys_bb("[color=%s]%s[/color]%s" % [col, icon, bb])   # SETTINGS hook: the player's keys
 	_idle_t = -1.0
 	if kind == "bad":
 		_idle_t = 3.0
@@ -528,6 +529,7 @@ func ptt_idle() -> void:
 			"Say a spell's name to cast it" if g.listen_mode == "hands_free" else "Hold [b]V[/b] and say a spell's name")
 	else:
 		ptt_label.text = "[color=#c8b898]Hold [b]V[/b] and speak a spell[/color]"
+	ptt_label.text = GameSettings.keys_bb(ptt_label.text)   # SETTINGS hook
 
 
 func ptt_idle_later(t: float) -> void:
@@ -535,10 +537,11 @@ func ptt_idle_later(t: float) -> void:
 
 
 func prompt(bb: String) -> void:
-	prompt_label.text = bb
+	prompt_label.text = GameSettings.keys_bb(bb)   # SETTINGS hook
 
 
 func feed(bb: String) -> void:
+	BugReport.remember(bb)   # SETTINGS hook: the bug report keeps the last feed lines
 	var r := _rich(19)
 	r.text = bb
 	r.set_meta("t", 8.0)
@@ -832,6 +835,9 @@ func _build_menu() -> void:
 	menu_time = _time_picker()
 	trow.add_child(menu_time)
 	load("res://scripts/play_menu.gd").build(self, v)   # SHIP hook: host / join on the LAN, setup (was _build_mp_menu)
+	var bs := _button(v, "Settings", func(): SettingsMenu.I.open())   # SETTINGS hook
+	bs.custom_minimum_size = Vector2(320, 54)
+	bs.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var b3 := _button(v, "Quit", func(): get_tree().quit())
 	b3.custom_minimum_size = Vector2(320, 54)
 	b3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -920,34 +926,9 @@ func _build_pause() -> void:
 	_build_give_row(v)
 	pause_lobby_btn = _button(v, "Back to lobby", func(): Game.I.mp.back_to_lobby())
 	_button(v, "Quit to menu", func(): Game.I.to_menu())
-	v.add_child(_label("Mouse sensitivity", 18))
-	var s := HSlider.new()
-	s.min_value = 0.3
-	s.max_value = 3.0
-	s.step = 0.05
-	s.value = 1.0
-	s.value_changed.connect(func(x): Game.I.sens = x)
-	v.add_child(s)
-	v.add_child(_label("Music volume", 18))
-	var ms := HSlider.new()
-	ms.min_value = 0.0
-	ms.max_value = 1.0
-	ms.step = 0.05
-	ms.value = Game.I.music.volume if Game.I.music else 0.8
-	ms.value_changed.connect(func(x): if Game.I.music: Game.I.music.set_volume(x))
-	v.add_child(ms)
-	var cb := CheckBox.new()
-	cb.text = "Enemies speak their spells (text to speech)"
-	cb.button_pressed = true
-	cb.toggled.connect(func(on): Game.I.audio.tts = on)
-	v.add_child(cb)
-	v.add_child(_label("Spell pages", 18))
-	var lm := OptionButton.new()
-	lm.add_item("Listen: say a spell's name to cast it")
-	lm.add_item("Hold V and say a spell's name")
-	lm.selected = 0 if Game.I.listen_mode == "hands_free" else 1
-	lm.item_selected.connect(func(i): Game.I.set_listen_mode("hands_free" if i == 0 else "hold"))
-	v.add_child(lm)
+	# SETTINGS hook: sensitivity, volume, text to speech and the spell page mode are in Settings now
+	_button(v, "Settings", func(): SettingsMenu.I.open())
+	_button(v, "Report a bug", func(): SettingsMenu.I.open_bug())
 
 
 func _build_voice_panel(p: PanelContainer) -> void:
@@ -1710,6 +1691,7 @@ func _list_name(sp: Dictionary, k: String) -> String:
 
 ## Tutorial: one short instruction at a time, top center. Empty title hides it.
 func tutorial_panel(title: String, body: String) -> void:
+	body = GameSettings.keys_bb(body)   # SETTINGS hook: the player's keys or gamepad buttons
 	if tut_panel == null:
 		tut_panel = PanelContainer.new()
 		tut_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -1783,7 +1765,7 @@ func trade_offer(bb: String) -> void:
 		trade_panel.add_child(trade_text)
 		screens.hud.add_child(trade_panel)
 	trade_panel.visible = bb != ""
-	trade_text.text = bb
+	trade_text.text = GameSettings.keys_bb(bb)   # SETTINGS hook
 
 
 ## Pause menu (network games): offer a page from a list, for players who cannot aim at the other one.

@@ -221,6 +221,20 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | Hold **backtick** (`` ` ``) | Scoreboard (network game) |
 | Hold **C** / **N** | Voice chat: push to talk / mute your microphone (network game) |
 
+Every key can be changed in **Settings > Controls** (the HUD hints follow your keys).
+
+**Gamepad**: left stick moves, right stick looks, **RT** casts the open page, **LT** swings the weapon, **LB / RB** turn pages, **Y** opens the book, hold **B** to speak a spell, **A** jumps, **X** takes a weapon, **Back** opens the map, **Start** the menu, **L3** sprints, **R3** offers the open page, the D-pad drinks flasks (up, down) and answers an offer (right yes, left no). In menus the D-pad or left stick moves, **A** picks, **B** goes back, **LB / RB** change the settings tab. The HUD shows gamepad hints when you used the gamepad last.
+
+## Settings
+
+**Settings** is in the main menu and the pause menu. Everything is saved in `user://settings.cfg` and applied at once.
+
+- **Graphics**: presets Low, Medium and High (changing one option makes it Custom); window, fullscreen or borderless window; VSync; max FPS; an FPS counter; render scale with bilinear, FSR 1 or FSR 2 upscaling; anti-aliasing (FXAA, TAA, MSAA); shadows; SSAO, SSIL, SSR, glow, volumetric fog; foliage and grass; view distance; the number of spell lights. High is the game's full look. A `--quality` on the command line wins over the saved graphics.
+- **Controls**: mouse sensitivity, invert Y, field of view (60 to 110), gamepad look speed, dead zones and invert Y, and every key (two keys and one gamepad input per action; a red line shows a key used twice; "Reset keys to defaults").
+- **Audio**: master and music volume, enemies speaking their spells, how spell pages listen.
+- **Accessibility**: subtitles (on by default: the words other wizards speak to make or cast a spell, with their name; voice chat is not written out) and text size (small, normal, large).
+- **Report a bug** (also in the pause menu) saves a folder `bug_reports/<date-time>` in the game's user folder with the game's log, your settings (without your name or ids), the game version, OS and graphics chip, the last 200 messages and your own note, and opens it. Nothing is sent anywhere.
+
 **Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
 
 ## Tutorial
@@ -392,6 +406,11 @@ python3 tools/udp_lag.py --listen 7778 --to 7777 --delay 60 --jitter 12
 godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
 # tutorial, typed spells, the forge wait, the saved book and share codes (fake forge, prints UX TEST DONE fails=0)
 godot --headless --path . --fixed-fps 30 -s res://tools/ux_test.gd -- --start practice --quality 1 --book user://ux_test_book.json
+# settings: presets, camera, key rebinding, fake gamepad, subtitles, text size, bug report, broken files (SETTINGS TEST DONE fails=0)
+godot --headless --path . --fixed-fps 30 -s res://tools/settings_test.gd -- --start practice --quality 1 --settings user://settings_test.cfg
+# subtitles over the network (host first; each prints WORDS host/client PASS)
+godot --headless --path . -s res://tools/words_mptest.gd -- --host coop --port 7899 --name Hosta --wrole host
+godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --port 7899 --name Guesto --wrole client
 # GDScript copy of the spell rules must match spell-schema.js (prints "mismatches 0")
 bash tools/check_spell_rules.sh
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;

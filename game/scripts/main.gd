@@ -16,7 +16,7 @@ func _ready() -> void:
 	world = World.new()
 	world.name = "World"
 	add_child(world)
-	var q := int(args.get("quality", "2"))
+	var q := int(args.get("quality", str(GameSettings.startup_quality())))   # SETTINGS hook: saved foliage level
 	world.build(q)
 	print("terrain built in %d ms" % (Time.get_ticks_msec() - t0))
 	var st := Structures.new()

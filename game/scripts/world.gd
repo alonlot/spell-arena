@@ -14,6 +14,7 @@ var sun: DirectionalLight3D
 var macro_noise: NoiseTexture2D
 var terrain_body: StaticBody3D
 var quality := 2
+var shadows_on := true   # SETTINGS hook: Settings > Graphics > Shadows off
 
 ## Time of day (0-24). set_time_of_day() moves toward the new hour smoothly;
 ## set_cycle() runs a slow day/night cycle.
@@ -269,7 +270,7 @@ func _apply_time(h: float) -> void:
 		sun.light_color = Color(0.62, 0.72, 1.0)
 		sun.light_energy = 0.75 * moon_e
 		sun.light_volumetric_fog_energy = 0.8
-	sun.shadow_enabled = sun.light_energy > 0.02
+	sun.shadow_enabled = sun.light_energy > 0.02 and shadows_on   # SETTINGS hook
 	# sky
 	_sky_mat.set_shader_parameter("day_mix", day)
 	_sky_mat.set_shader_parameter("pano_energy", 1.0)
