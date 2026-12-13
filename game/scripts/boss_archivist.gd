@@ -31,7 +31,6 @@ const MAX_COUNTERS := 3
 const STUDY_MIN := 0.6
 const DEFENSIVE := ["shield", "barrier", "heal", "buff"]
 const OfflineForgeS := preload("res://scripts/offline_forge.gd")
-const Rules := preload("res://scripts/spell_rules.gd")
 
 ## Tests: replaces the forge request: func(asked: Array) -> {spell, source} (may await).
 static var counter_hook := Callable()
