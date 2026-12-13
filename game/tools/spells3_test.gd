@@ -346,6 +346,7 @@ func _test_summons() -> void:
 	var W = g.spells.world
 	var foe := creature("wolf", ground(base.x, base.z - 10.0))
 	await wait(3)
+	hold_still(foe, 14.0)
 	stand(base, foe.center())
 	foe.apply_status({type = "poison", duration = 6.0, strength = 0.5}, null)
 	var ig0 := int(W.stats.get("ignite_burst", 0))
@@ -377,8 +378,9 @@ func _test_summons() -> void:
 	check("fire_allies_combo", int(W.stats.get("ignite_burst", 0)) > ig0, "ignite_burst %d" % (int(W.stats.get("ignite_burst", 0)) - ig0))
 	# lightning wraiths conduct through a wet foe
 	await clear_enemies()
-	var foe2 := creature("wolf", ground(base.x + 2.0, base.z - 10.0))
+	var foe2 := creature("wolf", ground(base.x - 2.0, base.z - 10.0))
 	await wait(3)
+	hold_still(foe2, 14.0)
 	var c0 := int(W.stats.get("conducted_hits", 0))
 	var sp2 := spell_of("lightning", [{"type": "summon", "kind": "creature", "creature": "wraith", "count": 2, "duration": 20, "at": "aim"}])
 	cast_from(g.player, sp2.effects[0], "lightning", g.player.eye(), ground(base.x, base.z - 7.0))
