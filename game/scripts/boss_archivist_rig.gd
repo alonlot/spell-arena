@@ -272,8 +272,8 @@ func _make_materials() -> void:
 		"a_trim": _mat("metal_plate", Color(1.0, 0.74, 0.36), 0.4, {world = true, metal = 0.9, rough = 0.6}),
 		"a_gold": _mat("metal_plate", Color(1.0, 0.78, 0.4), 0.3, {world = true, metal = 0.95, rough = 0.45}),
 		"a_mantle": _mat("velvet", Color(0.16, 0.12, 0.2), 0.5, {rim = 0.35}),
-		"a_parch": _mat("", Color(0.92, 0.84, 0.66), 0.8, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
-		"a_page": _mat("", Color(0.95, 0.88, 0.72), 0.35, {tex = PARCH}),
+		"a_parch": _mat("", Color(0.92, 0.84, 0.66), 1.6, {tex = PARCH, emit = INK, energy = 0.9, mode = 2, glyph = 1.4, pulse = 1.0}),
+		"a_page": _mat("", Color(0.86, 0.78, 0.62), 3.0, {tex = PARCH}),   # (one tile: its burnt border drew a grid)
 		"a_bone": _mat("white_plaster_rough_01", Color(0.8, 0.74, 0.62), 0.35, {world = true, rough = 0.95, rim = 0.25}),
 		"a_socket": _mat("", Color(0.01, 0.01, 0.012), 1.0, {rim = 0.0}),
 		"a_eye": _mat("", Color(0.6, 0.95, 1.0), 1.0, {emit = INK, energy = 9.0}),

@@ -74,7 +74,8 @@ func _aim_cam(side_deg: float, dist: float, h: float, look_h: float) -> void:
 		var turn := deg_to_rad(15.0 * ((k + 1) / 2) * (1 if k % 2 == 1 else -1))
 		var q := Vector3(base.x, fl, base.z) + dir.rotated(Vector3.UP, turn) * dist + Vector3(0, h, 0)
 		var clear := true
-		for tgt in [at, Vector3(base.x, fl + 1.0, base.z), Vector3(base.x, fl + 4.0, base.z)]:
+		var side := dir.rotated(Vector3.UP, turn).cross(Vector3.UP) * 1.6
+		for tgt in [at, Vector3(base.x, fl + 1.0, base.z), Vector3(base.x, fl + 4.0, base.z), at + side, at - side]:
 			var rq := PhysicsRayQueryParameters3D.create(q, tgt)
 			var hit := space.intersect_ray(rq)
 			if not hit.is_empty() and hit.collider != boss and hit.collider != Game.I.player \
