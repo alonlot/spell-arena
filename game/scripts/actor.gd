@@ -29,6 +29,7 @@ var hot_left := 0.0
 var hot_rate := 0.0
 var invuln := 0.0
 var swimming := false
+var ctf_carry := false     # CTF hook: carries a flag (ctf_flag.gd): 10 % slower, no blink
 var yaw := 0.0
 var _dot_acc := 0.0
 var _shield_fx: MeshInstance3D
@@ -77,6 +78,8 @@ func speed_mul() -> float:
 		m *= 0.65
 	if swimming:
 		m *= 0.55
+	if ctf_carry:
+		m *= Ctf.CARRY_SPEED   # CTF hook
 	return m
 
 

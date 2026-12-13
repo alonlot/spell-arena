@@ -417,6 +417,8 @@ func _process(dt: float) -> void:
 			wave_label.text = g.mp.score_line()
 		elif g.mode == "dungeon":
 			wave_label.text = _dungeon_line()
+		elif g.mode == "ctf":
+			wave_label.text = ""   # CTF hook: the CTF HUD shows the score
 		else:
 			wave_label.text = "Practice"
 		voice_label.text = g.mp.voice_chat.hud_bb()
@@ -716,6 +718,7 @@ func _world_to_map(p: Vector3, rect: Rect2, view_min: Vector2, view_size: float)
 func _draw_markers(c: Control, rect: Rect2, view_min: Vector2, view_size: float, big: bool) -> void:
 	var g := Game.I
 	_dungeon_markers(c, rect, view_min, view_size, big)
+	CtfHud.draw_map(c, rect, view_min, view_size, big)   # CTF hook: flags and stands
 	for pk in g.pickups:
 		var q := _world_to_map(pk.global_position, rect, view_min, view_size)
 		c.draw_circle(q, 4.0 if big else 3.0, Color(1.0, 0.85, 0.4))
@@ -838,9 +841,15 @@ func _build_menu() -> void:
 	b1.custom_minimum_size = Vector2(320, 54)
 	b1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_dungeon_menu_button(v)
-	var b2 := _button(v, "Practice Yard", func(): Game.I.start("practice"))
+	var prow := HBoxContainer.new()   # CTF hook: the practice row holds "Capture the flag vs a bot" too
+	prow.add_theme_constant_override("separation", 10)
+	v.add_child(prow)
+	var b2 := _button(prow, "Practice Yard", func(): Game.I.start("practice"))
 	b2.custom_minimum_size = Vector2(320, 54)
 	b2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var bc := _button(prow, "Capture the flag vs a bot", func(): Game.I.start("ctf"))
+	bc.name = "CaptureTheFlag"
+	bc.custom_minimum_size = Vector2(300, 54)
 	var bt := _button(v, "Tutorial", func(): Game.I.start_tutorial())
 	bt.custom_minimum_size = Vector2(320, 54)
 	bt.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -1308,6 +1317,8 @@ func lobby_refresh() -> void:
 		var team := "-"
 		if mp.mode == "pvp":
 			team = "Solo %d" % (ids.find(id) + 1)
+		elif mp.mode == "ctf":
+			team = Ctf.NAMES[maxi(0, Ctf.TEAM_IDS.find(mp.team_for(id)))]   # CTF hook
 		var ready := "host" if id == 1 else ("yes" if r.ready else "no")
 		var row := _lobby_row([String(r.name) + ("  (you)" if id == mp.my_id() else ""), "%d ms" % mp.ping_ms(id) if id != 1 else "-", team, ready])
 		if id != 1:
