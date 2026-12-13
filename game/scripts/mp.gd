@@ -1590,6 +1590,19 @@ func ecast(id: int, spell_json: String, origin: Vector3, dir: Vector3, point: Ve
 
 
 # ================================================================ enemies
+## BOSS: an event of a boss's brain for the clients (the Archivist's counter page, whom he reads or grabs).
+func send_boss_event(e: Enemy, what: String, data: String) -> void:
+	if active and is_host and e.net_id > 0:
+		_to_all(&"boss_event", [e.net_id, what, data])
+
+
+@rpc("authority", "call_remote", "reliable")
+func boss_event(id: int, what: String, data: String) -> void:
+	var ev = enemies.get(id)
+	if ev != null and is_instance_valid(ev) and ev.ai != null and ev.ai.has_method("net_event"):
+		ev.ai.net_event(what, data)
+
+
 ## Host: a new enemy appears; give it a number and tell everyone.
 func register_enemy(e: Enemy) -> void:
 	if not (active and is_host):
@@ -2281,6 +2294,8 @@ func relay_heard(rid: int, text: String, err: String) -> void:
 # ================================================================ spell trading (UX, see spell_trade.gd)
 ## Host: the last forged spell of each wizard, for torn pages.
 func _trade_cast(pid: int, spell: Dictionary) -> void:
+	if pid != 1:
+		BossLedger.note(pid, spell)   # BOSS: the Archivist reads what the joined wizards cast
 	var t: SpellTrade = get_node_or_null("Trade")
 	if t:
 		t.note_cast(pid, spell)

@@ -152,3 +152,56 @@ static func enchant(incantation: String) -> Dictionary:
 static func result(incantation: String, kind: String, why: String) -> Dictionary:
 	var sp := enchant(incantation) if kind == "enchant" else spell(incantation)
 	return {"spell": sp, "source": "fallback", "ms": 0, "error": why, "offline": true}
+
+
+# ---------------------------------------------------------------- BOSS: the Archivist's counter-spells
+## The element that answers an element (a water ward against fire, earth against lightning, ...).
+const COUNTER_ELEMENT := {"fire": "water", "ice": "fire", "lightning": "earth", "nature": "fire", "poison": "holy",
+	"shadow": "holy", "holy": "shadow", "water": "lightning", "earth": "wind", "wind": "ice", "void": "holy",
+	"blood": "holy", "arcane": "void", "chaos": "arcane"}
+const COUNTER_REMARK := {"fire": "Fire? I have read about fire. Chapter one.", "ice": "Cold hands, cold spells. Predictable.",
+	"lightning": "Loud. Bright. Footnoted.", "nature": "Weeds, in my library? No.", "shadow": "You hide in the margins. I read margins.",
+	"holy": "Light. How very bright of you.", "water": "Damp pages are a crime.", "earth": "Rocks. A classic. Like you.",
+	"wind": "Mind the papers.", "void": "Nothing. I have a whole shelf of it.", "blood": "Do not bleed on the books.",
+	"arcane": "Raw magic, no footnotes. Tsk.", "poison": "Poison is a short story.", "chaos": "Chaos has an index too."}
+
+
+## The offline answer to the spells a party casts most (when the spell server cannot write one):
+## by the first spell's kind (projectiles meet a reflecting shield, beams a slowing hush, zones a wind blast,
+## chains an earth wall, healing and shields a piercing bolt) in the element that beats its element.
+## spells: [{name, meaning, element, effects (summary text)}]. Same shape as a server answer.
+static func counter(spells: Array) -> Dictionary:
+	var first: Dictionary = spells[0] if not spells.is_empty() and spells[0] is Dictionary else {}
+	var el := String(first.get("element", "arcane")).to_lower()
+	var fx := String(first.get("effects", "")).to_lower()
+	var sp: Dictionary = first.get("spell", {}) if first.get("spell") is Dictionary else {}
+	var kind := ""
+	for e in sp.get("effects", []):
+		if e is Dictionary:
+			kind = String(e.get("type", ""))
+			break
+	if kind == "":
+		kind = fx.get_slice(" ", 0).get_slice("(", 0).strip_edges()
+	var ce: String = COUNTER_ELEMENT.get(el, "arcane")
+	var e := {}
+	match kind:
+		"projectile", "rain":
+			e = {"type": "shield", "amount": 45, "duration": 8, "reflect": true}
+		"beam":
+			e = {"type": "zone", "at": "aim", "radius": 5, "duration": 4, "dps": 6, "status": {"type": "slow", "duration": 2, "strength": 0.5}}
+		"zone", "explosion":
+			e = {"type": "explosion", "at": "self", "radius": 8, "damage": 10, "knockback": 22}
+		"chain":
+			e = {"type": "wall", "length": 7, "height": 3.5, "duration": 6}
+		"heal", "shield", "barrier", "buff", "support":
+			e = {"type": "projectile", "speed": 34, "size": 0.45, "damage": 16, "homing": 0.35, "status": {"type": "weaken", "duration": 3}}
+		"summon":
+			e = {"type": "explosion", "at": "self", "radius": 9, "damage": 14, "knockback": 18}
+		_:
+			e = {"type": "shield", "amount": 40, "duration": 7}
+	var nm := latin_name(ce, e)
+	var raw := {"name": nm, "meaning": latin_meaning(nm), "element": ce, "effects": [e],
+		"flavor": COUNTER_REMARK.get(el, "I have read this one.")}
+	var out: Dictionary = Rules.normalize_spell(raw)
+	out.counters = spells.map(func(s) -> String: return String(s.get("name", "")) if s is Dictionary else "")
+	return {"spell": out, "source": "fallback", "ms": 0, "offline": true}

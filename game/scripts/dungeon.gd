@@ -332,6 +332,7 @@ func _build(id: String, s: int, lvl: int) -> void:
 	boss_hp = 0.0
 	cleared = false
 	stats = {t0 = Time.get_ticks_msec(), kills = 0, chests = 0, loot = [], deaths = 0}
+	BossLedger.begin_run()   # BOSS: the Archivist answers the spells of this run
 	_make_env(d.theme)
 	print("dungeon: built %s seed %d level %d: %d rooms, %d corridors, %d traps in %d ms" % [id, s, lvl,
 		gen.rooms.size(), gen.cors.size(), gen.traps.size(), Time.get_ticks_msec() - t0])
@@ -713,6 +714,7 @@ func _activate(r: Dictionary) -> void:
 		var bk: String = d.boss
 		if active == "crypt" and cur_level % 2 == 0:
 			bk = "lich"
+		bk = ArchivistAI.dungeon_boss(active, cur_level, bk)   # BOSS: the Archivist (and -- --boss <kind>)
 		_spawn_boss(r, bk, tier, lvl)
 		waves[r.id] = []
 		return

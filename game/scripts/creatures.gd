@@ -8,8 +8,8 @@ class_name Creatures
 ## Unknown kinds fall back to a knight (Enemy.setup).
 
 const KINDS := ["skeleton", "skeleton_archer", "ghoul", "wraith", "giant_spider", "spiderling", "wolf", "golem", "slime",
-	"bat", "treant", "bone_lord", "spider_queen", "stone_colossus", "lich"]
-const BOSSES := ["bone_lord", "spider_queen", "stone_colossus", "lich"]
+	"bat", "treant", "bone_lord", "spider_queen", "stone_colossus", "lich", "archivist"]
+const BOSSES := ["bone_lord", "spider_queen", "stone_colossus", "lich", "archivist"]
 
 ## body: humanoid model name (Rig) or a procedural body (CreatureRig: spider, wolf, bat, slime).
 ## hp, speed (m/s), dmg (melee), reach (m), scale, radius, height (before scale), ai (behaviour), res (element ->
@@ -54,13 +54,17 @@ const DATA := {
 	"lich": {name = "Lich", body = "lich", hp = 700.0, speed = 4.4, dmg = 12.0, reach = 2.0, ai = "lich", scale = 1.3,
 		radius = 0.55, weapon = "staff", res = {"shadow": 0.1, "void": 0.3, "ice": 0.5, "poison": 0.0, "holy": 1.7, "fire": 1.3},
 		immune = ["poison", "freeze"], snd = "lich", boss = true},
+	# BOSS: a floating undead librarian-archmage who answers the party's favourite spells (ArchivistAI)
+	"archivist": {name = "The Archivist", body = "archivist", hp = 1000.0, speed = 2.4, dmg = 18.0, reach = 3.0, ai = "archivist",
+		scale = 1.0, radius = 1.1, height = 4.4, fly = 0.35, res = {"shadow": 0.5, "void": 0.6, "poison": 0.0, "holy": 1.4, "fire": 1.3},
+		immune = ["poison", "levitate", "blind"], snd = "bone", boss = true, heavy = true},
 }
 
 ## Spawn and death motes.
 const ORB := {
 	"skeleton": "6fe0ff", "skeleton_archer": "6fe0ff", "ghoul": "9adf3a", "wraith": "9fe6ff", "giant_spider": "9adf3a",
 	"spiderling": "9adf3a", "wolf": "c8b8a0", "golem": "ff9a40", "slime": "b8ff6a", "bat": "a08070", "treant": "c0e060",
-	"bone_lord": "ff4020", "spider_queen": "c0ff40", "stone_colossus": "ff9a40", "lich": "40ffb0",
+	"bone_lord": "ff4020", "spider_queen": "c0ff40", "stone_colossus": "ff9a40", "lich": "40ffb0", "archivist": "5fe8ff",
 }
 
 ## Element looks of slimes: variant -> [body color, glow color, status on hit].
