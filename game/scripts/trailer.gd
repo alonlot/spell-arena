@@ -339,8 +339,9 @@ func _shot_night() -> void:
 	_start("practice", "night")
 	_external(true)
 	var v := Vector3(TD.VILLAGE.x, 0, TD.VILLAGE.z)
-	var hp := _g(v.x - 6.0, v.z + 4.0)
-	_place(hp, _g(v.x + 4.0, v.z - 4.0, 1.0))
+	# a street spot with open ground for the wizard, the camera and the targets (no roof above any)
+	var hp := _open_spot(v, [Vector3(-5.0, 0, 6.0), Vector3(-2.5, 0, 7.5), Vector3(3.0, 0, -3.0), Vector3(3.0, 0, -4.0)])
+	_place(hp, _g(hp.x + 10.0, hp.z - 8.0, 1.0))
 	keys = [
 		[0.0, hp + Vector3(-5.0, 2.2, 6.0), hp + Vector3(2.0, 1.4, -3.0)],
 		[6.0, hp + Vector3(-2.5, 2.8, 7.5), hp + Vector3(3.0, 1.8, -4.0)],
@@ -348,6 +349,47 @@ func _shot_night() -> void:
 	_at(0.4, func(): _cast("lantern", hp + Vector3(3.0, 1.5, -3.0)))
 	_at(2.8, func(): _cast("emberBolt", hp + Vector3(9.0, 1.2, -8.0)))
 	_at(4.2, func(): _cast("spear", hp + Vector3(8.0, 1.4, -9.0)))
+
+
+## A point near center where the ground is open (no building or roof over it) at the point and at
+## each offset, and the camera offsets (the first two) see the point. For shots in the village.
+func _open_spot(center: Vector3, offs: Array) -> Vector3:
+	var space := Game.I.player.get_world_3d().direct_space_state
+	for r in [0.0, 6.0, 10.0, 14.0, 18.0, 24.0]:
+		for k in 16:
+			var a := k * TAU / 16.0
+			var x: float = center.x + cos(a) * r
+			var z: float = center.z + sin(a) * r
+			var ok := absf(_gy(x, z) - TD.height_at(x, z)) < 0.4
+			# the market stalls and the well (structures.gd) have roofs with no collision: keep the
+			# wizard, the targets and the camera's line of sight away from them
+			var pts: Array = [Vector2(x, z)]
+			for o in offs:
+				pts.append(Vector2(x + (o as Vector3).x, z + (o as Vector3).z))
+			for av in [Vector2(-6.0, 3.0), Vector2(5.0, 5.0), Vector2(0.0, -7.0), Vector2.ZERO]:
+				var c2 := Vector2(center.x, center.z) + (av as Vector2)
+				for pt in pts:
+					ok = ok and (pt as Vector2).distance_to(c2) > 3.8
+				for i in mini(2, offs.size()):
+					var seg := Geometry2D.get_closest_point_to_segment(c2, pts[0], pts[i + 1])
+					ok = ok and seg.distance_to(c2) > 3.0
+			for o in offs:
+				var ox: float = x + (o as Vector3).x
+				var oz: float = z + (o as Vector3).z
+				ok = ok and absf(_gy(ox, oz) - TD.height_at(ox, oz)) < 0.4
+			if not ok:
+				continue
+			var hp := _g(x, z)
+			for i in mini(2, offs.size()):
+				var c: Vector3 = hp + offs[i] + Vector3(0, 2.5, 0)
+				var q := PhysicsRayQueryParameters3D.create(c, hp + Vector3(0, 1.5, 0))
+				q.collision_mask = 1
+				ok = ok and space.intersect_ray(q).is_empty()
+			if ok:
+				print("TRAILER open spot r=%.0f a=%d at %s" % [r, k, hp])
+				return hp
+	print("TRAILER no open spot near %s" % center)
+	return _g(center.x - 6.0, center.z + 4.0)
 
 
 ## The crypt: torchlit halls and its monsters.
