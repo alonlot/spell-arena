@@ -105,6 +105,8 @@ func tick(dt: float) -> void:
 	rig.rotation.y = yaw
 	rig.scale = Vector3.ONE * size_scale
 	var hs := Vector2(_vel.x, _vel.z).length()
+	# the head (and while casting the upper body and the staff) follows where the player looks
+	rig.look_at_point = eye() + look_dir() * 12.0 if alive else Vector3.INF
 	rig.animate(dt, hs, alive, absf(_vel.y) < 1.5)
 	plate.position.y = height * size_scale + 0.6
 	var sh := "  ◈%d" % int(shield) if shield > 0.0 else ""

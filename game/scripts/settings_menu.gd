@@ -170,8 +170,8 @@ func _note(parent: Control, text: String) -> Label:
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(600, 0)
-	l.add_theme_font_size_override("font_size", 17)
-	l.modulate = Color(1, 1, 1, 0.65)
+	l.add_theme_font_size_override("font_size", 18)
+	l.modulate = Color(1, 1, 1, 0.75)
 	parent.add_child(l)
 	return l
 
@@ -348,6 +348,70 @@ func _audio_tab(t: VBoxContainer) -> void:
 		if not _refreshing:
 			Game.I.set_listen_mode("hands_free" if i == 0 else "hold"))
 	_row(t, "Spell pages", listen_opt)
+	_voice_rows(t)
+
+
+## Voice chat (voice_chat.gd keeps and saves these in [voicechat]; the pause menu has them too,
+## with a mute box per player).
+var voice_opt: OptionButton
+var voice_vol: HSlider
+var voice_mute_box: CheckButton
+var voice_hp_box: CheckButton
+
+
+func _voice_rows(t: VBoxContainer) -> void:
+	if Game.I.mp.get("voice_chat") == null:
+		return
+	_heading(t, "Voice chat")
+	_note(t, "Voices come from the wizards in network games: loud near, gone beyond about 40 m, muffled behind walls.")
+	voice_opt = OptionButton.new()
+	voice_opt.custom_minimum_size = Vector2(420, 40)
+	for k in ["Open mic (speak to talk)", "Push to talk (hold the talk key)", "Off"]:
+		voice_opt.add_item(k)
+	voice_opt.item_selected.connect(func(i: int):
+		if not _refreshing:
+			u._set_voice_mode(VoiceChat.MODES[i]))
+	_row(t, "Voice chat", voice_opt)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	voice_vol = HSlider.new()
+	voice_vol.min_value = 0.0
+	voice_vol.max_value = 1.5
+	voice_vol.step = 0.05
+	voice_vol.custom_minimum_size = Vector2(300, 32)
+	voice_vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(voice_vol)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(90, 0)
+	val.add_theme_font_size_override("font_size", 19)
+	h.add_child(val)
+	voice_vol.set_meta("value_label", val)
+	voice_vol.value_changed.connect(func(x: float):
+		val.text = "%d%%" % roundi(x * 100.0)
+		if not _refreshing:
+			Game.I.mp.voice_chat.set_volume(x))
+	_row(t, "Voice volume", h)
+	voice_mute_box = CheckButton.new()
+	voice_mute_box.toggled.connect(func(on: bool):
+		if not _refreshing:
+			Game.I.mp.voice_chat.set_muted(on))
+	_row(t, "Mute my microphone", voice_mute_box)
+	voice_hp_box = CheckButton.new()
+	voice_hp_box.toggled.connect(func(on: bool):
+		if not _refreshing:
+			Game.I.mp.voice_chat.set_headphones(on))
+	_row(t, "I use headphones (no echo guard)", voice_hp_box)
+
+
+func _voice_refresh() -> void:
+	var vc = Game.I.mp.get("voice_chat")
+	if vc == null or voice_opt == null:
+		return
+	voice_opt.select(VoiceChat.MODES.find(vc.mode))
+	voice_vol.set_value_no_signal(float(vc.volume))
+	(voice_vol.get_meta("value_label") as Label).text = "%d%%" % roundi(float(vc.volume) * 100.0)
+	voice_mute_box.set_pressed_no_signal(bool(vc.muted))
+	voice_hp_box.set_pressed_no_signal(bool(vc.headphones))
 
 
 func _access_tab(t: VBoxContainer) -> void:
@@ -458,6 +522,7 @@ func refresh() -> void:
 			(sl.get_meta("value_label") as Label).text = (sl.get_meta("fmt") as Callable).call(float(val))
 	if listen_opt:
 		listen_opt.select(0 if Game.I.listen_mode == "hands_free" else 1)
+	_voice_refresh()
 	var con := s.conflicts()
 	for a in key_rows:
 		var row: Dictionary = key_rows[a]

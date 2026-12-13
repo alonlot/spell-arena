@@ -133,6 +133,8 @@ var _sky_t := 0.0
 ## SHIP: a dedicated server (game --dedicated, see dedicated.gd): the host runs the match but is not a
 ## player (no entry in info, its own wizard is parked out of the game).
 var dedicated := false
+## Proximity voice chat (voice_chat.gd); its packets go on their own channel.
+var voice_chat: VoiceChat
 
 
 # ================================================================ Track
@@ -208,6 +210,9 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
 	_snap_clock = Track.new()
+	voice_chat = VoiceChat.new()
+	voice_chat.name = "VoiceChat"
+	add_child(voice_chat)
 
 
 func g() -> Game:

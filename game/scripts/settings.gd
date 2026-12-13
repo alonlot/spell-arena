@@ -88,6 +88,7 @@ const ACTIONS := [
 	["offer", "Offer the open page"], ["answer_yes", "Accept an offer"], ["answer_no", "Refuse an offer"],
 	["flask_hp", "Health flask"], ["flask_mana", "Mana flask"], ["scores", "Scores (hold)"],
 	["pause", "Menu"],
+	["voice_talk", "Voice chat: push to talk"], ["voice_mute", "Voice chat: mute my microphone"],
 	["look_left", "Look left (stick)"], ["look_right", "Look right (stick)"],
 	["look_up", "Look up (stick)"], ["look_down", "Look down (stick)"],
 ]
@@ -113,7 +114,8 @@ const KEY_NAMES := {"QuoteLeft": "`", "BracketLeft": "[", "BracketRight": "]", "
 	"Comma": ",", "Period": ".", "Slash": "/", "BackSlash": "\\", "Minus": "-", "Equal": "="}
 ## "[b]V[/b]"-style key names in the game's messages and the action each one stands for.
 const HINT_TOKENS := {"V": "ptt", "E": "take", "Tab": "book", "M": "map", "Enter": "type", "Q": "cast",
-	"T": "chat", "O": "offer", "Y": "answer_yes", "N": "answer_no", "F": "flask_hp", "G": "flask_mana", "Esc": "pause"}
+	"T": "chat", "O": "offer", "Y": "answer_yes", "N": "answer_no", "F": "flask_hp", "G": "flask_mana", "Esc": "pause",
+	"C": "voice_talk"}
 
 signal changed(key: String)
 
@@ -222,6 +224,9 @@ static func make(g: Node) -> GameSettings:
 func setup(g: Node) -> void:
 	game = g
 	_ensure_actions()
+	for a in labels.keys():
+		if not InputMap.has_action(a):
+			labels.erase(a)   # an action this build does not have (e.g. no voice chat)
 	for a in labels:
 		default_codes[a] = codes_of(a)
 	load_file()
@@ -817,9 +822,9 @@ func hint_text(use_pad: bool) -> String:
 		return "hold [b]%s[/b] speak a new spell · say a spell's name\n[b]%s / %s[/b] turn pages · [b]%s[/b] cast page\n[b]%s[/b] weapon · [b]%s[/b] take weapon · [b]%s[/b] jump\n[b]%s[/b] spellbook · [b]%s[/b] map · [b]%s[/b] menu\n[b]%s[/b] offer page · [b]%s[/b] sprint\n[i]\"enchant my sword with ...\"[/i] enchants a weapon" % [
 			L.call("ptt"), L.call("page_prev"), L.call("page_next"), L.call("cast"), L.call("attack"), L.call("take"),
 			L.call("jump"), L.call("book"), L.call("map"), L.call("pause"), L.call("offer"), L.call("sprint")]
-	return "[b]%s[/b] hold, speak a new spell · [b]%s[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / %s[/b] cast page · [b]1-6[/b] slots\n[b]%s[/b] take weapon · [b]%s[/b] spellbook · [b]%s[/b] map\n[b]%s[/b] chat · [b]%s[/b] offer page · hold [b]%s[/b] scores\n[i]\"enchant my sword with ...\"[/i] enchants a weapon" % [
+	return "[b]%s[/b] hold, speak a new spell · [b]%s[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / %s[/b] cast page · [b]1-6[/b] slots\n[b]%s[/b] take weapon · [b]%s[/b] spellbook · [b]%s[/b] map\n[b]%s[/b] chat · [b]%s[/b] offer page · hold [b]%s[/b] scores\n[b]%s[/b] talk · [b]%s[/b] mute mic (voice chat)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon" % [
 		L.call("ptt"), L.call("type"), L.call("cast"), L.call("take"), L.call("book"), L.call("map"),
-		L.call("chat"), L.call("offer"), L.call("scores")]
+		L.call("chat"), L.call("offer"), L.call("scores"), L.call("voice_talk"), L.call("voice_mute")]
 
 
 ## Shows the right key names on the HUD (after a rebind, or when the player switches to or from a gamepad).

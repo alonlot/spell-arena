@@ -93,8 +93,10 @@ void fragment() {
 	float fl = 1.0 + flicker * (0.35 * sin(TIME * 13.0 + UV.y * 9.0 + n * 6.0));
 	EMISSION = (c * pat * glow * fl + rim_color.rgb * f * rim * 0.6 + rim_color.rgb * edge * glow * 0.3);
 	// hot parts: fiery feather edges and tips, glowing joints
-	float hz = (mm_grad > 0.5) ? (1.4 * edge * smoothstep(0.35, 0.95, UV.y) + 1.8 * smoothstep(0.78, 1.0, UV.y)) : 1.6;
-	EMISSION += c * heat * hz * fl * (0.85 + 0.3 * n);
+	// feathers: only the vane edges burn (in the rim color, so dark tips still glow at the rim)
+	float hz = (mm_grad > 0.5) ? (1.7 * edge * smoothstep(0.3, 0.95, UV.y) + 0.5 * smoothstep(0.85, 1.0, UV.y)) : 1.6;
+	vec3 hcol = (mm_grad > 0.5) ? max(rim_color.rgb, c) : c;
+	EMISSION += hcol * heat * hz * fl * (0.85 + 0.3 * n);
 	%s
 }
 """ % [", depth_draw_always" if transparent else "",
@@ -231,9 +233,9 @@ static func horn(side: float, curl: float, l: float, r: float, c0: Color, c1: Co
 	for i in n:
 		var t := float(i) / (n - 1)
 		var a := t * curl
-		# out and up first, then back and around
-		var out := 0.25 * l * t + 0.1 * l * sin(a)
-		var p := Vector3(side * (0.05 + out), sin(a) * l * 0.42 + t * 0.12 * l, (1.0 - cos(a)) * l * 0.42)
+		# out first (past a hat's brim), up a little, then back and down around in a ram's curl
+		var out := 0.42 * l * pow(t, 0.85) + 0.08 * l * sin(a)
+		var p := Vector3(side * (0.07 + out), sin(a) * l * 0.3 + t * 0.06 * l, (1.0 - cos(a)) * l * 0.34)
 		pts.append(p)
 		# growth ridges, fading toward the smooth tip
 		var ridge := 1.0 + 0.07 * maxf(0.0, sin(t * 70.0)) * (1.0 - t)
@@ -245,8 +247,11 @@ static func horn(side: float, curl: float, l: float, r: float, c0: Color, c1: Co
 ## A wing that follows the morph every frame. "feather": layered feathers (primaries, secondaries, tertials,
 ## greater, median and lesser coverts, the alula), each a cambered, curved feather drawn as a multimesh
 ## instance, so a pose only moves ~90 transforms. "membrane": skin between fingers (ImmediateMesh).
-## The pose blends a folded rest (up and back, tips about mid-thigh) with flight (a glide, and the up and
-## down strokes of a flap, the hand lagging behind the arm). side 1 right, -1 left.
+## The arm is a bird's: shoulder, elbow, wrist and hand. At rest it folds in a Z against the back (the
+## wrist a little above the shoulder, the hand pointing down) and the feathers lie flat along the back,
+## tips about the calves. In flight it spreads (a glide, and the strokes of a flap: the upstroke bends
+## the wrist and sweeps the hand back, the downstroke spreads and the primaries fan out, the hand lagging
+## behind the arm). Colors: light coverts, flight feathers darkening to their tips. side 1 right, -1 left.
 class Wing:
 	var node := Node3D.new()
 	var mesh := ImmediateMesh.new()     # membrane wings
@@ -264,17 +269,26 @@ class Wing:
 	var bones: Array = []               # leading-edge arm segments
 	var feathers: Array = []            # [layer, t, length, width, lift, jitter] per instance
 	var cov_start := 0
+	var cols: Array = []                # [base, tip] per feather
+	var record := false                 # tools: keep the last pose's feather transforms in rec
+	var rec: Array = []
 	const L := [0.42, 0.58, 0.62]
 	## Joint positions (right wing, metres at span 1, from the shoulder; +X out, +Y up, +Z back) and the
 	## way the feathers trail at the shoulder, elbow, wrist and hand tip.
-	const REST := [Vector3(0.18, 0.3, 0.12), Vector3(0.34, 0.54, 0.26), Vector3(0.3, 0.2, 0.52),
-		Vector3(0.05, -0.85, 0.5), Vector3(-0.08, -0.8, 0.55), Vector3(-0.28, -0.75, 0.6), Vector3(-0.45, -0.62, 0.64)]
-	const GLIDE := [Vector3(0.42, 0.12, 0.06), Vector3(0.95, 0.22, 0.14), Vector3(1.45, 0.18, 0.3),
-		Vector3(0.0, -0.06, 1.0), Vector3(0.05, -0.06, 1.0), Vector3(0.25, -0.04, 1.0), Vector3(1.0, -0.02, 0.35)]
-	const UP := [Vector3(0.3, 0.38, 0.12), Vector3(0.55, 0.88, 0.24), Vector3(0.68, 1.4, 0.42),
-		Vector3(0.0, -0.25, 1.0), Vector3(0.05, -0.3, 1.0), Vector3(0.25, -0.35, 1.0), Vector3(0.5, 1.0, 0.6)]
-	const DOWN := [Vector3(0.4, -0.12, -0.06), Vector3(0.82, -0.45, -0.16), Vector3(1.16, -0.82, -0.12),
-		Vector3(0.0, 0.25, 1.0), Vector3(0.05, 0.3, 1.0), Vector3(0.25, 0.3, 1.0), Vector3(0.75, -0.6, 0.35)]
+	## [elbow, wrist, hand tip, then the trailing directions at the shoulder, elbow, wrist and tip, then the
+	## surface normal (the upper side) at the same four points]
+	const REST := [Vector3(0.12, -0.1, 0.12), Vector3(0.21, 0.22, 0.16), Vector3(0.06, -0.3, 0.24),
+		Vector3(-0.1, -1.0, 0.16), Vector3(-0.05, -1.0, 0.2), Vector3(-0.06, -1.0, 0.16), Vector3(-0.2, -1.0, 0.18),
+		Vector3(0.3, 0.0, 1.0), Vector3(0.35, 0.0, 1.0), Vector3(0.45, 0.05, 1.0), Vector3(0.2, 0.0, 1.0)]
+	const GLIDE := [Vector3(0.42, 0.1, 0.05), Vector3(0.92, 0.2, 0.12), Vector3(1.48, 0.16, 0.34),
+		Vector3(0.0, -0.06, 1.0), Vector3(0.05, -0.06, 1.0), Vector3(0.2, -0.04, 1.0), Vector3(0.95, -0.02, 0.4),
+		Vector3(-0.08, 1.0, 0.0), Vector3(-0.1, 1.0, 0.05), Vector3(-0.08, 1.0, 0.05), Vector3(-0.05, 1.0, 0.0)]
+	const UP := [Vector3(0.28, 0.36, 0.12), Vector3(0.5, 0.74, 0.24), Vector3(0.66, 1.02, 0.62),
+		Vector3(0.0, -0.2, 1.0), Vector3(0.05, -0.25, 1.0), Vector3(0.3, -0.3, 1.0), Vector3(0.7, 0.35, 0.8),
+		Vector3(-0.7, 0.7, 0.1), Vector3(-0.8, 0.6, 0.15), Vector3(-0.85, 0.5, 0.2), Vector3(-0.7, 0.5, 0.3)]
+	const DOWN := [Vector3(0.4, -0.1, -0.06), Vector3(0.86, -0.38, -0.14), Vector3(1.26, -0.7, -0.05),
+		Vector3(0.0, 0.2, 1.0), Vector3(0.05, 0.25, 1.0), Vector3(0.25, 0.25, 1.0), Vector3(0.85, -0.45, 0.35),
+		Vector3(0.3, 1.0, 0.05), Vector3(0.4, 0.9, 0.1), Vector3(0.5, 0.85, 0.1), Vector3(0.55, 0.8, 0.0)]
 
 	func _init(s: float, st: String, a: Color, b: Color, c: Color, mat: Material, sp: float) -> void:
 		side = s
@@ -296,8 +310,9 @@ class Wing:
 			var bm := MeshInstance3D.new()
 			var r0: float = [0.05, 0.036, 0.024][k] * span
 			var r1: float = [0.036, 0.024, 0.008][k] * span
+			var lead := c2.lerp(Color(1.0, 0.97, 0.9), 0.1)
 			bm.mesh = MorphParts.tube([Vector3.ZERO, Vector3(0, 0.5, 0), Vector3(0, 1.0, 0)], [r0, (r0 + r1) * 0.55, r1], 8,
-				c1.darkened(0.25), c1.darkened(0.1))
+				lead.darkened(0.15) if style != "membrane" else c1.darkened(0.25), lead if style != "membrane" else c1.darkened(0.1))
 			bm.material_override = mat
 			node.add_child(bm)
 			bones.append(bm)
@@ -321,7 +336,8 @@ class Wing:
 			feathers.append(["tert", lerpf(0.03, 0.17, i / 2.0), lerpf(0.4, 0.48, i / 2.0), 0.17, 0.0])
 		for i in 12:
 			var f := i / 11.0
-			feathers.append(["sec", lerpf(0.21, 0.6, f), lerpf(0.52, 0.6, f), 0.15, 0.003 * i])
+			# the trailing edge bows out a little between the body and the wrist
+			feathers.append(["sec", lerpf(0.21, 0.6, f), lerpf(0.5, 0.58, f) + 0.05 * sin(f * PI), 0.15, 0.003 * i])
 		for i in 10:
 			var f := i / 9.0
 			var ln := lerpf(0.62, 0.86, smoothstep(0.0, 0.75, f)) - 0.08 * smoothstep(0.8, 1.0, f)
@@ -355,24 +371,30 @@ class Wing:
 			var base: Color
 			var tip: Color
 			var h := heat
-			# rows read apart: dark small coverts, warmer greater coverts, bright flight feathers
+			# rows read apart like a bird's: light small coverts along the leading edge, warmer greater
+			# coverts, flight feathers in the main color darkening to near-black tips (the primaries most)
+			var lite := c2.lerp(Color(1.0, 0.97, 0.9), 0.18)
 			match lay:
 				"pri":
-					base = c1.darkened(0.2)
-					tip = c2.lerp(c3, 0.3)
+					base = c1.lerp(c2, 0.15)
+					tip = c1.darkened(0.68).lerp(c3.darkened(0.6), 0.15)
 				"sec", "tert":
-					base = c1.darkened(0.35 if lay == "tert" else 0.25)
-					tip = c1.lerp(c2, 0.7)
+					base = c1.lerp(c2, 0.3 if lay == "sec" else 0.45)
+					tip = c1.darkened(0.45 if lay == "sec" else 0.3)
 				"gc":
-					base = c1.darkened(0.5)
-					tip = c1.lerp(c2, 0.35)
+					base = c1.lerp(c2, 0.45)
+					tip = c1.lerp(c2, 0.7).darkened(0.12)
 				"mc":
-					base = c1.darkened(0.62)
-					tip = c1.darkened(0.15)
+					base = c2.lerp(c1, 0.3)
+					tip = lite.darkened(0.08)
 				_:
-					base = c1.darkened(0.72)
-					tip = c1.darkened(0.4)
+					base = lite.darkened(0.1)
+					tip = lite
+			# a little variety between neighbours (bars and odd feathers)
+			if lay in ["pri", "sec"] and i % 3 == 1:
+				tip = tip.darkened(0.15)
 			fe.append(j)
+			cols.append([Color(base.r * j, base.g * j, base.b * j), Color(minf(1.0, tip.r * j), minf(1.0, tip.g * j), minf(1.0, tip.b * j))])
 			var mm: MultiMesh = mm_flight if i < cov_start else mm_cov
 			var k := i if i < cov_start else i - cov_start
 			mm.set_instance_color(k, Color(base.r * j, base.g * j, base.b * j, 1.0))
@@ -402,6 +424,7 @@ class Wing:
 
 	var _heat_set := -1.0
 	var _fold := 1.0                    # 0 at rest: the inner flight feathers tuck under the primaries
+	var _nrm: Array = []                # the surface normal at the shoulder, elbow, wrist and tip
 
 	static func _mix(a: Array, b: Array, k: float) -> Array:
 		var out: Array = []
@@ -427,7 +450,7 @@ class Wing:
 		f1[2] = f2[2]
 		f1[6] = f2[6]
 		var rest: Array = REST.duplicate()
-		var br := sin(t * 1.7) * 0.025
+		var br := sin(t * 1.7) * 0.015
 		rest[1] = (rest[1] as Vector3) + Vector3(br * 0.5, br, -br * 0.5)
 		rest[2] = (rest[2] as Vector3) + Vector3(br, br * 0.4, 0.0)
 		var p: Array = _mix(rest, f1, open)
@@ -439,6 +462,9 @@ class Wing:
 		var tr: Array = []
 		for k in 4:
 			tr.append(((p[3 + k] as Vector3) * m).normalized())
+		_nrm.clear()
+		for k in 4:
+			_nrm.append(((p[7 + k] as Vector3) * Vector3(side, 1, 1)).normalized())
 		_fold = open
 		_draw(j0, j1, j2, j3, tr, t, beat * open)
 
@@ -464,7 +490,10 @@ class Wing:
 		var ta: Vector3 = tr[seg]
 		var tb: Vector3 = tr[seg + 1]
 		var along := (b - a).normalized()
-		return [a.lerp(b, u), ta.lerp(tb, u).normalized(), along]
+		var nn := Vector3.UP
+		if _nrm.size() == 4:
+			nn = (_nrm[seg] as Vector3).lerp(_nrm[seg + 1], u).normalized()
+		return [a.lerp(b, u), ta.lerp(tb, u).normalized(), along, nn]
 
 	func _draw(j0: Vector3, j1: Vector3, j2: Vector3, j3: Vector3, tr: Array, t: float, flying: float) -> void:
 		var js: Array = [j0, j1, j2, j3]
@@ -476,6 +505,8 @@ class Wing:
 			var d2 := (j3 - j2).normalized()
 			var w: Vector3 = tr[1]
 			var nrm := w.cross(d1).normalized() * side
+			if _nrm.size() == 4:
+				nrm = ((_nrm[1] as Vector3) + (_nrm[2] as Vector3)).normalized()
 			mesh.clear_surfaces()
 			mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			_membrane(j0, j1, j2, j3, d1, d2, (j1 - j0).normalized(), w, nrm, t)
@@ -485,6 +516,8 @@ class Wing:
 			_heat_set = heat
 			_apply_heat()
 		var hand := (j3 - j2).normalized()
+		if record:
+			rec.clear()
 		for i in feathers.size():
 			var fe: Array = feathers[i]
 			var lay: String = fe[0]
@@ -498,9 +531,11 @@ class Wing:
 			var back := 0.0
 			match lay:
 				"pri":
-					# the primaries fan from the trailing direction toward the hand
+					# the primaries fan from the trailing direction toward the hand, spreading like fingers
+					# in flight; folded they lie shorter, stacked under the secondaries
 					var f := clampf((ft - 0.64) / 0.35, 0.0, 1.0)
-					dir = dir.lerp(hand, 0.15 + 0.7 * f * f).normalized()
+					dir = dir.lerp(hand, (0.15 + 0.75 * f * f) * lerpf(0.35, 1.0, _fold)).normalized()
+					ln *= lerpf(0.95, 1.0, _fold)
 					back = 0.1
 				"sec", "tert":
 					back = 0.1
@@ -514,9 +549,13 @@ class Wing:
 				"alula":
 					var t2: Vector3 = tr[2]
 					dir = (along * 0.7 - t2 * 0.1 + hand * 0.2).normalized()
-			var nrm := dir.cross(along) * side
+			# the feather's upper side: from the wing's surface normal, kept square to the feather
+			var nrm: Vector3 = e[3]
+			nrm = nrm - dir * nrm.dot(dir)
 			if nrm.length_squared() < 1e-6:
-				nrm = Vector3.UP
+				nrm = dir.cross(along) * side
+			if nrm.length_squared() < 1e-6:
+				nrm = Vector3.BACK
 			nrm = nrm.normalized()
 			# flutter in flight: the outer feathers bend with the air
 			if flying > 0.01:
@@ -526,6 +565,8 @@ class Wing:
 			var z := (nrm - y * nrm.dot(y)).normalized()
 			var x := y.cross(z)
 			var tf := Transform3D(Basis(x * wd, y * ln, z * wd), base)
+			if record:
+				rec.append(tf)
 			if i < cov_start:
 				mm_flight.set_instance_transform(i, tf)
 				if lay == "pri" and ft > 0.8:
@@ -636,18 +677,19 @@ static func feather_mesh(narrow: float, share: float, covert: bool) -> ArrayMesh
 ## One tail segment along +Y (length l, radius r0 at the front to r1 at the back end): a chitin ring that
 ## swells to a flared rim and nests into the next one. Its cross-section is flattened, with a raised
 ## median keel and two side keels on the outer side (+Z, the top of the curl) and a flatter, lighter
-## inner side (-Z, the underside when the tail arches over the head). The front neck is a soft joint
-## membrane in the element color (vertex alpha < 1: it glows with the morph's heat).
+## inner side (-Z, the underside when the tail arches over the head). The front neck is a narrow, dark
+## joint membrane, so the segments read as separate beads; only the last joints (f > 0.7) keep a faint
+## glow (vertex alpha < 1), never a row of glowing rings.
 static func tail_segment(l: float, r0: float, r1: float, shell: Color, tintc: Color, f: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# [s along the segment, radius factor, membrane]
-	var prof := [[-0.12, 0.6, 1.0], [0.0, 0.68, 1.0], [0.04, 0.76, 0.6], [0.07, 0.9, 0.0], [0.16, 0.98, 0.0], [0.45, 1.04, 0.0],
-		[0.74, 1.1, 0.0], [0.9, 1.17, 0.0], [0.97, 1.15, 0.0], [1.0, 0.98, 0.0], [1.0, 0.8, 0.0]]
+	var prof := [[-0.12, 0.5, 1.0], [0.0, 0.56, 1.0], [0.04, 0.7, 0.5], [0.08, 0.9, 0.0], [0.18, 1.0, 0.0], [0.45, 1.06, 0.0],
+		[0.72, 1.14, 0.0], [0.88, 1.24, 0.0], [0.95, 1.24, 0.0], [0.99, 1.08, 0.0], [1.0, 0.8, 0.0]]
 	var segs := 18
 	var dark := shell.darkened(0.15)
 	var belly := shell.lerp(tintc, 0.55)
-	var mem := tintc.lerp(Color(1, 0.95, 0.85), 0.15)
+	var mem := shell.lerp(tintc, 0.35)
 	var nr := prof.size()
 	for i in nr:
 		var pr: Array = prof[i]
@@ -662,7 +704,7 @@ static func tail_segment(l: float, r0: float, r1: float, shell: Color, tintc: Co
 			var bump := 0.0
 			if memk < 0.5:
 				# keels: a median ridge on top, two on the flanks, rising toward the rim
-				var ridge := pow(maxf(0.0, cz), 14.0) * 0.16 + pow(maxf(0.0, cos(a - 1.05)), 30.0) * 0.08 + pow(maxf(0.0, cos(a + 1.05)), 30.0) * 0.08
+				var ridge := pow(maxf(0.0, cz), 14.0) * 0.24 + pow(maxf(0.0, cos(a - 1.05)), 30.0) * 0.12 + pow(maxf(0.0, cos(a + 1.05)), 30.0) * 0.12
 				bump = ridge * smoothstep(0.1, 0.8, sy)
 			var px := sx * r * 1.06 * (1.0 + bump * 0.3)
 			var pz := cz * rz * (1.0 + bump)
@@ -673,7 +715,7 @@ static func tail_segment(l: float, r0: float, r1: float, shell: Color, tintc: Co
 			var alpha := 1.0
 			if memk > 0.0:
 				col = col.lerp(mem, memk)
-				alpha = 1.0 - 0.4 * memk
+				alpha = 1.0 - 0.22 * memk * smoothstep(0.7, 0.9, f)
 			col.a = alpha
 			st.set_color(col)
 			st.set_uv(Vector2(float(k) / segs, clampf(sy, 0.0, 1.0)))
@@ -697,7 +739,7 @@ static func stinger(sc: float, shell: Color, tintc: Color, glow_c: Color, mat_sh
 	var bulb := MeshInstance3D.new()
 	var bp: Array = []
 	var br: Array = []
-	var prof := [[-0.03, 0.05], [0.0, 0.062], [0.04, 0.085], [0.1, 0.1], [0.16, 0.096], [0.22, 0.075], [0.27, 0.045], [0.3, 0.02]]
+	var prof := [[-0.03, 0.058], [0.0, 0.072], [0.05, 0.106], [0.12, 0.124], [0.19, 0.118], [0.25, 0.09], [0.3, 0.055], [0.33, 0.028]]
 	for pr in prof:
 		# the bulb sags to the underside (-Z) as it swells
 		bp.append(Vector3(0, float(pr[0]) * sc, -0.022 * sc * sin(clampf(float(pr[0]) / 0.3, 0.0, 1.0) * PI)))
@@ -709,17 +751,18 @@ static func stinger(sc: float, shell: Color, tintc: Color, glow_c: Color, mat_sh
 	var sting := MeshInstance3D.new()
 	var pts: Array = []
 	var rad: Array = []
-	var n := 12
-	var l := 0.3 * sc
+	var n := 14
+	var l := 0.42 * sc
 	for i in n:
 		var t := float(i) / (n - 1)
-		var a := t * 1.9
-		pts.append(Vector3(0, sin(a) / 1.9 * l, -(1.0 - cos(a)) / 1.9 * l))
-		rad.append(0.034 * sc * pow(1.0 - t, 0.75) + 0.0015)
+		var a := t * 2.25
+		pts.append(Vector3(0, sin(a) / 2.25 * l, -(1.0 - cos(a)) / 2.25 * l))
+		rad.append(0.046 * sc * pow(1.0 - t, 0.8) + 0.0015)
+	# dark at the root, the element's color only on the last third of the point
 	var sm := tube(pts, rad, 10, shell.darkened(0.2), glow_c, true, 0.85)
 	sting.mesh = sm
 	sting.material_override = mat_sting
-	sting.position = Vector3(0, 0.26 * sc, -0.03 * sc)
+	sting.position = Vector3(0, 0.29 * sc, -0.035 * sc)
 	sting.rotation.x = -0.35
 	h.add_child(sting)
 	var tip: Vector3 = sting.transform * (pts[n - 1] as Vector3)

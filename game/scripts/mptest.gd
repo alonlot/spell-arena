@@ -9,6 +9,12 @@ extends Node
 ## kinds on both sides: a barrier, a morph (wings, tail, horns, and a horn charge sent to the host),
 ## summoned creatures (made by the host, on the caster's team) and a decoy (run by the host, which sends it to
 ## the others: the client's copy must follow the host's state).
+## Voice chat: both sides talk through a made-up microphone (unless --fakemic is given) and drop
+## 10% of the voice packets that arrive (unless --voiceloss is given). Each side checks that the
+## other's voice arrives with a sane level, its 3D player sits at the speaker's head, the speaking
+## sign shows, and lost packets are filled. In co-op the client also walks to 5, 30 and 60 m from
+## the host: 5 m must be clearly louder than 30 m, and at 60 m the host stops sending the voice.
+## A third process "--mptest vlisten" (optional) checks the host relays one client's voice to another.
 ## Each side prints MPTEST lines, then "MPTEST <role> PASS" or "MPTEST <role> FAIL: ...".
 
 const CHEAT := {
@@ -50,6 +56,10 @@ var gone_t := -1.0
 var target: Actor = null
 var spot := Vector3.ZERO
 var rtt_seen := 0
+var vseen := {}         # voice chat: peer id -> what this side saw of that player's voice
+var vwalk := {}         # co-op client: gains at 5 / 30 / 60 m from the host
+var vlobby := false
+var _vbytes := {}
 
 
 func _ready() -> void:
@@ -63,6 +73,12 @@ func _ready() -> void:
 		Game.I.mp.version = "an-old-version"
 	if role in ["host", "client"]:
 		add_child(load("res://scripts/trade_mptest.gd").new())   # spell trading checks (UX)
+	if role in ["host", "client", "vlisten"]:
+		# voice chat: a made-up voice on each side (a different pitch), 10% of the packets lost
+		if not a.has("--fakemic"):
+			Game.I.voice.use_fake("speech:%d" % {"host": 110, "client": 190, "vlisten": 150}[role])
+		if not a.has("--voiceloss"):
+			Game.I.mp.voice_chat.loss = 0.1
 
 
 func _physics_process(dt: float) -> void:
@@ -75,9 +91,14 @@ func _physics_process(dt: float) -> void:
 			print("MPTEST %s match started: mode %s, %d players" % [role, mp.mode, mp.info.size()])
 		gt += dt
 		_watch_kinds(g)
+		_watch_voice(g, mp)
+	elif mp.phase == "lobby":
+		for sp in mp.voice_chat.speakers.values():
+			vlobby = vlobby or (sp.ok() and sp.flat and sp.stats.rx > 0)
 	match role:
 		"host": _host(dt, g, mp)
 		"client": _client(dt, g, mp)
+		"vlisten": _vlisten(g, mp)
 		"hostkick": _hostkick(g, mp)
 		_: _idle(g, mp)
 
@@ -247,6 +268,11 @@ func _host_report(mp: MP) -> void:
 	if not heard:
 		fails.append("chat")
 	print("MPTEST host rate limit drops: ", mp.diag.get("rate_drops", 0))
+	var cid := 0
+	for id in vseen:
+		if id != 1:
+			cid = id
+	fails.append_array(_voice_report("host", cid))
 	fails.append_array(_kinds_report("host", true))
 	fails.append_array(_trade_report())
 	print("MPTEST host %s" % ("PASS" if fails.is_empty() else "FAIL: " + ", ".join(fails)))
@@ -264,6 +290,8 @@ func _client(_dt: float, g: Game, mp: MP) -> void:
 			get_tree().quit()
 		return
 	var wait := 9.0 if mp.mode == "coop" else 3.0
+	if mp.mode == "coop" and gt < 8.5:
+		_voice_walk(g, mp)
 	if step < 2 and gt > 2.0:
 		step = 2
 		mp.say("hello from client")
@@ -339,6 +367,7 @@ func _client_report(mp: MP) -> void:
 		print("MPTEST client sees %s at %s, draw delay %d ms" % [rp.display_name, rp.global_position.snapped(Vector3.ONE * 0.1), int(rp.track.delay * 1000.0)])
 	if mp.rtt <= 0.0 or not mp._clock_ok:
 		fails.append("rtt")
+	fails.append_array(_voice_report("client", 1))
 	print("MPTEST client refused casts: ", mp.diag.get("denied", 0))
 	if int(mp.diag.get("denied", 0)) < 1:
 		fails.append("cooldown refusal")
@@ -434,3 +463,152 @@ func _kinds_report(side: String, host_side: bool) -> Array:
 func _trade_report() -> Array:
 	var tt := get_node_or_null("TradeTest")
 	return tt.report() if tt else []
+# ---------------------------------------------------------------- voice chat
+func _watch_voice(g: Game, mp: MP) -> void:
+	var vc: VoiceChat = mp.voice_chat
+	for id in vc.speakers:
+		var sp: VoiceChat.Speaker = vc.speakers[id]
+		var v: Dictionary = vseen.get(id, {badge = false, pos_err = 0.0, heard_3d = false})
+		if sp.badge != null and is_instance_valid(sp.badge) and sp.badge.visible:
+			v.badge = true
+		v.stats = sp.stats.duplicate()   # kept after the player leaves
+		var rp = mp.peers.get(id)
+		if sp.ok() and not sp.flat and rp != null and is_instance_valid(rp):
+			v.heard_3d = true
+			v.pos_err = maxf(float(v.pos_err), (sp.node as Node3D).global_position.distance_to(rp.eye()))
+		vseen[id] = v
+
+
+## Co-op client: stand 5, 30 and 60 m from the host's wizard (in an open direction) and note
+## how loud its voice is, and whether the host still sends it.
+func _voice_walk(g: Game, mp: MP) -> void:
+	var vc: VoiceChat = mp.voice_chat
+	# bandwidth: 1.0 .. 2.9 s muted (everything but voice), then talking
+	if gt > 1.0 and not vwalk.has("base_t"):
+		vwalk.base_t = gt
+		vc.muted = true
+		_vbytes_pop(mp)
+	if gt > 2.9 and vc.muted and not vwalk.has("base"):
+		vwalk.base = _vbytes_pop(mp) / (gt - float(vwalk.base_t))
+		vc.muted = false
+	var h = mp.peers.get(1)
+	if h == null or not is_instance_valid(h) or gt < 3.0:
+		return
+	if not vwalk.has("dir"):
+		var best := Vector3.RIGHT
+		var bd := -1.0
+		for k in 8:
+			var d := Vector3(cos(k * TAU / 8.0), 0, sin(k * TAU / 8.0))
+			var q := PhysicsRayQueryParameters3D.create(h.eye(), h.eye() + d * 62.0, 1)
+			var hit := g.player.get_world_3d().direct_space_state.intersect_ray(q)
+			var free: float = 62.0 if hit.is_empty() else (h.eye() as Vector3).distance_to(hit.position)
+			if free > bd:
+				bd = free
+				best = d
+		vwalk.dir = best
+		vwalk.center = h.global_position
+		vwalk.t0 = gt
+		vwalk.sent0 = vc.diag.sent
+		_vbytes_pop(mp)
+	var dist := 5.0 if gt < 4.5 else (30.0 if gt < 6.0 else (60.0 if gt < 7.8 else 5.0))
+	var p: Vector3 = vwalk.center + vwalk.dir * dist
+	p.y = TD.height_at(p.x, p.z) + 0.1
+	g.player.global_position = p
+	g.player.velocity = Vector3.ZERO
+	var sp: VoiceChat.Speaker = vc.speakers.get(1)
+	if sp == null:
+		return
+	var key := "%dm" % int(dist)
+	if (gt > 4.1 and gt < 4.5) or (gt > 5.6 and gt < 6.0) or (gt > 7.2 and gt < 7.8):
+		vwalk[key] = sp.gain
+		vwalk[key + "_blocked"] = bool(sp.get_meta("blocked", false))
+	if gt > 6.6 and not vwalk.has("rx60_a"):
+		vwalk.rx60_a = sp.stats.rx
+	if gt > 7.7 and not vwalk.has("rx60_b"):
+		vwalk.rx60_b = sp.stats.rx
+	if gt > 8.4 and not vwalk.has("talk"):
+		var secs := gt - float(vwalk.t0)
+		vwalk.talk = _vbytes_pop(mp) / secs
+		vwalk.pps = (vc.diag.sent - int(vwalk.sent0)) / secs
+
+
+## Bytes this computer sent since the last call (all traffic, from ENet).
+func _vbytes_pop(mp: MP) -> int:
+	var ep := mp.multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if ep == null or ep.host == null:
+		return 0
+	return ep.host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+
+
+func _voice_report(side: String, id: int) -> Array:
+	var fails := []
+	var mp: MP = Game.I.mp
+	var vc: VoiceChat = mp.voice_chat
+	var v: Dictionary = vseen.get(id, {})
+	var d := vc.diag
+	var frames := maxi(1, int(d.cpu_frames))
+	print("MPTEST %s voice: sent %d frames (%d bytes), got %d, relayed %d, not relayed (too far) %d, bad %d, rate drops %d, lost on purpose %d; voice chat cost %.3f ms per frame (max %.2f ms)" % [
+		side, d.sent, d.sent_bytes, d.got, d.relayed, d.relay_culled, d.bad, d.rate_drops, d.lost_sim, d.cpu_us / 1000.0 / frames, d.cpu_max_us / 1000.0])
+	if not v.has("stats"):
+		print("MPTEST %s voice: nothing heard from peer %d" % [side, id])
+		return ["voice heard"]
+	var st: Dictionary = v.stats
+	var lvl: float = st.level_sum / maxf(1.0, st.level_n)
+	print("MPTEST %s voice of peer %d: %d packets, mean level %.3f, lost %d (filled %d), played %d, dropped late %d, stops %d (ran dry %d), culled %d; speaking sign %s, 3D at the head (worst %.2f m off) %s, flat in the lobby %s" % [
+		side, id, st.rx, lvl, st.lost, st.filled, st.pushed, st.dropped, st.ends, st.underruns, st.culled, v.get("badge", false), float(v.get("pos_err", -1.0)), v.get("heard_3d", false), vlobby])
+	if st.rx < 100:
+		fails.append("voice frames")
+	if lvl < 0.01 or lvl > 0.5:
+		fails.append("voice level")
+	if not v.get("badge", false):
+		fails.append("voice speaking sign")
+	if not v.get("heard_3d", false) or float(v.get("pos_err", 9.0)) > 0.05:
+		fails.append("voice 3D place")
+	if st.filled < 1 or st.pushed < (st.rx - st.culled) * 0.8:
+		fails.append("voice loss fill")
+	if int(d.bad) > 0:
+		fails.append("voice bad packets")
+	if side == "host" and int(d.relayed) < 50:
+		fails.append("voice relay")
+	if mp.mode == "coop" and side == "host" and int(d.relay_culled) < 1:
+		fails.append("voice relay culled when far")
+	if mp.mode == "coop" and side == "client":
+		var g5: float = vwalk.get("5m", 0.0)
+		var g30: float = vwalk.get("30m", 0.0)
+		var g60: float = vwalk.get("60m", -1.0)
+		var grow: int = int(vwalk.get("rx60_b", 0)) - int(vwalk.get("rx60_a", 0))
+		print("MPTEST client voice of the host by distance: 5 m %.2f (%s), 30 m %.2f (%s), 60 m %.2f; packets that still came at 60 m: %d" % [
+			g5, "behind a wall" if vwalk.get("5m_blocked", false) else "clear", g30, "behind a wall" if vwalk.get("30m_blocked", false) else "clear", g60, grow])
+		if not (g5 > g30 * 2.0 and g30 > 0.0):
+			fails.append("voice louder near")
+		if g60 != 0.0 or grow > 3:
+			fails.append("voice silent far")
+		var base: float = vwalk.get("base", 0.0)
+		var talk: float = vwalk.get("talk", 0.0)
+		var pps: float = vwalk.get("pps", 0.0)
+		if pps > 0.0:
+			print("MPTEST client upload: %.1f kbit/s muted, %.1f kbit/s talking (%.0f voice packets/s, open mic): voice costs %.1f kbit/s, %.0f bytes per packet on the wire (%d of voice data)" % [
+				base * 8.0 / 1000.0, talk * 8.0 / 1000.0, pps, (talk - base) * 8.0 / 1000.0, (talk - base) / pps, VoiceCodec.PACKET])
+	return fails
+
+
+## "--mptest vlisten": a second guest; it must hear the first guest's voice through the host.
+func _vlisten(g: Game, mp: MP) -> void:
+	if mp.phase == "lobby" and step == 0 and t > 1.0:
+		step = 1
+		mp.set_ready(true)
+	if gt > 14.0 and step < 2:
+		step = 2
+		var fails := []
+		var got := false
+		for id in mp.voice_chat.speakers:
+			var sp: VoiceChat.Speaker = mp.voice_chat.speakers[id]
+			print("MPTEST vlisten hears peer %d: %d packets, mean level %.3f, culled %d" % [id, sp.stats.rx, sp.stats.level_sum / maxf(1.0, sp.stats.level_n), sp.stats.culled])
+			got = got or (id != 1 and sp.stats.rx > 20)
+		if not got:
+			fails.append("relayed voice of the other guest")
+		print("MPTEST vlisten %s" % ("PASS" if fails.is_empty() else "FAIL: " + ", ".join(fails)))
+		get_tree().quit()
+	if t > 120.0:
+		print("MPTEST vlisten FAIL: timeout")
+		get_tree().quit()

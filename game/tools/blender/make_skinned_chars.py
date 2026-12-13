@@ -39,6 +39,8 @@ PREVIEW = {
     'c_burlap': ('burlap', (0.7, 0.6, 0.4), 0.9, 0.0), 'c_straw': ('thatch_roof_angled', (0.85, 0.72, 0.4), 0.9, 0.0),
     'c_rope': (None, (0.55, 0.45, 0.3), 0.9, 0.0), 'c_thread': (None, (0.08, 0.06, 0.05), 0.9, 0.0),
     'c_gem': (None, (0.4, 0.8, 1.0), 0.1, 0.0), 'c_fur': ('wool', (0.45, 0.38, 0.3), 1.0, 0.0),
+    'c_face': (None, (0.73, 0.5, 0.38), 0.6, 0.0), 'c_sclera': (None, (0.8, 0.76, 0.7), 0.25, 0.0),
+    'c_beard_white': (None, (0.8, 0.79, 0.76), 0.9, 0.0), 'c_beard_dark': (None, (0.24, 0.17, 0.12), 0.9, 0.0),
 }
 _mats = {}
 
@@ -590,6 +592,289 @@ def build_sleeve(base, side, x0, x1, n, flare, trim, mat_main, mat_trim, off=0.0
     return pc
 
 
+# ---------------------------------------------------------------- faces (wizards)
+# A sculpted head replaces the mannequin's smooth one: brow ridge, eye sockets with eyeballs and lids,
+# cheekbones, a nose with wings, a muzzle and a chin. The front takes the painted face texture
+# (c_face, tools/make_face_textures.py) by a planar projection; the back of the head is plain skin.
+FACE_W, FACE_TOP, FACE_H = 0.22, 1.84, 0.32      # keep in step with tools/make_face_textures.py
+HC = Vector((0.0, 0.0, 1.70))
+EYE_X, EYE_Z = 0.033, 1.700
+SCLERA_UV = (0.032, 0.968)      # the white patch of the face texture (top left corner)
+
+
+def _sst(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def _g(x, z, cx, cz, rx, rz):
+    return math.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2))
+
+
+def head_point(th, ph):
+    """The head surface. th: 0 = front (-Y), + toward +X; ph: -pi/2 (under the jaw) .. pi/2 (crown)."""
+    s, c = math.sin(th), math.cos(th)
+    cp, sp = math.cos(ph), math.sin(ph)
+    n = 2.5 if c > 0 else 2.0                      # a flatter, broader front
+    sx = math.copysign(abs(s) ** (2 / n), s)
+    sy = math.copysign(abs(c) ** (2 / n), c)
+    rx = 0.08
+    ry = 0.1 if c > 0 else 0.112
+    rz = 0.13 if sp > 0 else 0.14
+    # a fuller lower face at the front (jaw and chin), so the chin does not recede into the neck
+    cpy = cp ** (1.0 - 0.55 * max(0.0, c) ** 1.5) if sp < 0 else cp
+    x, y, z = cp * sx * rx, -cpy * sy * ry, HC.z + sp * rz
+    # the jaw narrows to the chin; the back of the skull tucks in above the neck
+    t = _sst(1.69, 1.575, z)
+    x *= 1.0 - 0.36 * t
+    if y > 0:
+        y *= 1.0 - 0.45 * t
+        y += 0.012 * _sst(1.66, 1.78, z)          # the back of the skull
+    front = max(0.0, c) ** 1.5
+    # features push forward (-Y)
+    d = 0.0
+    d += 0.008 * math.exp(-((z - 1.722) / 0.008) ** 2) * math.exp(-(x / 0.056) ** 4)          # brow ridge
+    d -= 0.015 * (_g(x, z, EYE_X, EYE_Z, 0.017, 0.012) + _g(x, z, -EYE_X, EYE_Z, 0.017, 0.012))   # sockets
+    d += 0.006 * (_g(x, z, 0.047, 1.671, 0.016, 0.012) + _g(x, z, -0.047, 1.671, 0.016, 0.012))  # cheekbones
+    d += 0.009 * _g(x, z, 0.0, 1.626, 0.027, 0.02)                                              # muzzle
+    d += 0.011 * _g(x, z, 0.0, 1.586, 0.02, 0.014)                                              # chin
+    d -= 0.004 * (_g(x, z, 0.07, 1.71, 0.012, 0.025) + _g(x, z, -0.07, 1.71, 0.012, 0.025))     # temples
+    y -= d * front
+    return Vector((HC.x + x, HC.y + y, z))
+
+
+def face_uv(p):
+    return (0.5 + p.x / FACE_W, 1.0 - (FACE_TOP - p.z) / FACE_H)
+
+
+def set_face_uv(pc):
+    pc.uv = [[face_uv(pc.v[i]) for i in f] for f in pc.f]
+
+
+def build_head(skin='c_skin', face='c_face'):
+    """The head as a grid (denser around the face). Returns (piece, BVH of the surface)."""
+    pc = Piece('head', HC.copy())
+    nu, nv = 34, 26
+    grid = []
+    for i in range(nv + 1):
+        u = -1 + 2 * i / nv
+        ph = math.pi / 2 * (0.55 * u + 0.45 * u ** 3)
+        ph = max(-math.pi / 2 * 0.999, min(math.pi / 2 * 0.999, ph))
+        row = []
+        for j in range(nu):
+            s = -1 + 2 * j / nu
+            th = math.pi * (0.42 * s + 0.58 * s ** 3)
+            row.append(pc.add_v(head_point(th, ph)))
+        grid.append(row)
+    top = pc.add_v(head_point(0, math.pi / 2))
+    bot = pc.add_v(head_point(0, -math.pi / 2))
+    for i in range(nv):
+        for j in range(nu):
+            j2 = (j + 1) % nu
+            q = [grid[i][j], grid[i][j2], grid[i + 1][j2], grid[i + 1][j]]
+            cy = sum(pc.v[k].y for k in q) / 4
+            pc.face(q, [(0, 0)] * 4, face if cy < HC.y - 0.035 else skin)
+    for j in range(nu):
+        j2 = (j + 1) % nu
+        pc.face([grid[nv][j], grid[nv][j2], top], [(0, 0)] * 3, skin)
+        pc.face([grid[0][j2], grid[0][j], bot], [(0, 0)] * 3, skin)
+    set_face_uv(pc)
+    pc.orient()
+    bvh = BVHTree.FromPolygons([tuple(p) for p in pc.v], pc.f)
+    rigid(pc, {'Head': 1.0})
+    return pc, bvh
+
+
+def surf_y(bvh, x, z):
+    """The face surface (y) at x, z seen from the front."""
+    hit = bvh.ray_cast(Vector((x, -0.4, z)), Vector((0, 1, 0)))
+    return hit[0].y if hit[0] is not None else HC.y - 0.09
+
+
+def surf_r(bvh, th, z):
+    """The head's radius from the vertical axis in direction th at height z (0 past the head)."""
+    d = Vector((math.sin(th), -math.cos(th), 0))
+    o = Vector((HC.x, HC.y, z)) + d * 0.4
+    hit = bvh.ray_cast(o, -d)
+    if hit[0] is None:
+        return 0.0
+    return (hit[0] - Vector((HC.x, HC.y, z))).length
+
+
+def build_nose(bvh):
+    pc = Piece('nose', Vector((0, 0.05, 1.67)))
+    # [z, half width, how far it stands out of the face]
+    prof = [(1.718, 0.007, 0.0), (1.705, 0.0075, 0.006), (1.69, 0.008, 0.012), (1.675, 0.009, 0.019),
+            (1.662, 0.011, 0.026), (1.653, 0.0135, 0.03), (1.646, 0.016, 0.024), (1.641, 0.017, 0.012), (1.638, 0.016, 0.0)]
+    rings = []
+    na = 9
+    for z, w, pr in prof:
+        ring = []
+        for k in range(na):
+            a = -1 + 2 * k / (na - 1)
+            x = a * w * (1.0 + (0.5 if z < 1.65 else 0.0) * (1 - abs(a)) * 0)
+            bulge = (1 - a * a) ** 0.55
+            y = surf_y(bvh, x, z) + 0.002 - pr * bulge
+            ring.append(Vector((x, y, z)))
+        rings.append(ring)
+    pc.loft(rings, lambda i, j: 'c_face', closed=False)
+    # the nose wings (alae): two small round lobes at the base
+    for s in (1, -1):
+        x = s * 0.0135
+        al = sphere_piece('ala', (x, surf_y(bvh, x, 1.647) - 0.006, 1.647), (0.0065, 0.007, 0.0055), 'c_face', 8, 6)
+        set_face_uv(al)
+        rigid(al, {'Head': 1.0})
+        yield al
+    set_face_uv(pc)
+    rigid(pc, {'Head': 1.0})
+    yield pc
+
+
+def build_eyes(bvh, brow_mat, bushy=1.0):
+    out = []
+    for s in (1, -1):
+        ex = s * EYE_X
+        ys = surf_y(bvh, ex, EYE_Z)
+        r = 0.0125
+        c = Vector((ex, ys + r - 0.0035, EYE_Z))
+        # the white of the eye: a patch in the corner of the face texture (one material less to draw)
+        ball = sphere_piece('eyeball', c, (r, r, r), 'c_face', 10, 7)
+        ball.uv = [[SCLERA_UV for _ in f] for f in ball.f]
+        iris = sphere_piece('iris', c + Vector((0, -r * 0.93, -0.0005)), (0.0058, 0.0016, 0.0058), 'c_eye', 10, 5)
+        # heavy upper lids (the face texture's lash line runs along their edge) and a thin lower lid
+        lid = sphere_piece('lid', c + Vector((0, -0.0005, 0.0)), (r * 1.1, r * 1.12, r * 1.08), 'c_face', 14, 8,
+                           keep=lambda d: d.z > 0.22 and d.y < 0.3)
+        low = sphere_piece('lid_low', c + Vector((0, -0.0003, 0.0)), (r * 1.06, r * 1.08, r * 1.04), 'c_face', 14, 8,
+                           keep=lambda d: d.z < -0.62 and d.y < 0.2)
+        for pc in (lid, low):
+            set_face_uv(pc)
+        # a bushy brow: a tuft swept up and out
+        brow = Piece('brow', None)
+        rows = []
+        nb = 7
+        for k in range(nb):
+            t = k / (nb - 1)
+            x = s * (0.012 + 0.05 * t)
+            z = 1.7205 + 0.006 * math.sin(t * math.pi * 0.9) + 0.006 * bushy * t * t
+            y = surf_y(bvh, x, z) - 0.002
+            h = (0.0045 + 0.004 * math.sin(t * math.pi)) * bushy
+            th = 0.006 * bushy * (1 - 0.5 * t)
+            rows.append([Vector((x, y + 0.001, z - h * 0.6)), Vector((x, y - th, z + h * 0.2)),
+                         Vector((x + s * 0.004 * t * bushy, y - th * 0.4, z + h * (1.0 + 0.5 * t))), Vector((x, y + 0.002, z + h * 0.6))])
+        if s < 0:
+            rows = [list(reversed(r_)) for r_ in rows]
+        brow.loft(rows, lambda i, j: brow_mat, closed=True)
+        brow.ref = Vector((ex, ys + 0.03, 1.72))
+        for pc in (ball, iris, lid, low, brow):
+            rigid(pc, {'Head': 1.0})
+            out.append(pc)
+    return out
+
+
+def build_beard(bvh, m, length=0.27, width=1.0, fork=0.0, chest=None):
+    """A beard apart from the face: it starts under the lower lip and on the jaw (sideburns up to the
+    cheekbones), stands off the skin, and hangs over the chest in locks; plus a drooping moustache."""
+    out = []
+    nc = 25
+    amax = math.radians(102)
+    ths = [amax * (-1 + 2 * j / (nc - 1)) for j in range(nc)]
+    nf = 7                 # rows on the face
+    nh = 11                # hanging rows
+    rows = []
+    zb = 1.562
+    for k in range(nf):
+        t = k / (nf - 1)
+        row = []
+        for th in ths:
+            a = abs(th) / amax
+            zt = 1.607 + 0.05 * _sst(0.12, 0.55, a) + 0.02 * _sst(0.6, 1.0, a)
+            z = zt + (zb - zt) * t
+            r = max(surf_r(bvh, th, z), surf_r(bvh, th, max(z, 1.588)) * 0.95)
+            off = 0.004 + 0.022 * t ** 0.8 + 0.004 * (1 - a)
+            lock = 1.0 + 0.06 * math.sin(th * 9.0 + k) * t
+            rr = (r + off) * lock
+            row.append(Vector((HC.x + math.sin(th) * rr, HC.y - math.cos(th) * rr, z)))
+        rows.append(row)
+    chin = rows[-1]
+    cy = min(p.y for p in chin)
+    for h in range(1, nh + 1):
+        t = h / nh
+        z = zb - length * t
+        w = (0.078 * (1 - t) ** 0.8 + 0.012) * width
+        dpt = 0.044 * (1 - 0.55 * t) + 0.012
+        # the beard falls over the mantle: its front stays a little in front of the mantle's
+        front = cy - 0.012
+        if chest is not None:
+            hit = chest.ray_cast(Vector((0, -0.5, z)), Vector((0, 1, 0)))
+            if hit[0] is not None:
+                front = min(front, hit[0].y - 0.024 - 0.008 * t)
+        yc = front + dpt
+        row = []
+        for j, th in enumerate(ths):
+            a = th / amax
+            al = a * math.radians(165)
+            wav = 1.0 + (0.12 * math.sin(a * 13 + h * 0.8) + 0.05 * math.sin(a * 23 - h * 1.3)) * (0.4 + t)
+            px = math.sin(al) * w * wav
+            if fork > 0 and t > 0.55:
+                px += math.copysign(fork * 0.03 * (t - 0.55), a) if abs(a) > 0.05 else 0
+            py = yc - math.cos(al) * dpt * wav
+            k2 = _sst(0.0, 0.14, t)       # blend from the chin ring into the hanging shape
+            p = chin[j].lerp(Vector((px, py, z)), k2)
+            p.z = z - (0.035 * (1 - abs(a)) ** 2 * t if fork == 0 else 0.0)   # a point at the front
+            row.append(p)
+        rows.append(row)
+    bd = Piece('beard', None)
+    bd.loft(rows, lambda i, j: m, closed=False)
+    bd.ref = Vector((0, 0.06, 1.5))
+    rigid(bd, {'Head': 1.0})
+    # the tip swings a little with the neck rather than poking through the chest
+    for i, p in enumerate(bd.v):
+        k = _sst(1.55, 1.38, p.z)
+        bd.w[i] = {'Head': 1.0 - 0.5 * k, 'neck_01': 0.3 * k, 'spine_03': 0.2 * k}
+    out.append(bd)
+    # moustache: two drooping, tapering locks from under the nose
+    for s in (1, -1):
+        mo = Piece('moustache', None)
+        pts = []
+        npt = 8
+        for k in range(npt):
+            t = k / (npt - 1)
+            x = s * (0.004 + 0.03 * t ** 0.8 + 0.004 * t ** 3)
+            z = 1.634 - 0.006 * t - 0.042 * t ** 2.0
+            y = surf_y(bvh, x, max(z, 1.60)) - 0.007 - 0.004 * math.sin(t * math.pi)
+            pts.append((Vector((x, y, z)), (0.0085 * (1 - t) ** 0.6 + 0.0018) * width ** 0.5))
+        rings = []
+        for k, (p, r) in enumerate(pts):
+            nxt = pts[min(k + 1, npt - 1)][0] - pts[max(k - 1, 0)][0]
+            tan = nxt.normalized()
+            side = tan.cross(Vector((0, 1, 0))).normalized()
+            up = side.cross(tan).normalized()
+            rings.append([p + (side * math.cos(a) * 1.3 + up * math.sin(a) * 0.8) * r for a in np.linspace(0, TAU, 8, endpoint=False)])
+        mo.loft(rings, lambda i, j: m)
+        mo.ref = 'center'
+        rigid(mo, {'Head': 1.0})
+        out.append(mo)
+    return out
+
+
+def build_face(P, beard_m, beard_len=0.27, brow_bushy=1.0, fork=0.0, beard=True, chest_pieces=()):
+    chest = None
+    if chest_pieces:
+        vs, fs = [], []
+        for pc in chest_pieces:
+            o = len(vs)
+            vs += [tuple(p) for p in pc.v]
+            fs += [[o + i for i in f] for f in pc.f]
+        chest = BVHTree.FromPolygons(vs, fs)
+    head, bvh = build_head()
+    P.append(head)
+    P.extend(build_nose(bvh))
+    P.extend(build_eyes(bvh, beard_m, brow_bushy))
+    if beard:
+        P.extend(build_beard(bvh, beard_m, beard_len, 1.0, fork, chest))
+    return bvh
+
+
 # ---------------------------------------------------------------- knight
 def build_knight():
     base = Base()
@@ -650,38 +935,46 @@ def build_knight():
     weights_from_body(base, belt, 2)
     weights_from_body(base, bk, 0)
     P += [belt, bk]
-    # helmet: sugarloaf great helm with an eye slit and a brass cross, rigid on the head
+    # helmet: sugarloaf great helm with a keel down the face, two deep eye slits either side of the
+    # brass cross (dark inside, so they read as eyes from afar), a brow flange and breathing holes
     head = base.pts(('Head', 'neck'), 1.5, 2.0)
-    zs = [1.48, 1.52, 1.56, 1.60, 1.64, 1.675, 1.69, 1.705, 1.72, 1.735, 1.76, 1.79, 1.82, 1.845, 1.865, 1.88]
+    zs = [1.48, 1.52, 1.56, 1.60, 1.64, 1.672, 1.686, 1.689, 1.691, 1.722, 1.724, 1.727, 1.733, 1.76, 1.79, 1.82, 1.845, 1.865, 1.88]
+    SL0, SL1 = 1.689, 1.724          # the slit band
     hc = (head[:, 0].mean(), head[:, 1].mean())
+    hn = 48
     rings = []
-    rtop = None
+
+    def eye_slit(a):
+        return math.cos(a) > 0.3 and abs(math.sin(a)) > 0.1
+
     for z in zs:
         zq = min(z, 1.80)
-        c, ang, r = ring_fit(head, zq, n, dz=0.03, center=hc, minr=0.07)
+        c, ang, r = ring_fit(head, zq, hn, dz=0.03, center=hc, minr=0.07)
         r = np.maximum(r + 0.035, 0.125)
         if z < 1.56:
             r = r + (1.56 - z) * 0.35
         if z > 1.80:
             k = (z - 1.80) / 0.085
             r = r * math.sqrt(max(0.0, 1 - k * k)) * (1 - 0.15 * k) + 0.004
-        slit = abs(z - 1.705) < 0.005
         ring = []
         for a, rr in zip(ang, r):
-            front = math.cos(a) > 0.3
-            if slit and front:
-                rr -= 0.012
+            fr = max(0.0, math.cos(a))
+            rr += 0.014 * fr ** 12 * (1.0 if z < 1.80 else max(0.0, 1 - (z - 1.80) / 0.06))     # the keel
+            if SL0 + 0.001 < z < SL1 - 0.001 and eye_slit(a):
+                rr -= 0.022                       # deep slit
+            if abs(z - 1.727) < 0.002 and math.cos(a) > 0.25:
+                rr += 0.007                       # brow flange over the slits
             ring.append(Vector((hc[0] + math.sin(a) * rr, hc[1] - math.cos(a) * rr, z)))
         rings.append(ring)
     helm = Piece('helm')
 
     def helm_mat(i, j):
-        a = TAU * (j + 0.5) / n
+        a = TAU * (j + 0.5) / hn
         z = (zs[i] + zs[i + 1]) / 2
         front = math.cos(a)
-        if 1.69 <= z <= 1.72 and front > 0.3:
+        if SL0 - 0.0025 <= z <= SL1 + 0.0025 and front > 0.25 and abs(math.sin(a)) > 0.07:
             return 'c_visor'
-        if (abs(math.sin(a)) < 0.06 and front > 0 and z < 1.85 and not (1.69 <= z <= 1.72)) or 1.735 <= z <= 1.76:
+        if (abs(math.sin(a)) < 0.08 and front > 0 and z < 1.85) or 1.733 <= z <= 1.76:
             return 'c_brass'
         if i == 0:
             return 'c_brass'
@@ -690,6 +983,31 @@ def build_knight():
     helm.cap(ids[-1], (hc[0], hc[1], 1.885), 'c_steel', flip=True)
     rigid(helm, {'Head': 1.0})
     P.append(helm)
+    # breathing holes: dark crosses on both cheeks of the face plate
+    holes = Piece('holes', None)
+    ring_r = {}
+
+    def helm_pt(a, z, out=0.0):
+        i = max(k for k in range(len(zs)) if zs[k] <= z)
+        i = min(i, len(zs) - 2)
+        t = (z - zs[i]) / (zs[i + 1] - zs[i])
+        j = int(round(a / TAU * hn)) % hn
+        p = rings[i][j].lerp(rings[i + 1][j], t)
+        d = Vector((p.x - hc[0], p.y - hc[1], 0)).normalized()
+        return p + d * out, d
+    for s in (1, -1):
+        for zr in (1.585, 1.61, 1.635):
+            for ac in (0.42, 0.62):
+                p, d = helm_pt(s * ac, zr, 0.0015)
+                up = Vector((0, 0, 1))
+                side = up.cross(d).normalized()
+                h = 0.006
+                q = [holes.add_v(p - side * h - up * h), holes.add_v(p + side * h - up * h),
+                     holes.add_v(p + side * h + up * h), holes.add_v(p - side * h + up * h)]
+                holes.face(q, [(0, 0), (1, 0), (1, 1), (0, 1)], 'c_visor')
+    holes.ref = Vector((hc[0], hc[1], 1.62))
+    rigid(holes, {'Head': 1.0})
+    P.append(holes)
     # crest plume on top (team colour)
     pl = Piece('plume', 'center')
     prs = []
@@ -800,7 +1118,7 @@ def build_wizard(name='wizard', archmage=False, hat=True):
     robe_m = 'c_robe'
     trim_m = 'c_robe_trim'
     # robe: one loft from the neck to the hem, fitted to the trunk, then a flared skirt with folds
-    zs = [1.56, 1.53, 1.49, 1.44, 1.38, 1.31, 1.23, 1.15, 1.08, 1.02, 0.96, 0.88, 0.78, 0.66, 0.54, 0.42, 0.30, 0.19, 0.10, 0.045]
+    zs = [1.525, 1.505, 1.48, 1.44, 1.38, 1.31, 1.23, 1.15, 1.08, 1.02, 0.96, 0.88, 0.78, 0.66, 0.54, 0.42, 0.30, 0.19, 0.10, 0.045]
 
     def off(z, a):
         return 0.03 + (0.012 if z > 1.3 else 0.0)
@@ -865,7 +1183,7 @@ def build_wizard(name='wizard', archmage=False, hat=True):
         return q
 
     def hood_keep(d):
-        face = d.y < -0.45 and d.z > -0.75 and d.z < 0.62 and abs(d.x) < 0.8
+        face = d.y < -0.45 and d.z < 0.62 and abs(d.x) < 0.8 + 0.12 * max(0.0, -d.z)   # open under the chin for the beard
         return not face and d.z > -0.8
     hood = sphere_piece('hood', hc + Vector((0, 0.012, 0.005)), hr, lambda d: robe_m, 20, 14, hood_keep, hood_push)
     rigid(hood, {'Head': 0.85, 'neck_01': 0.15})
@@ -890,61 +1208,48 @@ def build_wizard(name='wizard', archmage=False, hat=True):
             a = TAU * j / n
             r = 1.0 / math.sqrt((math.sin(a) / rx) ** 2 + (math.cos(a) / ry) ** 2)
             zz = z - (0.03 * (0.5 + 0.5 * math.cos(a * 8)) if k == len(mz) - 1 else 0.0) + 0.05 * t * abs(math.sin(a)) ** 2
+            zz -= 0.07 * (1 - t) * max(0.0, math.cos(a)) ** 4      # a low front so the beard falls free
             ring.append(Vector((math.sin(a) * r, 0.01 - math.cos(a) * r, zz)))
         mr.append(ring)
     hem_m = 'c_fur' if archmage else trim_m
     mant.loft(mr, lambda i, j: hem_m if i >= len(mz) - (3 if archmage else 2) else robe_m)
     weights_from_body(base, mant, 6)
     P.append(mant)
-    # beard and glowing eyes
-    beard = Piece('beard')
-    br = []
-    nk = 10
-    blen = 0.34 if archmage else 0.27
-    for k in range(nk):
-        t = k / (nk - 1)
-        z = hc.z - 0.05 - blen * t
-        w = 0.06 * (1 - t) ** 0.75 + 0.007 + 0.01 * math.sin(t * math.pi)
-        d = 0.038 * (1 - 0.65 * t) + 0.008
-        y = hc.y - hr.y * 0.6 - 0.055 * math.sin(t * math.pi * 0.6)
-        ring = []
-        for j in range(16):
-            a = TAU * j / 16
-            wav = 1.0 + (0.1 * math.sin(a * 7 + k * 0.9) + 0.05 * math.sin(a * 11 - k * 1.7)) * (0.3 + t)
-            ring.append(Vector((hc.x + math.sin(a) * w * wav, y + 0.015 - math.cos(a) * d * wav, z)))
-        br.append(ring)
-    ids = beard.loft(br, lambda i, j: 'c_beard')
-    beard.cap(ids[-1], (hc.x, br[-1][0].y + 0.01, br[-1][0].z - 0.03), 'c_beard')
-    beard.cap(ids[0], (hc.x, br[0][0].y + 0.02, br[0][0].z + 0.01), 'c_beard')
-    rigid(beard, {'Head': 1.0})
-    P.append(beard)
-    yf = hc.y - hr.y + 0.05          # the front of the face
-    for s in (1, -1):
-        eye = sphere_piece('eye', (hc.x + s * 0.034, yf - 0.013, hc.z - 0.005), (0.009, 0.005, 0.006), 'c_eye', 8, 5)
-        brow = sphere_piece('brow', (hc.x + s * 0.037, yf - 0.014, hc.z + 0.017), (0.026, 0.013, 0.009), 'c_beard', 8, 5)
-        mous = sphere_piece('moustache', (hc.x + s * 0.03, yf - 0.03, hc.z - 0.055), (0.036, 0.017, 0.013), 'c_beard', 8, 5)
-        for pc in (eye, brow, mous):
-            rigid(pc, {'Head': 1.0})
-            P.append(pc)
-    nose = sphere_piece('nose', (hc.x, yf - 0.018, hc.z - 0.03), (0.013, 0.02, 0.027), 'c_skin', 8, 6)
-    rigid(nose, {'Head': 1.0})
-    P.append(nose)
+    # the face: sculpted head, eyes, brows, nose; a beard apart from the skin, grey, white or dark brown
+    beard_m = 'c_beard_white' if archmage else ('c_beard' if hat else 'c_beard_dark')
+    build_face(P, beard_m, 0.34 if archmage else (0.27 if hat else 0.2), 1.2 if archmage else 1.0, 0.0,
+               chest_pieces=[pc for pc in P if pc.name in ('mantle', 'robe', 'hood')])
     if not archmage and hat:
-        # wide-brimmed pointed hat over the hood
+        # wide-brimmed pointed hat over the hood: a crumpled cone whose tip bends back and droops, a band,
+        # a floppy brim that dips at the back and sides and waves at the edge
         hat = Piece('hat')
         top = hc.z + hr.z * 0.3
         hrs = []
-        for k in range(10):
-            t = k / 9
-            r = 0.16 * (1 - t) ** 1.15 + 0.004
-            z = top + 0.36 * t
-            off_y = 0.11 * t * t
-            hrs.append([Vector((hc.x + math.sin(a) * r, hc.y + off_y - math.cos(a) * r, z)) for a in np.linspace(0, TAU, 20, endpoint=False)])
-        ids = hat.loft(hrs, lambda i, j: 'c_robe_trim' if i == 1 else 'c_hat')
+        nk, na = 15, 24
+        for k in range(nk):
+            t = k / (nk - 1)
+            r = 0.158 * (1 - t) ** 1.05 + 0.003
+            bend = max(0.0, t - 0.45) / 0.55
+            z = top + 0.41 * t - 0.12 * bend ** 2
+            off_y = 0.05 * t * t + 0.2 * bend ** 2.2
+            ring = []
+            for a in np.linspace(0, TAU, na, endpoint=False):
+                cr = 1.0 + (0.06 * math.sin(5 * a + 7 * t) + 0.03 * math.sin(9 * a - 4 * t)) * min(1.0, t * 2.5) * (1 - t)
+                ring.append(Vector((hc.x + math.sin(a) * r * cr, hc.y + off_y - math.cos(a) * r * cr, z)))
+            hrs.append(ring)
+        ids = hat.loft(hrs, lambda i, j: 'c_robe_trim' if i in (1, 2) else 'c_hat')
         hat.cap(ids[-1], hrs[-1][0], 'c_hat', flip=True)
         brim = []
-        for r, dz in ((0.16, 0.0), (0.23, -0.012), (0.29, -0.03), (0.33, -0.05)):
-            brim.append([Vector((hc.x + math.sin(a) * r * 1.05, hc.y - math.cos(a) * r, top + dz + 0.02 * math.cos(a))) for a in np.linspace(0, TAU, 20, endpoint=False)])
+        for u in np.linspace(0.0, 1.0, 6):
+            r = 0.158 + 0.175 * u
+            ring = []
+            for a in np.linspace(0, TAU, 32, endpoint=False):
+                # droops at the back and the sides, the front edge kept level so the eyes show
+                fr = max(0.0, math.cos(a))
+                dz = -0.04 * u * u * (1 - fr) - 0.05 * u ** 2.5 * max(0.0, -math.cos(a)) ** 2 + 0.01 * u * u * fr ** 2
+                dz += 0.012 * u * u * math.sin(4 * a + 0.7) + 0.006 * u * math.sin(7 * a + 2.0)
+                ring.append(Vector((hc.x + math.sin(a) * r * 1.04, hc.y - math.cos(a) * r, top + 0.004 + dz)))
+            brim.append(ring)
         hat.loft(brim, lambda i, j: 'c_hat')
         rigid(hat, {'Head': 1.0})
         P.append(hat)
@@ -972,7 +1277,9 @@ def build_wizard(name='wizard', archmage=False, hat=True):
         d = max(set(doms), key=doms.count)
         if d.startswith(('pelvis', 'spine', 'clavicle', 'upperarm')):
             return None
-        if d in ('Head', 'neck_01'):
+        if d == 'Head':
+            return None          # replaced by the sculpted head
+        if d == 'neck_01':
             return 'c_skin' if zc > 1.55 else None
         if d.startswith(FINGERS) or d.startswith('hand'):
             return 'c_skin'
