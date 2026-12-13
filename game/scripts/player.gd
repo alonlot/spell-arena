@@ -659,7 +659,13 @@ func show_page(spell: Dictionary, index: int, total: int, listen := "hands_free"
 	else:
 		var col := Color(String(spell.get("colors", ["#6a2a10"])[0]))
 		tx.title = String(spell.get("name", ""))
-		tx.title_col = Color(col.r * 0.55, col.g * 0.55, col.b * 0.55).lerp(Color(0.25, 0.12, 0.05), 0.35)
+		var tc := Color(col.r * 0.55, col.g * 0.55, col.b * 0.55).lerp(Color(0.25, 0.12, 0.05), 0.35)
+		# a light element (holy gold, frost white) gave a pale title that vanished on a sunlit page:
+		# keep the hue, cap the brightness near the dark red of the Spell Creator title
+		var lum := tc.r * 0.299 + tc.g * 0.587 + tc.b * 0.114
+		if lum > 0.17:
+			tc = Color(tc.r * 0.17 / lum, tc.g * 0.17 / lum, tc.b * 0.17 / lum)
+		tx.title_col = tc
 		var meaning := String(spell.get("meaning", ""))
 		if meaning == "":
 			meaning = String(spell.get("incantation", "")).left(40)
