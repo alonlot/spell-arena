@@ -82,6 +82,9 @@ func _ready() -> void:
 	light = OmniLight3D.new()
 	light.omni_range = 2.5
 	light.light_energy = 0.0
+	# it lights the world around the wizard, not the hand-held book: on the white pages it made a glare
+	# that the bloom spread over the thin ink
+	light.light_cull_mask &= ~Player.FP_LAYER
 	light.shadow_enabled = false
 	light.visible = false
 	add_child(light)
