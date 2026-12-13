@@ -32,6 +32,7 @@ var book_read := 0.0      # seconds left of lifting the book to read a page just
 var read_k := 0.0
 var weave_color := Color(0, 0, 0, 0)
 var fov_kick := 0.0           # degrees added to the view (blink, big blasts)
+var base_fov := 78.0          # SETTINGS hook: field of view (Settings > Controls)
 var cast_anim := 0.0          # 1 at the moment of a cast, falls to 0
 var land_dip := 0.0
 var _air_vy := 0.0
@@ -705,7 +706,7 @@ func _view(dt: float) -> void:
 			_step_t = 1.0
 			Game.I.audio.sfx("step", global_position, 0.25, randf_range(0.9, 1.1))
 	var sprinting := hs > WALK + 1.0
-	camera.fov = lerpf(camera.fov, 78.0 + (6.0 if sprinting else 0.0) + fov_kick - ch * 4.0, minf(1.0, dt * (8.0 if fov_kick < 0.5 else 20.0)))
+	camera.fov = lerpf(camera.fov, base_fov + (6.0 if sprinting else 0.0) + fov_kick - ch * 4.0, minf(1.0, dt * (8.0 if fov_kick < 0.5 else 20.0)))
 	# right hand: rest -> wind-up -> strike -> rest
 	var d: Dictionary = Weapons.DATA[weapon.type]
 	var rest_p := Vector3(0.3, -0.3, -0.5)

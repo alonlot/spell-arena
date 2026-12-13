@@ -78,6 +78,7 @@ var tutorial: Tutorial = null
 ## Tests: replaces the call to the spell forge. Callable(words) -> Dictionary like /api/spell's answer.
 var forge_hook := Callable()
 var _cast_via := ""
+var settings: GameSettings      # SETTINGS hook: settings menu, gamepad, subtitles (scripts/settings.gd)
 
 
 func _init() -> void:
@@ -139,6 +140,7 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	_setup_input()
 	forge_fx = BookForge.new()
 	forge_fx.setup(player, player._book)
+	settings = GameSettings.make(self)   # SETTINGS hook
 	to_menu()
 	load_book()
 	_offer_tutorial.call_deferred()
@@ -700,6 +702,7 @@ func heard_words(text: String) -> Dictionary:
 		ui.ptt_idle_later(2.5)
 		return {}
 	var sp: Dictionary = pages[m.index]
+	mp.send_words(text)   # SETTINGS hook: subtitles for the others
 	show_page(m.index + 1, m.index + 1 != page)
 	ui.ptt("ok", "» \"%s\" → ✦ [b]%s[/b]" % [text, sp.name])
 	ui.ptt_idle_later(2.5)
@@ -782,6 +785,8 @@ func on_spoken(text: String, via := "words") -> void:
 		ui.ptt("bad", "No words heard. Hold [b]V[/b] while you speak.")
 		audio.play("fizzle", player.hand_pos())
 		return
+	if via == "voice":
+		mp.send_words(words)   # SETTINGS hook: subtitles for the others
 	if _enchant_re.search(words):
 		await forge_enchant(words, key)
 		return
@@ -966,7 +971,7 @@ func toggle_map() -> void:
 # ---------------------------------------------------------------- input
 ## Menu keys come first, so a focused list or button in the book cannot eat Tab or Esc.
 func _input(ev: InputEvent) -> void:
-	if typing or not ev is InputEventKey:
+	if typing or not (ev is InputEventKey or ev is InputEventJoypadButton or ev is InputEventAction):   # SETTINGS hook: gamepad too
 		return
 	var handled := true
 	if ev.is_action_pressed("pause"):
@@ -994,7 +999,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if typing:
 		return
 	if ev is InputEventMouseMotion and state == "playing" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.look(ev.relative.x, ev.relative.y, sens)
+		player.look(ev.relative.x, ev.relative.y * GameSettings.mouse_y, sens)   # SETTINGS hook: invert Y
 		return
 	if state == "lobby" and ev.is_action_pressed("type"):
 		ui.lobby_focus_chat()
