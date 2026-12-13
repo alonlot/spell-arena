@@ -172,7 +172,8 @@ var _book_open_v := 0.0
 var _turn := -1.0              # page turn 0..1 (-1 none)
 var _turn_dir := 1.0           # 1 forward (right to left), -1 back
 var _page_idx := -1
-var _pending := {}             # page texts waiting for the turning leaf
+var _pending := {}             # unused (kept for older code): page texts now change at once
+var _hide_left := false         # while a leaf turns: the side it will land on stays hidden until it lands
 var _thumb_lift := 0.0
 var _death_t := -1.0
 var _grab := false
@@ -659,14 +660,28 @@ func show_page(spell: Dictionary, index: int, total: int, listen := "hands_free"
 		# the left one when the leaf lands); back: the other way round
 		_turn_dir = 1.0 if index > _page_idx else -1.0
 		_turn = 0.0
-		_pending = tx
 		_thumb_lift = 1.0
-		_apply_page(tx, _turn_dir < 0.0, _turn_dir > 0.0)
+		# the texts change at once (other code reads them); the side under the landing leaf stays hidden
+		_hide_left = _turn_dir > 0.0
+		_page_fade(0.0)
+		_apply_page(tx, true, true)
 	else:
-		_pending = {}
 		_turn = -1.0
+		_page_fade(1.0)
 		_apply_page(tx, true, true)
 	_page_idx = index
+
+
+## Shows (1) or hides (0) the page texts on the side the turning leaf lands on.
+func _page_fade(k: float) -> void:
+	var hidden: Array = [_page_title, _page_left] if _hide_left else [_page_right, _page_foot]
+	var shown: Array = [_page_right, _page_foot] if _hide_left else [_page_title, _page_left]
+	for l in hidden:
+		if l:
+			(l as GeometryInstance3D).transparency = 1.0 - k
+	for l in shown:
+		if l:
+			(l as GeometryInstance3D).transparency = 0.0
 
 
 ## Puts page texts on the left and/or right page.
@@ -1279,9 +1294,7 @@ func _update_rig(dt: float, ch: float) -> void:
 		_leaf.visible = true
 		_leaf_mat.set_shader_parameter("turn", tv)
 		_leaf_mat.set_shader_parameter("bend", 0.9 * sin(PI * e) * _turn_dir)
-		if tt > 0.55 and not _pending.is_empty():
-			_apply_page(_pending, _turn_dir > 0.0, _turn_dir < 0.0)
-			_pending = {}
+		_page_fade(clampf((tt - 0.6) / 0.25, 0.0, 1.0))
 		if _turn >= 1.0:
 			_turn = -1.0
 			_leaf.visible = false
