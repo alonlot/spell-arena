@@ -532,6 +532,8 @@ func _mat(name: String) -> Material:
 			if name == "smolder":
 				m.emission_enabled = true
 				m.emission_texture = _ember_tex()
+				# multiply: the default (add) lit the whole trunk orange, not just the seams
+				m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 				m.emission = Color(1.0, 0.35, 0.06)
 				m.emission_energy_multiplier = 1.3
 	_mats[name] = m

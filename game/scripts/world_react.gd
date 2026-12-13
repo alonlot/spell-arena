@@ -563,7 +563,7 @@ func pop(p: Vector3, text: String, color := Color(-1, 0, 0), net := true) -> voi
 	l.modulate = color.lerp(Color.WHITE, 0.15)
 	l.outline_modulate = Color(0.05, 0.03, 0.02, 1)
 	add_child(l)
-	l.global_position = p + Vector3(0, 0.8, 0)    # above the name tag and health bar
+	l.global_position = p + Vector3(0, 1.4, 0)    # above the name tag and health bar
 	_pops.append({label = l, t = 0.0})
 
 
