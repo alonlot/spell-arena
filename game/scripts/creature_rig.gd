@@ -7,11 +7,13 @@ extends Rig
 ##           howl, leap, death roll (wolf.glb)
 ##   bat     a skinned bat with membrane wings that flap, glide and fold (bat.glb)
 ##   slime   a jelly blob (refracting shader) that squashes, stretches and wobbles on a spring
+##   spirit  a floating wisp (SPELLS3): a bright core in a glowing shell, a flame-like tail, motes circling it;
+##           spirit_colors(c1, c2) paints it in a spell's element
 ## Owners drive it like a Rig: animate(dt, speed, active, on_floor), play_clip(clip, full, length) with the
 ## clips bite, web, spit, roar, howl, leap_start, leap_land, squash, land (others play as a generic
 ## lunge), force_base ("leap_air" = in a leap), hit(), push(), dead_t, look_at_point, tip_pos() (the mouth).
 
-const BODIES := ["spider", "wolf", "bat", "slime"]
+const BODIES := ["spider", "wolf", "bat", "slime", "spirit"]
 const MODEL := "res://assets/models/chars/%s.glb"
 
 ## {kind, elite, boss} from the spawn options: picks colors and variants.
@@ -74,8 +76,12 @@ func _build() -> void:
 			_build_skinned()
 		"slime":
 			_build_slime()
+		"spirit":
+			_build_spirit()
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if kind != "slime" or mi != _blob:
+		if kind == "spirit":
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif kind != "slime" or mi != _blob:
 			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_meshes.append(mi)
 
@@ -615,6 +621,109 @@ func _splat(force: float) -> void:
 	_sq_v += force
 
 
+# ---------------------------------------------------------------- spirit (SPELLS3)
+var _sp_core: MeshInstance3D
+var _sp_shell: MeshInstance3D
+var _sp_tail: MeshInstance3D
+var _sp_motes: Array = []
+var _sp_mats: Array = []      # [core, shell, tail, mote]
+
+
+func _build_spirit() -> void:
+	_body = Node3D.new()
+	_body.position.y = 0.5
+	model.add_child(_body)
+	var c1 := Color("b45cff") if tint == Color.WHITE else tint
+	var c2 := Color("ff9cf5") if trim == Color.WHITE else trim
+	var core_m := StandardMaterial3D.new()
+	core_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var shell_m := Vfx.fresnel_mat(c1, 2.4)
+	var tail_m := Vfx.fresnel_mat(c1, 1.6)
+	var mote_m := StandardMaterial3D.new()
+	mote_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sp_mats = [core_m, shell_m, tail_m, mote_m]
+	_sp_core = _sphere(0.17, core_m, _body)
+	_sp_shell = _sphere(0.34, shell_m, _body)
+	_sp_shell.scale = Vector3(1.0, 1.12, 1.0)
+	# the tail trails below and behind, like a candle flame upside down
+	_sp_tail = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.26
+	cm.bottom_radius = 0.0
+	cm.height = 0.75
+	cm.radial_segments = 12
+	cm.rings = 3
+	_sp_tail.mesh = cm
+	_sp_tail.material_override = tail_m
+	_sp_tail.position = Vector3(0, -0.36, -0.06)
+	_body.add_child(_sp_tail)
+	# two dark eyes on the glowing shell (the model faces +Z)
+	var eye_m := StandardMaterial3D.new()
+	eye_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye_m.albedo_color = Color(0.03, 0.02, 0.05)
+	for sx in [-1.0, 1.0]:
+		var ey := _sphere(0.045, eye_m, _body)
+		ey.position = Vector3(0.1 * sx, 0.06, 0.3)
+		ey.scale = Vector3(1.0, 1.5, 0.6)
+	for i in 3:
+		var m := _sphere(0.05, mote_m, _body)
+		_sp_motes.append(m)
+	_mouth = Node3D.new()
+	_mouth.position = Vector3(0, 0.0, 0.38)
+	_body.add_child(_mouth)
+	spirit_colors(c1, c2)
+
+
+func _sphere(r: float, mat: Material, parent: Node3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 16
+	sm.rings = 8
+	mi.mesh = sm
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+
+
+## Paints the wisp: c1 the shell and the tail, c2 the hot core and the motes.
+func spirit_colors(c1: Color, c2: Color) -> void:
+	if _sp_mats.is_empty():
+		tint = c1
+		trim = c2
+		return
+	(_sp_mats[0] as StandardMaterial3D).albedo_color = c2.lerp(Color.WHITE, 0.45) * 2.6
+	(_sp_mats[1] as ShaderMaterial).set_shader_parameter("color", c1)
+	(_sp_mats[2] as ShaderMaterial).set_shader_parameter("color", c1.lerp(c2, 0.3))
+	(_sp_mats[3] as StandardMaterial3D).albedo_color = c2.lerp(Color.WHITE, 0.3) * 2.2
+
+
+func _animate_spirit(dt: float, _st: Dictionary) -> void:
+	var dead := dead_t >= 0.0
+	var k := _clip_k()
+	var lunge := 0.0
+	if _clip != "" and not dead:
+		lunge = sin(minf(1.0, k) * PI)
+	if windup > 0.0 and _clip == "":
+		lunge = -0.3
+	_body.position.y = 0.5 + sin(anim * 2.3) * 0.07
+	var pulse := 1.0 + sin(anim * 7.0) * 0.07 + lunge * 0.25
+	var fade := clampf(1.0 - dead_t / 0.6, 0.0, 1.0) if dead else 1.0
+	_sp_core.scale = Vector3.ONE * pulse * fade
+	_sp_shell.scale = Vector3(1.0, 1.12, 1.0) * (1.0 + lunge * 0.12) * fade
+	# the tail sways and streams back from the way it floats
+	var lv := global_transform.basis.inverse() * Vector3(_vel.x, 0, _vel.z) if is_inside_tree() else Vector3.ZERO
+	_lean = _lean.lerp(Vector2(lv.x, lv.z) * 0.09, minf(1.0, dt * 5.0))
+	_sp_tail.rotation = Vector3(-_lean.y - 0.15 + sin(anim * 3.1) * 0.12, 0, _lean.x + sin(anim * 2.7) * 0.15)
+	_sp_tail.scale = Vector3(1.0, 1.0 + sin(anim * 5.0) * 0.08 + minf(0.5, Vector2(_vel.x, _vel.z).length() * 0.06), 1.0) * fade
+	_body.rotation = Vector3(_recoil.x * 0.6 - lunge * 0.3, 0, _recoil.z * 0.6)
+	for i in _sp_motes.size():
+		var a := anim * (2.2 + i * 0.4) + TAU * i / 3.0
+		(_sp_motes[i] as Node3D).position = Vector3(cos(a) * 0.48, sin(a * 1.3) * 0.18, sin(a) * 0.48)
+		(_sp_motes[i] as Node3D).scale = Vector3.ONE * fade
+
+
 # ---------------------------------------------------------------- Rig interface
 func set_weapon(_w: String, _enchant := Color(0, 0, 0, 0)) -> void:
 	pass
@@ -710,6 +819,8 @@ func animate(dt: float, speed: float, _active: bool, on_floor: bool) -> void:
 			_animate_bat(dt, st)
 		"slime":
 			_animate_slime(dt, st)
+		"spirit":
+			_animate_spirit(dt, st)
 	_update_overlay()
 	swing = maxf(0.0, swing - dt / 0.35)
 	if dead_t < 0.0 and _dead_mode != "":
