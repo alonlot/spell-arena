@@ -145,6 +145,9 @@ Generated for this game with the ElevenLabs sound generation API (the prompts ar
 
 - Skeleton, base body mesh and animations: Universal Animation Library and Universal Animation Library 2 by Quaternius (CC0), https://quaternius.com, downloaded from https://opengameart.org. Clips are retargeted and baked into `models/chars/char_anims.glb` by `game/tools/blender/make_char_anims.py`.
 - Armor, robes, hoods, hats, beards, capes and the training dummy are built on that body by `game/tools/blender/make_skinned_chars.py`.
+- First-person arms (`models/fp/fp_arm_r.glb`, `fp_arm_l.glb`: sleeve, leather gauntlet glove with cuff, strap, buckle
+  and seams, hand and finger bones) are modelled in code by `game/tools/blender/make_fp_arms.py`; no third-party meshes.
+  They are lit with the character textures listed below (brown_leather for the glove).
 - Character textures in `textures/chars/` are made by `game/tools/make_char_textures.py` from: ambientCG Chainmail004 (CC0, https://ambientcg.com); Poly Haven poly_wool_herringbone, rough_linen, velour_velvet, brown_leather, hessian_230 (CC0, https://polyhaven.com); steel and dark steel are procedural.
 - Dungeons (scripts/dungeon_gen.gd, dungeon_kit.gd, structures.gd entrances): all geometry, the cobweb and rune
   textures and the barrier and portal shaders are made in code; they reuse the textures and models listed above.

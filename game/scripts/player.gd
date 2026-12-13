@@ -1110,6 +1110,8 @@ func _view(dt: float) -> void:
 		land_dip = impact * 0.18
 		_dip_v -= 0.25 + impact * 1.6
 		_vy_v -= 0.3 + impact * 1.2
+		if impact > 0.75:
+			_narrate_once("anim_hard_landing")
 		if _air_vy < -6.0:
 			Game.I.audio.sfx("step", global_position, 0.7, 0.8)
 		_air_vy = 0.0
@@ -1252,6 +1254,28 @@ func _tick_fidget(dt: float) -> void:
 		_next_fidget = _idle_t + randf_range(6.0, 10.0)
 		if _fidget == "glance":
 			_thumb_lift = 1.0
+			if _fidget_n == 1:
+				_narrate_once("anim_idle_glance")
+
+
+## The forge is writing in the book (it must stay open and readable).
+func _forge_busy() -> bool:
+	for c in _book.get_children():
+		if c is BookForge and (c as BookForge).busy():
+			return true
+	return false
+
+
+## NARRATOR hook: a line the narrator may say, once per session.
+var _narrated := {}
+
+
+func _narrate_once(line_id: String) -> void:
+	if _narrated.has(line_id):
+		return
+	_narrated[line_id] = true
+	if Game.I and Game.I.has_method("narrate"):
+		Game.I.narrate(line_id)
 
 
 func _grab_gesture() -> void:
@@ -1281,6 +1305,8 @@ func _update_rig(dt: float, ch: float) -> void:
 		_book.transform = held
 	# open or shut (dead: shut), the page turn
 	var open_t := 1.0 if alive else 0.0
+	if alive and _run_k > 0.0 and Game.I != null and Game.I.weaving == 0 and not Game.I.book_open and not _forge_busy():
+		open_t = lerpf(1.0, 0.55, _run_k)     # sprinting: the thumb keeps the book half shut
 	_book_open_v += ((open_t - _book_open) * 90.0 - _book_open_v * 13.0) * minf(dt, 0.05)
 	_book_open = clampf(_book_open + _book_open_v * minf(dt, 0.05), 0.0, 1.05)
 	var flat := read_k * 0.08
