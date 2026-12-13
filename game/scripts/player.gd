@@ -1367,7 +1367,8 @@ func _update_rig(dt: float, ch: float) -> void:
 		_arm_l.set_pose("open")
 		_arm_r.set_pose_mix(_grip_pose, "open", 0.6)
 	elif gesture_free > 0.01:
-		_arm_l.set_pose_mix(_book_pose, gesture_pose, clampf(gesture_free * 1.6, 0.0, 1.0))
+		# the fingers take the book's shape again before the hand reaches it (none pass through the cover)
+		_arm_l.set_pose_mix(_book_pose, gesture_pose, smoothstep(0.3, 0.8, gesture_free))
 	elif _thumb_lift > 0.0:
 		_arm_l.set_pose_mix(_book_pose, _book_lift, sin(_thumb_lift * PI))
 	else:
