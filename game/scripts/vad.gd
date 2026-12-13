@@ -17,6 +17,8 @@ const ABS_MIN := 0.012        # quietest speech level (RMS, 0..1)
 var floor_rms := 0.004        # the room's noise level, it follows slowly
 var speaking := false
 var level := 0.0              # the last chunk's level, for the HUD meter
+var gate := 0.0               # a level speech must pass as well (voice chat's echo guard)
+var phrase_rms := 0.0         # mean level of the last finished phrase
 
 var _acc := PackedFloat32Array()   # 16 kHz samples not yet in a chunk
 var _phase := 0.0
@@ -66,8 +68,8 @@ func _chunk(c: PackedFloat32Array) -> PackedByteArray:
 		sum += v * v
 	var rms := sqrt(sum / c.size())
 	level = rms
-	var on := maxf(floor_rms * 3.2, ABS_MIN)
-	var off := maxf(floor_rms * 2.0, ABS_MIN * 0.7)
+	var on := maxf(maxf(floor_rms * 3.2, ABS_MIN), gate)
+	var off := maxf(maxf(floor_rms * 2.0, ABS_MIN * 0.7), gate * 0.75)
 	if _calib > 0:
 		_calib -= 1
 		floor_rms = lerpf(floor_rms, rms, 0.3)
@@ -99,6 +101,7 @@ func _chunk(c: PackedFloat32Array) -> PackedByteArray:
 	if _quiet >= END_CHUNKS:
 		var chunks := _cur
 		var voiced := _len - _quiet
+		phrase_rms = _sum / maxf(1.0, voiced)
 		_end()
 		if voiced < MIN_CHUNKS:
 			return PackedByteArray()

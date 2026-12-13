@@ -64,6 +64,14 @@ var score_text: RichTextLabel
 var pause_lobby_btn: Button
 var pause_skip_btn: Button
 var type_title: Label
+# voice chat (network games)
+var voice_label: RichTextLabel
+var voice_panel: PanelContainer
+var voice_mode: OptionButton
+var voice_peers: VBoxContainer
+var lobby_voice: OptionButton
+var lobby_voice_line: RichTextLabel
+const VOICE_MODES := ["Open mic (speak to talk)", "Push to talk (hold C)", "Off"]
 
 
 func _ready() -> void:
@@ -309,6 +317,14 @@ func _build_hud() -> void:
 	page_label.position = Vector2(-450, -184)
 	page_label.size = Vector2(900, 30)
 	h.add_child(page_label)
+	# voice chat: the microphone's state and who speaks (network games)
+	# (bottom right, above the key hints: the centre is the book's)
+	voice_label = _rich(19)
+	voice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	voice_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	voice_label.position = Vector2(-500, -194)
+	voice_label.size = Vector2(480, 30)
+	h.add_child(voice_label)
 	prompt_label = _rich(21, true)
 	prompt_label.set_anchors_preset(Control.PRESET_CENTER)
 	prompt_label.position = Vector2(-300, 40)
@@ -316,10 +332,10 @@ func _build_hud() -> void:
 	h.add_child(prompt_label)
 	var hint := _rich(15)
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	hint.position = Vector2(-330, -140)
-	hint.size = Vector2(310, 132)
+	hint.position = Vector2(-330, -160)
+	hint.size = Vector2(310, 152)
 	hint.modulate = Color(1, 1, 1, 0.75)
-	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[b]C[/b] talk · [b]N[/b] mute mic (voice chat)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
 	feed_box.position = Vector2(24, 20)
@@ -402,6 +418,7 @@ func _process(dt: float) -> void:
 			wave_label.text = _dungeon_line()
 		else:
 			wave_label.text = "Practice"
+		voice_label.text = g.mp.voice_chat.hud_bb()
 		if g.mp.active:
 			wave_label.text += "\n%d wizards" % (g.mp.peers.size() + 1)
 			if not g.mp.is_host:
@@ -445,6 +462,8 @@ func _process(dt: float) -> void:
 	if screens.map.visible:
 		bigmap.queue_redraw()
 	_process_ux(dt)
+	if screens.lobby.visible and lobby_voice_line:
+		lobby_voice_line.text = g.mp.voice_chat.hud_bb()
 
 
 # ---------------------------------------------------------------- HUD API
@@ -460,6 +479,7 @@ func show_screen(sname: String) -> void:
 		pause_lobby_btn.visible = Game.I.mp.active and Game.I.mp.is_host
 		pause_skip_btn.visible = Game.I.tutorial != null
 		_fill_give_row()
+		voice_refresh()
 	if sname == "lobby":
 		lobby_refresh()
 		chat_refresh()
@@ -877,6 +897,19 @@ func _build_pause() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.add_child(bg)
 	var v := _center_panel(m, 420)
+	# voice chat settings sit in a panel beside the menu (network games only)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	var menu_panel := v.get_parent() as PanelContainer
+	var cc := menu_panel.get_parent()
+	cc.remove_child(menu_panel)
+	cc.add_child(row)
+	row.add_child(menu_panel)
+	voice_panel = PanelContainer.new()
+	voice_panel.custom_minimum_size = Vector2(360, 0)
+	voice_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(voice_panel)
+	_build_voice_panel(voice_panel)
 	var t := _label("Paused", 40, title_font)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
@@ -915,6 +948,83 @@ func _build_pause() -> void:
 	lm.selected = 0 if Game.I.listen_mode == "hands_free" else 1
 	lm.item_selected.connect(func(i): Game.I.set_listen_mode("hands_free" if i == 0 else "hold"))
 	v.add_child(lm)
+
+
+func _build_voice_panel(p: PanelContainer) -> void:
+	var vc: VoiceChat = Game.I.mp.voice_chat
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	var t := _label("Voice chat", 30, title_font)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var note := _rich(15)
+	note.custom_minimum_size = Vector2(330, 0)
+	note.text = "[color=#c8b898]Voices come from the wizards: loud near, gone beyond about 40 m, muffled behind walls. Use headphones if you can.[/color]"
+	v.add_child(note)
+	voice_mode = OptionButton.new()
+	for k in VOICE_MODES:
+		voice_mode.add_item(k)
+	voice_mode.item_selected.connect(func(i): _set_voice_mode(VoiceChat.MODES[i]))
+	v.add_child(voice_mode)
+	v.add_child(_label("Voice volume", 18))
+	var vs := HSlider.new()
+	vs.min_value = 0.0
+	vs.max_value = 1.5
+	vs.step = 0.05
+	vs.value = vc.volume
+	vs.value_changed.connect(func(x): Game.I.mp.voice_chat.set_volume(x))
+	v.add_child(vs)
+	var mute := CheckBox.new()
+	mute.name = "MuteMic"
+	mute.text = "Mute my microphone (N)"
+	mute.toggled.connect(func(on): Game.I.mp.voice_chat.set_muted(on))
+	v.add_child(mute)
+	var hp := CheckBox.new()
+	hp.text = "I use headphones (no echo guard)"
+	hp.button_pressed = vc.headphones
+	hp.toggled.connect(func(on): Game.I.mp.voice_chat.set_headphones(on))
+	v.add_child(hp)
+	var pl := _label("Players (tick to mute)", 18)
+	pl.modulate = GOLD
+	v.add_child(pl)
+	voice_peers = VBoxContainer.new()
+	voice_peers.add_theme_constant_override("separation", 4)
+	v.add_child(voice_peers)
+
+
+func _set_voice_mode(m: String) -> void:
+	Game.I.mp.voice_chat.set_mode(m)
+	if voice_mode:
+		voice_mode.select(VoiceChat.MODES.find(m))
+	if lobby_voice:
+		lobby_voice.select(VoiceChat.MODES.find(m))
+
+
+## The voice chat panel: current settings and one mute box per player.
+func voice_refresh() -> void:
+	var mp: MP = Game.I.mp
+	var vc: VoiceChat = mp.voice_chat
+	if voice_panel == null:
+		return
+	voice_panel.visible = mp.active
+	voice_mode.select(VoiceChat.MODES.find(vc.mode))
+	(voice_panel.find_child("MuteMic", true, false) as CheckBox).set_pressed_no_signal(vc.muted)
+	for c in voice_peers.get_children():
+		c.queue_free()
+	var ids := mp.info.keys()
+	ids.sort()
+	for id in ids:
+		if id == mp.my_id():
+			continue
+		var pid: int = id
+		var cb := CheckBox.new()
+		cb.text = String(mp.info[id].name)
+		cb.button_pressed = vc.muted_peers.has(pid)
+		cb.toggled.connect(func(on): Game.I.mp.voice_chat.mute_peer(pid, on))
+		voice_peers.add_child(cb)
+	if ids.size() <= 1:
+		voice_peers.add_child(_label("Nobody else yet.", 16))
 
 
 func _build_gameover() -> void:
@@ -1126,6 +1236,20 @@ func _build_lobby() -> void:
 	lobby_ready.text = "I am ready"
 	lobby_ready.toggled.connect(func(on): Game.I.mp.set_ready(on))
 	mrow.add_child(lobby_ready)
+	var vrow := HBoxContainer.new()
+	vrow.add_theme_constant_override("separation", 12)
+	v.add_child(vrow)
+	vrow.add_child(_label("Voice", 20))
+	lobby_voice = OptionButton.new()
+	for k in VOICE_MODES:
+		lobby_voice.add_item(k)
+	lobby_voice.custom_minimum_size = Vector2(290, 40)
+	lobby_voice.item_selected.connect(func(i): _set_voice_mode(VoiceChat.MODES[i]))
+	vrow.add_child(lobby_voice)
+	lobby_voice_line = _rich(17)
+	lobby_voice_line.custom_minimum_size = Vector2(420, 0)
+	lobby_voice_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vrow.add_child(lobby_voice_line)
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 10)
 	v.add_child(btns)
@@ -1199,6 +1323,9 @@ func lobby_refresh() -> void:
 		lobby_rows.add_child(row)
 	lobby_mode.select(maxi(0, MP.MODES.find(mp.mode)))
 	lobby_mode.disabled = not mp.is_host
+	lobby_voice.select(VoiceChat.MODES.find(mp.voice_chat.mode))
+	if screens.pause.visible:
+		voice_refresh()
 	lobby_time.select(maxi(0, Game.TIME_CHOICES.find(Game.I.time_choice)))
 	lobby_time.disabled = not mp.is_host
 	if menu_time:
