@@ -172,7 +172,7 @@ Network games have proximity voice chat: you hear each wizard from where they st
 | Push to talk | Hold **C** to talk |
 | Off | Sends and hears nothing |
 
-Holding **V** (the spell key) also sends your voice in every mode except Off, so the others hear your incantations. **N** mutes your microphone. The pause menu has the voice volume, a mute box for each player, and **I use headphones**.
+Holding **V** (the spell key) also sends your voice in every mode except Off, so the others hear your incantations. **K** mutes your microphone. The pause menu has the voice volume, a mute box for each player, and **I use headphones**.
 
 Use headphones. Without them the other players' voices come out of your speakers and back into your microphone. The game guards against it (while it plays other voices, your microphone needs a clearly louder voice to open, and a spoken spell name that starts while they speak must be clearly louder than them), so their words do not cast your spells and do not loop back. But it is a guess of how loud your speakers are, not an echo canceller: loud speakers next to the microphone can still send some of their voices back, and while a friend talks you may need to speak a little louder to cast by voice. Tick **I use headphones** to turn the guard off.
 
@@ -219,7 +219,7 @@ The native game also has rune circles under casts, branching lightning bolts, sh
 | **O** | Offer the open spell page to the wizard you look at (network game) |
 | **Y** / **N** | Accept / decline a spell page someone offers you |
 | Hold **backtick** (`` ` ``) | Scoreboard (network game) |
-| Hold **C** / **N** | Voice chat: push to talk / mute your microphone (network game) |
+| Hold **C** / **K** | Voice chat: push to talk / mute your microphone (network game) |
 
 Every key can be changed in **Settings > Controls** (the HUD hints follow your keys).
 

@@ -336,7 +336,7 @@ func _build_hud() -> void:
 	hint.size = Vector2(310, 152)
 	hint.modulate = Color(1, 1, 1, 0.75)
 	hint.name = "KeyHints"   # SETTINGS hook: settings.gd writes the player's keys or gamepad buttons here
-	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[b]C[/b] talk · [b]N[/b] mute mic (voice chat)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
+	hint.text = "[b]V[/b] hold, speak a new spell · [b]Enter[/b] type\n[b]Wheel[/b] turn pages · say a spell's name\n[b]LMB[/b] weapon · [b]RMB / Q[/b] cast page · [b]1-6[/b] slots\n[b]E[/b] take weapon · [b]Tab[/b] spellbook · [b]M[/b] map\n[b]T[/b] chat · [b]O[/b] offer page · hold [b]`[/b] scores\n[b]C[/b] talk · [b]K[/b] mute mic (voice chat)\n[i]\"enchant my sword with ...\"[/i] enchants a weapon"
 	h.add_child(hint)
 	feed_box = VBoxContainer.new()
 	feed_box.position = Vector2(24, 20)
@@ -958,7 +958,7 @@ func _build_voice_panel(p: PanelContainer) -> void:
 	v.add_child(vs)
 	var mute := CheckBox.new()
 	mute.name = "MuteMic"
-	mute.text = "Mute my microphone (N)"
+	mute.text = "Mute my microphone (K)"
 	mute.toggled.connect(func(on): Game.I.mp.voice_chat.set_muted(on))
 	v.add_child(mute)
 	var hp := CheckBox.new()

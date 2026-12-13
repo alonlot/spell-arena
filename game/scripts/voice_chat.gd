@@ -28,7 +28,7 @@ extends Node
 ##   "ptt"   push to talk: hold C. Holding V (the spell key) also sends, so the others hear
 ##           your incantations.
 ##   "off"   nothing is sent and nothing is heard.
-##   N mutes the microphone. Per-player mutes in the pause menu.
+##   K mutes the microphone. Per-player mutes in the pause menu.
 ##
 ## Echo without headphones
 ##   Other players' voices come out of the speakers and back into the microphone. echo_level is
@@ -296,7 +296,7 @@ class Speaker:
 
 # ================================================================ setup
 func _ready() -> void:
-	var keys := {voice_talk = KEY_C, voice_mute = KEY_N}
+	var keys := {voice_talk = KEY_C, voice_mute = KEY_K}
 	for action in keys:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action)
@@ -352,7 +352,7 @@ func set_headphones(on: bool) -> void:
 func set_muted(on: bool) -> void:
 	muted = on
 	if Game.I and Game.I.ui and active():
-		Game.I.ui.feed("Microphone %s · [b]N[/b]" % ("muted" if muted else "on"))
+		Game.I.ui.feed("Microphone %s · [b]K[/b]" % ("muted" if muted else "on"))
 
 
 func mute_peer(id: int, on: bool) -> void:
@@ -723,13 +723,13 @@ func hud_bb() -> String:
 	elif v == null or not v.mic_ok():
 		t = "[color=#8a8070]Voice chat: no microphone[/color]"
 	elif muted:
-		t = "[color=#ff9a8a]✕ Mic muted[/color] [color=#a09080]· [b]N[/b] unmutes[/color]"
+		t = "[color=#ff9a8a]✕ Mic muted[/color] [color=#a09080]· [b]K[/b] unmutes[/color]"
 	elif sending:
 		t = "[color=#8fffa0]● Mic live[/color]"
 	elif mode == "ptt":
 		t = "[color=#a8c0b0]○ Hold [b]C[/b] to talk[/color]"
 	else:
-		t = "[color=#a8c0b0]○ Open mic[/color] [color=#a09080]· [b]N[/b] mutes[/color]"
+		t = "[color=#a8c0b0]○ Open mic[/color] [color=#a09080]· [b]K[/b] mutes[/color]"
 	var names := speaking_names()
 	if not names.is_empty():
 		t += "   [color=#bfe8ff]» %s[/color]" % ", ".join(names)
