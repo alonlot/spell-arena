@@ -317,6 +317,8 @@ func _process(dt: float) -> void:
 		# strapped across the back, low and leaning back: under the name and health bar, the cloth streams behind
 		_pole.rotation = Vector3(0.6, 0.0, 0.0)
 		_pole.scale = Vector3.ONE * 0.72 * clampf(s, 0.6, 1.4)
+		_cloth.scale = Vector3.ONE * 1.3   # a short pole, but a big cloth (it must read from far away)
+		_cloth.position = Vector3(CLOTH_W * 1.3 / 2.0 + 0.04, POLE_H - 0.12 - CLOTH_H * 1.3 / 2.0, 0.0)
 		# a light trail
 		_trail += dt * minf(40.0, 8.0 + carrier.velocity.length() * 4.0)
 		var tip := _cloth.global_position
@@ -325,6 +327,8 @@ func _process(dt: float) -> void:
 			Game.I.vfx.glow(tip + Vfx.rand_dir() * 0.35, Vector3(0, 0.25, 0), color.lerp(Color.WHITE, 0.25), 0.16, 0.9, 1.0)
 		return
 	_pole.scale = Vector3.ONE
+	_cloth.scale = Vector3.ONE
+	_cloth.position = Vector3(CLOTH_W / 2.0 + 0.04, POLE_H - 0.12 - CLOTH_H / 2.0, 0.0)
 	if state == "dropped":
 		return_t = maxf(0.0, return_t - dt)
 		_label.text = "%d" % ceili(return_t)
