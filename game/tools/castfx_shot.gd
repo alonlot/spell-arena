@@ -3,6 +3,8 @@ extends SceneTree
 ##   --mode fp: first person: the forge wait (early and later), the collapse and burst, a failure (ash)
 ##   --mode tp: another player's wizard seen from outside: two cast styles (wind-up, release, follow-through)
 ##              and that wizard waiting for the forge (motes at the staff)
+##   --mode short: a quick set (the software renderer is slow): first-person wait, burst and ash, then
+##              another player's wizard waiting for the forge
 ##   xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --resolution 960x540 --fixed-fps 30 \
 ##       -s tools/castfx_shot.gd -- --out /tmp/shots/cfx --mode fp --start practice --quality 1
 ## Writes <out>_<name>.png.
@@ -78,6 +80,8 @@ func _run() -> void:
 	g.player.pitch = -0.08
 	if mode == "fp":
 		await _fp()
+	elif mode == "short":
+		await _short()
 	else:
 		await _tp()
 	quit(0)
@@ -87,9 +91,9 @@ func _fp() -> void:
 	g.forge_hook = _hold_forge
 	await _secs(0.3)
 	g.on_spoken("a spear of frost and winter", "typed")
-	await _secs(1.2)
+	await _secs(1.0)
 	await _shot("wait_early")
-	await _secs(4.0)
+	await _secs(3.0)
 	await _shot("wait_late")
 	_release = true
 	var m := ForgeMotes.of(g.player)
@@ -100,10 +104,10 @@ func _fp() -> void:
 	await _shot("collapse")
 	await _secs(0.16)
 	await _shot("burst")
-	await _secs(1.5)
+	await _secs(1.0)
 	_release = false
 	g.on_spoken("a cloud of poison venom", "typed")
-	await _secs(3.0)
+	await _secs(2.5)
 	await _shot("wait_poison")
 	_fail = true
 	t0 = g.time
@@ -136,8 +140,8 @@ func _tp() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 50.0
 	main.add_child(cam)
-	cam.global_position = rp.global_position - fwd * 3.6 + Vector3(0, 1.45, 0) + side * 0.4
-	cam.look_at(rp.global_position + Vector3(0, 1.15, 0))
+	cam.global_position = rp.global_position - fwd * 4.6 + Vector3(0, 1.6, 0) + side * 0.4
+	cam.look_at(rp.global_position + Vector3(0, 1.35, 0))
 	cam.current = true
 	await _secs(1.0)
 	var styles := [["slam", g.presets.meteor, "Casus Stellae"], ["sweep", g.presets.frostShards, "Fragmenta"]]
@@ -167,3 +171,46 @@ func _tp() -> void:
 	await _secs(0.3)
 	await _shot("forging_burst")
 	g.mp.peers.erase(4242)
+
+
+func _short() -> void:
+	g.forge_hook = _hold_forge
+	await _secs(0.2)
+	g.on_spoken("a spear of frost and winter", "typed")
+	await _secs(2.5)
+	await _shot("s_wait")
+	_release = true
+	var m := ForgeMotes.of(g.player)
+	var t0 := g.time
+	while m.state != "collapse" and g.time - t0 < 2.0:
+		await physics_frame
+	await _secs(0.28)
+	await _shot("s_burst")
+	await _secs(0.6)
+	_release = false
+	g.on_spoken("a cloud of poison venom", "typed")
+	await _secs(1.2)
+	_fail = true
+	t0 = g.time
+	while m.state != "ash" and g.time - t0 < 2.0:
+		await physics_frame
+	await _secs(0.4)
+	await _shot("s_ash")
+	# another player's wizard waiting for the forge, seen from my view
+	var pl := g.player
+	pl.yaw = deg_to_rad(20.0)
+	pl.pitch = -0.05
+	await _secs(0.1)
+	var fwd := pl.forward()
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	rp = RemotePlayer.new()
+	rp.setup(4243, "Morwen", 0)
+	main.add_child(rp)
+	rp.global_position = _ground(pl.global_position + fwd * 4.0)
+	rp.yaw = pl.yaw + PI + 0.5
+	g.mp.peers[4243] = rp
+	g.mp.rforging_show(4243, "start", "fire", Color.WHITE)
+	await _secs(2.5)
+	await _shot("s_remote_forging")
+	g.mp.peers.erase(4243)

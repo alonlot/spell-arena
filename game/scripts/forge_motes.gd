@@ -52,8 +52,9 @@ func _ready() -> void:
 		_shader = Shader.new()
 		_shader.code = SHADER
 		var g := Gradient.new()
-		g.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
-		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0)])
+		# a small hard core and a faint halo (a soft blob reads as an out-of-focus ball up close)
+		g.offsets = PackedFloat32Array([0.0, 0.14, 0.32, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.85), Color(1, 1, 1, 0.18), Color(1, 1, 1, 0)])
 		_tex = GradientTexture2D.new()
 		_tex.gradient = g
 		_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -132,7 +133,8 @@ func begin(guess: String) -> void:
 	_pm.set_shader_parameter("rise", {"fire": 0.35, "poison": 0.18, "holy": 0.12, "earth": -0.1}.get(kind, 0.0))
 	_pm.set_shader_parameter("flicker", 1.0 if kind == "lightning" else 0.0)
 	_pm.set_shader_parameter("size_mul", {"earth": 1.5, "wind": 1.4, "shadow": 1.5}.get(kind, 1.0))
-	_pm.set_shader_parameter("bright", {"holy": 2.2, "fire": 2.0, "lightning": 2.2, "shadow": 1.0, "earth": 1.0}.get(kind, 1.7))
+	# (pale colors stay below white, so ice still reads as blue)
+	_pm.set_shader_parameter("bright", {"holy": 1.6, "fire": 1.7, "lightning": 1.5, "shadow": 1.0, "earth": 1.0, "ice": 1.15, "wind": 1.0}.get(kind, 1.35))
 	particles.emitting = true
 	particles.restart()
 	light.light_color = c1
@@ -151,7 +153,7 @@ func bind(spell_color: Color) -> void:
 	_pm.set_shader_parameter("c1", spell_color)
 	_pm.set_shader_parameter("c2", spell_color.lerp(Color.WHITE, 0.5))
 	(particles.draw_pass_1 as QuadMesh).material = _add
-	_pm.set_shader_parameter("bright", 2.4)
+	_pm.set_shader_parameter("bright", 1.8)
 	light.light_color = spell_color
 	particles.emitting = false
 	_net("bind")
@@ -230,9 +232,12 @@ func _burst() -> void:
 	var g := Game.I
 	if g == null or g.vfx == null:
 		return
-	var s := 0.4 if _fp else 1.0
-	g.vfx.burst(global_position, 28, _color, Color.WHITE, 2.6 * s, 0.16 * s, 0.45)
-	g.vfx.flash(global_position, _color, 3.0, 3.0 * s, 0.3)
+	if _fp:
+		# close to the eye: few small sparks (world-sized ones fill the view)
+		g.vfx.burst(global_position, 16, _color, _color.lerp(Color.WHITE, 0.6), 1.1, 0.022, 0.35)
+		return
+	g.vfx.burst(global_position, 28, _color, Color.WHITE, 2.6, 0.14, 0.45)
+	g.vfx.flash(global_position, _color, 3.0, 3.0, 0.3)
 
 
 ## Follow the hands: the swirl's centre (A) and the second centre (B), in the right render layer.
@@ -246,9 +251,10 @@ func _place() -> void:
 		var pl := actor as Player
 		if pl.fp_view() and pl._book:
 			_fp = true
-			a = pl._book.global_position + pl.camera.global_basis.y * 0.07
+			# above the book's top edge (over the page the motes would hide the ink)
+			a = pl._book.global_position + pl.camera.global_basis.y * 0.17 - pl.camera.global_basis.z * 0.04
 			b = pl.tip_pos()
-			scale_k = 0.32
+			scale_k = 0.3
 		elif pl.body:
 			a = pl.body.tip_pos()
 			b = _hand_l(pl.body, a)
@@ -267,7 +273,7 @@ func _place() -> void:
 		particles.layers = lay
 	_pm.set_shader_parameter("b_off", b - a)
 	_pm.set_shader_parameter("radius", 0.55 * scale_k * (0.8 + 0.4 * strength))
-	_pm.set_shader_parameter("psize", 0.05 * scale_k)
+	_pm.set_shader_parameter("psize", 0.05 * scale_k * (0.6 if _fp else 1.0))
 	_pm.set_shader_parameter("swirl", 2.6 + 3.2 * strength)
 
 
