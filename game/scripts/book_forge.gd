@@ -96,6 +96,8 @@ func begin(words: String, color: Color) -> int:
 	_state = "writing"
 	_state_t = 0.0
 	_msg = ""
+	if player:
+		ForgeMotes.of(player).begin(ElementGuess.guess(words))   # CASTFX hook: motes gather at the staff and book
 	return id
 
 
@@ -113,6 +115,7 @@ func bind(id: int, spell: Dictionary) -> void:
 	_shown_words = _words.length()
 	_shown_ink = _ink.length()
 	if player:
+		ForgeMotes.of(player).bind(_color)   # CASTFX hook: the swirl collapses into the book
 		player.book_flash = 1.0
 		var at := _page_pos(1.0)
 		Game.I.vfx.flash(at, _color, 4.0, 2.5, 0.45)
@@ -129,6 +132,8 @@ func fail(id: int, why: String) -> void:
 	_msg = why
 	_state = "fade"
 	_state_t = 0.0
+	if player:
+		ForgeMotes.of(player).fail()   # CASTFX hook: the motes fall as ash
 
 
 func busy() -> bool:

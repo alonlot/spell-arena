@@ -547,6 +547,7 @@ func tick(dt: float) -> void:
 				if not s.is_empty():
 					pending = s
 					windup = 0.45 if boss else 0.75 - tier * 0.05
+					CastAnim.on_cast(self, s, windup)   # CASTFX hook: the wind-up of the spell's cast animation
 					var c0 := Color(s.colors[0]) if s.has("colors") else orb_color
 					var c1 := Color(s.colors[1]) if s.has("colors") and s.colors.size() > 1 else Color.WHITE
 					Game.I.spells.fx.runes(global_position, 1.3 * scale_base, c0, c1, windup + 0.35, true, Vector3.UP, 5.0, 2.0)

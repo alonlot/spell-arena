@@ -64,6 +64,9 @@ OUTPUT SCHEMA (numbers optional; ranges are hard limits)
  "flavor": one short English line of lore (max 140 chars),
  "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
  "colors": ["#rrggbb", "#rrggbb"], "vfx": {...}, "sound": {...},
+ "cast_anim": the caster's gesture, fitting the spell (a fire slam, a frost push, a storm raise): {"style" thrust|sweep|overhead|circle|raise|slam|twirl|push|pull|channel,
+   "duration" 0.3-1.5 s, "keys" (optional, 0-6, tweak the style) [{"t" 0-1, "arm" {pitch -1..1.6 (+ up), yaw -1..1 (+ across), roll -1..1},
+   "staff" {pitch -1.2..1.3 (+ tip to target), yaw -0.8..0.8, roll -1.6..1.6}, "body" {lean -0.35..0.4 (+ forward), twist -0.5..0.5}, "ease" in|out|inout|linear}]} (radians),
  "manaCost": 5-100, "cooldown": 0.3-15 s, "effects": [Effect, ...] (1-6, cast from the caster toward the crosshair)}
 
 ${EFFECT_DOCS}

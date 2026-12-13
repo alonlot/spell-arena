@@ -60,6 +60,17 @@ const TRAILS := ["auto", "ribbon", "sparks", "smoke", "none"]
 const SKIES := ["none", "darken", "storm", "blood", "golden"]
 const SFX := ["auto", "roar", "crackle", "chime", "boom", "whisper", "choir", "thunder", "shatter", "splash", "howl"]
 const MAX_DEPTH := 3
+# cast animation (CASTFX; spell-schema.js normCastAnim)
+const CAST_STYLES := ["thrust", "sweep", "overhead", "circle", "raise", "slam", "twirl", "push", "pull", "channel"]
+const CAST_EASES := ["in", "out", "inout", "linear"]
+const CAST_DURATION := {"thrust": 0.55, "sweep": 0.7, "overhead": 0.8, "circle": 1.0, "raise": 0.9, "slam": 0.8, "twirl": 0.9,
+	"push": 0.6, "pull": 0.7, "channel": 1.4}
+const CAST_LIMITS := {
+	"arm": {"pitch": [-1.0, 1.6], "yaw": [-1.0, 1.0], "roll": [-1.0, 1.0]},
+	"staff": {"pitch": [-1.2, 1.3], "yaw": [-0.8, 0.8], "roll": [-1.6, 1.6]},
+	"body": {"lean": [-0.35, 0.4], "twist": [-0.5, 0.5]},
+}
+const CAST_MAX_KEYS := 6
 const POWER_CAP := 230.0
 const ENCHANT_HIT_CAP := 45.0
 const ENCHANT_SWING_CAP := 28.0
@@ -355,6 +366,45 @@ static func norm_sound(s):
 		if t.length() >= 3:
 			out[k] = t
 	return out if not out.is_empty() else null
+
+
+## Same as normCastAnim (spell-schema.js): the optional cast animation. null when missing or bad.
+static func norm_cast_anim(v):
+	if not (v is Dictionary):
+		return null
+	var st = v.get("style")
+	var style = _pick((st as String).strip_edges().to_lower() if st is String else st, CAST_STYLES, null)
+	if style == null:
+		return null
+	var out := {"style": style, "duration": _r3(_num(v.get("duration"), 0.3, 1.5, CAST_DURATION[style]))}
+	var keys := []
+	var src_keys = v.get("keys")
+	if src_keys is Array:
+		for k in (src_keys as Array).slice(0, CAST_MAX_KEYS):
+			if not (k is Dictionary):
+				continue
+			var t = _num(k.get("t"), 0.0, 1.0, null)
+			if t == null:
+				continue
+			var key := {"t": _r3(t)}
+			for g in CAST_LIMITS:
+				var src = k.get(g)
+				if not (src is Dictionary):
+					src = {}
+				var part := {}
+				for f in CAST_LIMITS[g]:
+					var lim: Array = CAST_LIMITS[g][f]
+					part[f] = _r3(_num(src.get(f), lim[0], lim[1], 0.0))
+				key[g] = part
+			key["ease"] = _pick(k.get("ease"), CAST_EASES, "inout")
+			# stable insertion by t (same order as the JS sort)
+			var i := keys.size()
+			while i > 0 and float(keys[i - 1].t) > float(key.t):
+				i -= 1
+			keys.insert(i, key)
+	if not keys.is_empty():
+		out["keys"] = keys
+	return out
 
 
 # ---------------------------------------------------------------- effects
@@ -654,6 +704,9 @@ static func normalize_spell(raw) -> Dictionary:
 	var sound = norm_sound(r.get("sound"))
 	if sound != null:
 		spell["sound"] = sound
+	var cast_anim = norm_cast_anim(r.get("cast_anim"))
+	if cast_anim != null:
+		spell["cast_anim"] = cast_anim
 	return spell
 
 
