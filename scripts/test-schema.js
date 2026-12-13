@@ -1,7 +1,7 @@
 // Checks that the spell validator turns any input (garbage, huge numbers, deep nesting)
 // into a safe, balanced spell. Run: npm test
 import assert from 'node:assert/strict';
-import { normalizeSpell, normalizeIncantation, normalizeEnchant, POWER_CAP } from '../public/js/spell-schema.js';
+import { normalizeSpell, normalizeIncantation, normalizeEnchant, POWER_CAP, normCastAnim, castStyleFor, CAST_STYLES } from '../public/js/spell-schema.js';
 import { fallbackSpell } from '../server/fallback.js';
 import { PRESETS } from '../public/js/presets.js';
 
@@ -129,6 +129,63 @@ test('garbage enchantment gives a safe default', () => {
     assert.ok(Array.isArray(en.onHit) && Array.isArray(en.onSwing));
     assert.ok(en.colors.length === 2);
   }
+});
+
+// ---------- cast_anim (CASTFX)
+test('cast_anim: a good one is kept, keys clamped and sorted', () => {
+  const s = normalizeSpell({ element: 'fire', effects: [{ type: 'projectile' }], cast_anim: {
+    style: ' Slam ', duration: 0.9, keys: [
+      { t: 0.6, arm: { pitch: -0.5 }, staff: { pitch: 1.1 }, body: { lean: 0.3 }, ease: 'in' },
+      { t: 0.3, arm: { pitch: 1.4, yaw: 0.2, roll: 0 }, staff: { pitch: -0.8, yaw: 0, roll: 0 }, body: { lean: -0.2, twist: 0.1 }, ease: 'out' },
+    ] } });
+  const c = s.cast_anim;
+  assert.equal(c.style, 'slam');
+  assert.equal(c.duration, 0.9);
+  assert.deepEqual(c.keys.map((k) => k.t), [0.3, 0.6]);
+  assert.deepEqual(c.keys[0].arm, { pitch: 1.4, yaw: 0.2, roll: 0 });
+  assert.deepEqual(c.keys[1].arm, { pitch: -0.5, yaw: 0, roll: 0 });
+  assert.deepEqual(c.keys[1].body, { lean: 0.3, twist: 0 });
+  assert.equal(c.keys[1].ease, 'in');
+});
+
+test('cast_anim: style alone is enough; missing means none', () => {
+  assert.deepEqual(normalizeSpell({ cast_anim: { style: 'twirl' } }).cast_anim, { style: 'twirl', duration: 0.9 });
+  assert.equal(normalizeSpell({}).cast_anim, undefined);
+  assert.equal(normalizeSpell({ cast_anim: null }).cast_anim, undefined);
+  assert.equal(normCastAnim(undefined), null);
+});
+
+test('cast_anim: hostile values are clamped or dropped', () => {
+  for (const bad of ['slam', 7, [], { style: 'moonwalk' }, { style: 3 }, { keys: [{ t: 0.5 }] }]) {
+    assert.equal(normalizeSpell({ cast_anim: bad }).cast_anim, undefined, JSON.stringify(bad));
+  }
+  const keys = Array.from({ length: 20 }, (_, i) => ({ t: i % 2 ? 'x' : i / 20, arm: { pitch: 1e9, yaw: -1e9, roll: 'NaN' },
+    staff: [1, 2, 3], body: { lean: -99, twist: 99, extra: 5 }, ease: 'bounce', evil: '<script>' }));
+  keys.push('junk', null, { t: null }, { t: 2, arm: 'up' });
+  const c = normCastAnim({ style: 'push', duration: 999, keys, more: { deep: true } });
+  assert.equal(c.duration, 1.5);
+  assert.equal(normCastAnim({ style: 'push', duration: -5 }).duration, 0.3);
+  assert.equal(normCastAnim({ style: 'push', duration: 'soon' }).duration, 0.6);
+  assert.ok(c.keys.length <= 6);
+  for (const k of c.keys) {
+    assert.deepEqual(Object.keys(k).sort(), ['arm', 'body', 'ease', 'staff', 't']);
+    assert.deepEqual(k.arm, { pitch: 1.6, yaw: -1, roll: 0 });
+    assert.deepEqual(k.staff, { pitch: 0, yaw: 0, roll: 0 });
+    assert.deepEqual(k.body, { lean: -0.35, twist: 0.5 });
+    assert.equal(k.ease, 'inout');
+    assert.ok(k.t >= 0 && k.t <= 1);
+  }
+  assert.deepEqual(Object.keys(c).sort(), ['duration', 'keys', 'style']);
+});
+
+test('cast_anim: every spell of the offline forge gets a style', () => {
+  for (const w of ['fireball', 'frost nova', 'lightning storm', 'heal me', 'summon skeletons', 'a beam of light', 'teleport', 'gibberish', 'wall of stone']) {
+    const s = normalizeSpell(fallbackSpell(w), w);
+    assert.ok(CAST_STYLES.includes(s.cast_anim.style), w);
+  }
+  assert.equal(castStyleFor({ element: 'arcane', effects: [{ type: 'beam' }] }), 'channel');
+  assert.equal(castStyleFor({ element: 'fire', effects: [{ type: 'projectile' }] }), 'overhead');
+  assert.equal(castStyleFor(null), 'thrust');
 });
 
 console.log(`\n${n} tests passed`);

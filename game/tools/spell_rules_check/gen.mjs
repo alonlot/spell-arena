@@ -86,12 +86,34 @@ function sound() {
   for (const k of ['cast', 'impact', 'flight', 'other']) if (rnd() < 0.6) s[k] = one(['big whoosh', '  low\u0001 <b>rumble</b>  of {stone}  ', 'ab', 'x'.repeat(200), 5, '   ', 'crackling\tfire\nand smoke']);
   return s;
 }
+// cast_anim (CASTFX): good, partial and hostile values
+const CAST_STYLES = ['thrust', 'sweep', 'overhead', 'circle', 'raise', 'slam', 'twirl', 'push', 'pull', 'channel'];
+function castPart(fields) { if (rnd() < 0.1) return one(['x', 5, null, [1, 2]]); const o = {}; for (const f of fields) if (rnd() < 0.7) o[f] = small(); return o; }
+function castAnim() {
+  const r = rnd();
+  if (r < 0.25) return undefined;
+  if (r < 0.3) return one(['slam', 7, null, [], true]);
+  const c = {};
+  if (rnd() < 0.9) c.style = rnd() < 0.1 ? 'moonwalk' : rnd() < 0.1 ? ' ' + one(CAST_STYLES).toUpperCase() + ' ' : one(CAST_STYLES);
+  if (rnd() < 0.6) c.duration = rnd() < 0.5 ? small() : rv();
+  if (rnd() < 0.6) c.keys = rnd() < 0.05 ? 'keys' : Array.from({ length: Math.floor(rnd() * 9) }, () => {
+    if (rnd() < 0.08) return one(['k', 3, null]);
+    const k = {};
+    if (rnd() < 0.9) k.t = rnd() < 0.8 ? Math.round(rnd() * 1000) / 1000 : small();
+    if (rnd() < 0.7) k.arm = castPart(['pitch', 'yaw', 'roll']);
+    if (rnd() < 0.7) k.staff = castPart(['pitch', 'yaw', 'roll']);
+    if (rnd() < 0.7) k.body = castPart(['lean', 'twist']);
+    if (rnd() < 0.6) k.ease = maybeBad(['in', 'out', 'inout', 'linear']);
+    return k;
+  });
+  return c;
+}
 const ins = [], outs = [];
 const N = Number(process.env.SPELL_RULES_N) || 300;
 if (process.env.SPELL_RULES_SEED) seed = Number(process.env.SPELL_RULES_SEED);
 for (let i = 0; i < N; i++) {
   const s = { name: 'S' + i, element: rnd()<0.5?'Fire':'nope', manaCost: rv(), cooldown: rv(), colors: ['#112233', 'bad'], vfx: vfx(), sound: sound(),
-    effects: Array.from({length: Math.floor(rnd()*8)}, () => eff(1)), onHit: Array.from({length: Math.floor(rnd()*4)}, () => eff(2)), onSwing: Array.from({length: Math.floor(rnd()*3)}, () => eff(2)), bonusDamage: rv(), passive: {stat:'speed', amount: rv()} };
+    cast_anim: castAnim(), effects: Array.from({length: Math.floor(rnd()*8)}, () => eff(1)), onHit: Array.from({length: Math.floor(rnd()*4)}, () => eff(2)), onSwing: Array.from({length: Math.floor(rnd()*3)}, () => eff(2)), bonusDamage: rv(), passive: {stat:'speed', amount: rv()} };
   const kind = i % 3 === 0 ? 'enchant' : 'spell';
   const raw = JSON.parse(JSON.stringify(s));
   ins.push({ kind, s: raw }); outs.push(kind === 'enchant' ? normalizeEnchant(raw, '') : normalizeSpell(raw, ''));

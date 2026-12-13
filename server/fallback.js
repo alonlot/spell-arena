@@ -1,5 +1,6 @@
 // Offline fallback: builds a spell from keywords when `claude -p` is not available.
 // It is intentionally simple. The real magic is the Claude forge.
+import { castStyleFor } from '../public/js/spell-schema.js';
 
 const MORPH_WORDS = { wings: 'wings', wing: 'wings', tail: 'scorpion_tail', sting: 'scorpion_tail', claw: 'claws', horn: 'horns',
   'spider leg': 'spider_legs', tentacle: 'tentacles', arms: 'extra_arms' };
@@ -91,5 +92,6 @@ export function fallbackSpell(incantation) {
     flavor: 'Forged offline from raw keywords. Start claude to unlock real spellcraft.',
     element: chosen[0].element,
     effects,
+    cast_anim: { style: castStyleFor({ element: chosen[0].element, effects }) },
   };
 }

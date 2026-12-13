@@ -71,6 +71,72 @@ function normVfx(v) {
   return out;
 }
 
+// ---------- cast animation (CASTFX) ----------
+// Optional "cast_anim": how the caster moves while casting. Each style has a hand-made base curve in the game
+// (game/scripts/cast_anim.gd); keys only adjust it. Angles are radians, offsets from the caster's casting pose.
+// Kept in step with game/scripts/spell_rules.gd (norm_cast_anim).
+export const CAST_STYLES = ['thrust', 'sweep', 'overhead', 'circle', 'raise', 'slam', 'twirl', 'push', 'pull', 'channel'];
+export const CAST_EASES = ['in', 'out', 'inout', 'linear'];
+export const CAST_DURATION = { thrust: 0.55, sweep: 0.7, overhead: 0.8, circle: 1.0, raise: 0.9, slam: 0.8, twirl: 0.9, push: 0.6, pull: 0.7, channel: 1.4 };
+export const CAST_LIMITS = {
+  arm: { pitch: [-1, 1.6], yaw: [-1, 1], roll: [-1, 1] },
+  staff: { pitch: [-1.2, 1.3], yaw: [-0.8, 0.8], roll: [-1.6, 1.6] },
+  body: { lean: [-0.35, 0.4], twist: [-0.5, 0.5] },
+};
+export const CAST_MAX_KEYS = 6;
+const r3 = (x) => Math.round(x * 1000) / 1000;
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export function normCastAnim(v) {
+  if (!isObj(v)) return null;
+  const style = pick(typeof v.style === 'string' ? v.style.trim().toLowerCase() : v.style, CAST_STYLES, null);
+  if (!style) return null;
+  const out = { style, duration: r3(num(v.duration, 0.3, 1.5, CAST_DURATION[style])) };
+  const keys = [];
+  for (const k of Array.isArray(v.keys) ? v.keys.slice(0, CAST_MAX_KEYS) : []) {
+    if (!isObj(k)) continue;
+    const t = num(k.t, 0, 1, null);
+    if (t === null) continue;
+    const key = { t: r3(t) };
+    for (const g of Object.keys(CAST_LIMITS)) {
+      const src = isObj(k[g]) ? k[g] : {};
+      key[g] = {};
+      for (const f of Object.keys(CAST_LIMITS[g])) key[g][f] = r3(num(src[f], CAST_LIMITS[g][f][0], CAST_LIMITS[g][f][1], 0));
+    }
+    key.ease = pick(k.ease, CAST_EASES, 'inout');
+    keys.push(key);
+  }
+  keys.sort((a, b) => a.t - b.t);
+  if (keys.length) out.keys = keys;
+  return out;
+}
+
+// A fitting style for spells without one (old spells, the offline forge). Same as CastAnim.style_for (game).
+export function castStyleFor(spell) {
+  const s = spell && typeof spell === 'object' ? spell : {};
+  const e = Array.isArray(s.effects) && isObj(s.effects[0]) ? s.effects[0] : {};
+  const el = typeof s.element === 'string' ? s.element.toLowerCase() : '';
+  switch (e.type) {
+    case 'projectile':
+      if (el === 'fire' || el === 'earth') return 'overhead';
+      if (el === 'ice' || el === 'water') return 'push';
+      if (el === 'wind') return 'sweep';
+      if (el === 'void' || el === 'shadow') return 'pull';
+      return 'thrust';
+    case 'beam': return 'channel';
+    case 'explosion': return e.at === 'self' ? (el === 'wind' ? 'push' : 'slam') : (el === 'fire' ? 'overhead' : 'thrust');
+    case 'zone': return Number(e.pull) > 0 ? 'pull' : 'circle';
+    case 'chain': return 'thrust';
+    case 'rain': return 'raise';
+    case 'wall': return e.shape === 'ring' ? 'circle' : 'slam';
+    case 'summon': return e.kind === 'creature' ? 'slam' : e.kind === 'orbiter' ? 'circle' : 'raise';
+    case 'shield': case 'barrier': return 'circle';
+    case 'blink': case 'illusion': return 'twirl';
+    case 'heal': case 'support': case 'buff': case 'light': case 'morph': return 'raise';
+  }
+  return 'thrust';
+}
+
 export const MAX_DEPTH = 3;
 
 const num = (v, min, max, def) => {
@@ -427,6 +493,8 @@ export function normalizeSpell(raw, incantation = '') {
   };
   const sound = normSound(r.sound);
   if (sound) spell.sound = sound;
+  const castAnim = normCastAnim(r.cast_anim);
+  if (castAnim) spell.cast_anim = castAnim;
   return spell;
 }
 
