@@ -631,17 +631,19 @@ func _shot_boss() -> void:
 			want_l = base + Vector3(0, 3.4, 0)
 			if not st.has("fires"):
 				st["fires"] = []
-				for n in g.dungeon.find_children("*", "OmniLight3D", true, false):
+				for n in get_tree().root.find_children("*", "OmniLight3D", true, false):
 					if (n as Node3D).global_position.distance_to(base) < 25.0:
 						st.fires.append((n as Node3D).global_position)
 			# a torch stand right in front of the lens is a big blurred blob: take the first spot with a clear view
 			var right := to_b.cross(Vector3.UP).normalized()
-			var best := pp + to_b * 2.5 + Vector3(0, 2.0, 0)
+			var best := pp + to_b * 2.5 + Vector3(0, 2.6, 0)
 			for o in [[2.5, 0.0], [2.5, -1.6], [2.5, 1.6], [1.2, -1.2], [1.2, 1.2], [3.5, -1.0], [3.5, 1.0]]:
-				var c: Vector3 = pp + to_b * float(o[0]) + right * float(o[1]) + Vector3(0, 2.0, 0)
+				var c: Vector3 = pp + to_b * float(o[0]) + right * float(o[1]) + Vector3(0, 2.6, 0)
 				var clear := true
 				for f in st.fires:
 					var fp: Vector3 = f
+					if fp.distance_to(c) > 4.0 or Vector2(fp.x - base.x, fp.z - base.z).length() < 3.0:
+						continue   # far from the lens (sharp, fine) or a light on the boss himself
 					var seg: Vector3 = want_l - c
 					var u := clampf((fp - c).dot(seg) / seg.length_squared(), 0.0, 1.0)
 					if (c + seg * u).distance_to(fp) < 1.6:
