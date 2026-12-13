@@ -29,13 +29,13 @@ const L_SHOULDER := Vector3(-0.19, -0.27, 0.06)
 const BOOK_POS := Vector3(0.0, 0.1, 0.0)
 const BOOK_ROT := Vector3(PI / 2.0 - 0.55, 0.0, 0.0)
 const BOOK_SCALE := 0.85
-const L_REST_P := Vector3(-0.25, -0.31, -0.45)
+const L_REST_P := Vector3(-0.25, -0.295, -0.45)
 const L_REST_R := Vector3(0.1, -0.35, 0.25)
 ## Handle radius of each weapon (m): the fingers are fitted around it.
 const GRIP_R := {staff = 0.024, sword = 0.017, axe = 0.021, hammer = 0.023, spear = 0.02, dagger = 0.014, bow = 0.027}
 ## The right hand at rest per weapon: [grip position, weapon direction (Y), fist front (the punching face)].
 const R_REST := {
-	"staff": [Vector3(0.27, -0.31, -0.5), Vector3(-0.1, 1.0, -0.22), Vector3(-0.35, 0.1, -1.0)],
+	"staff": [Vector3(0.26, -0.29, -0.5), Vector3(-0.1, 1.0, -0.22), Vector3(-0.35, 0.1, -1.0)],
 	"spear": [Vector3(0.27, -0.31, -0.5), Vector3(-0.1, 1.0, -0.25), Vector3(-0.35, 0.1, -1.0)],
 	"sword": [Vector3(0.27, -0.3, -0.5), Vector3(-0.25, 0.8, -0.55), Vector3(-0.45, 0.45, -0.75)],
 	"dagger": [Vector3(0.26, -0.29, -0.46), Vector3(-0.35, 0.65, -0.65), Vector3(-0.5, 0.5, -0.7)],
@@ -349,7 +349,7 @@ func _build_fp() -> void:
 	_arm_l = FPArm.new()
 	_arm_l.name = "ArmL"
 	_fp.add_child(_arm_l)
-	var robes := _robe_mats()
+	var robes := _fp_robe_mats()
 	_arm_r.setup(true, robes[0], robes[1])
 	_arm_l.setup(false, robes[0], robes[1])
 	_arm_r.shoulder = R_SHOULDER
@@ -378,8 +378,15 @@ func _robe_mats() -> Array:
 	return [CharMats.tinted("c_robe", robe), CharMats.tinted("c_robe_trim", trim.lerp(Color(0.85, 0.7, 0.4), 0.45))]
 
 
+## The first-person sleeves: the same robe, the trim a little darker (it is lit close to the eye).
+func _fp_robe_mats() -> Array:
+	var look := _body_look()
+	var trim: Color = look[1]
+	return [CharMats.tinted("c_robe", look[0]), CharMats.tinted("c_robe_trim", trim.lerp(Color(0.6, 0.48, 0.3), 0.55).darkened(0.2))]
+
+
 func _arm_robes() -> void:
-	var robes := _robe_mats()
+	var robes := _fp_robe_mats()
 	for arm in [_arm_r, _arm_l]:
 		var a: FPArm = arm
 		CharMats.apply(a.model, {"c_robe": robes[0], "c_robe_trim": robes[1]})

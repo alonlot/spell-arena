@@ -63,15 +63,18 @@ func _process(dt: float) -> bool:
 	return false
 
 
+## Waits game time. Between shots the 3D view is not drawn (the software renderer is slow).
 func _secs(s: float) -> void:
+	root.get_viewport().disable_3d = mode != "clip"
 	var t0 := g.time
 	while g.time - t0 < s:
 		await physics_frame
 
 
 func _shot(nm: String) -> void:
-	await process_frame
-	await process_frame
+	root.get_viewport().disable_3d = false
+	for i in 4:
+		await process_frame
 	var img := root.get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
 		print("no image (headless?) for ", nm)
@@ -141,6 +144,18 @@ func _fp() -> void:
 	await _secs(1.5)
 	if _want("idle"):
 		await _shot("idle_staff")
+		# close: the hands on the book and the staff, from just above and behind the eye
+		var cc := Camera3D.new()
+		pl.camera.add_child(cc)
+		cc.cull_mask = pl.camera.cull_mask
+		cc.near = 0.01
+		cc.fov = 62.0
+		cc.position = Vector3(0.02, 0.12, 0.18)
+		cc.look_at(pl.camera.to_global(Vector3(0.0, -0.3, -0.42)))
+		cc.current = true
+		await _shot("hands_close")
+		pl.camera.current = true
+		cc.queue_free()
 	if _want("read"):
 		pl.book_read = 3.0
 		await _secs(0.9)
