@@ -363,7 +363,9 @@ func _disc_mesh(r: float, seed_v: int) -> ArrayMesh:
 			var p11 := Vector3(cos(a1) * r11, ICE_TOP - f1 * f1 * 0.04, sin(a1) * r11)
 			var c0 := Color(1, 1, 1).lerp(Color(1.25, 1.25, 1.25), f0 * f0)
 			var c1 := Color(1, 1, 1).lerp(Color(1.25, 1.25, 1.25), f1 * f1)
-			for v in [[p00, c0], [p11, c1], [p10, c1], [p00, c0], [p01, c0], [p11, c1]]:
+			# clockwise seen from above (Godot's front faces): the other way round the top was culled
+			# and only the rim showed, with the water through the middle
+			for v in [[p00, c0], [p10, c1], [p11, c1], [p00, c0], [p11, c1], [p01, c0]]:
 				st.set_color(v[1])
 				st.set_normal(Vector3.UP)
 				st.set_uv(Vector2(v[0].x, v[0].z) * 0.18)

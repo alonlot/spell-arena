@@ -417,11 +417,14 @@ func conduct(p: Vector3, ctx: Dictionary, dmg: float, first: Actor) -> int:
 		if not added:
 			break
 	hit.sort_custom(func(x: Actor, y: Actor) -> bool: return x.center().distance_squared_to(p) < y.center().distance_squared_to(p))
-	var prev := p
+	# the arcs jump from one to the next, nearest first; their ends stay above the water (a swimmer's
+	# middle is under it, and an arc under the surface does not show)
+	var prev := Vector3(p.x, maxf(p.y, TD.WATER_Y + 0.15), p.z)
 	for a in hit:
 		var c: Vector3 = a.center()
-		arc(prev, c)
-		prev = c if not from_water else p
+		var cv := Vector3(c.x, maxf(c.y, TD.WATER_Y + 0.45), c.z)
+		arc(prev, cv)
+		prev = cv
 		var k := 1.5 if is_wet(a) or in_water(a) else 1.0
 		Actor.hint_element = "lightning"
 		a.take_damage(dmg * k, caster, Color(0.6, 0.75, 1.0))
@@ -560,7 +563,7 @@ func pop(p: Vector3, text: String, color := Color(-1, 0, 0), net := true) -> voi
 	l.modulate = color.lerp(Color.WHITE, 0.15)
 	l.outline_modulate = Color(0.05, 0.03, 0.02, 1)
 	add_child(l)
-	l.global_position = p
+	l.global_position = p + Vector3(0, 0.8, 0)    # above the name tag and health bar
 	_pops.append({label = l, t = 0.0})
 
 

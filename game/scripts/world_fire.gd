@@ -776,11 +776,10 @@ static func _ember_tex() -> ImageTexture:
 	var S := 128
 	var img := Image.create(S, S, false, Image.FORMAT_RGBA8)
 	var nz := _noise(23, 0.05)
-	nz.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	for y in S:
 		for x in S:
 			var n := nz.get_noise_2d(x, y) * 0.5 + 0.5
-			var e := smoothstep(0.82, 0.95, n)
+			var e := smoothstep(0.66, 0.78, n)    # a few glowing seams; most of the bark stays black
 			img.set_pixel(x, y, Color(e, e * 0.6, e * 0.3, 1.0))
 	img.generate_mipmaps()
 	_tex.ember = ImageTexture.create_from_image(img)
