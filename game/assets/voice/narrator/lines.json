@@ -26,5 +26,7 @@
  "ctf_flag_taken": "You have their flag. Run! Wizards are not famous for running.",
  "ctf_capture": "A capture! I knew you had it in you. Somewhere.",
  "ctf_win": "Victory. Do not let it go to your head. It is big enough already.",
- "ctf_lose": "Defeat. [sighs] We do not speak of this."
+ "ctf_lose": "Defeat. [sighs] We do not speak of this.",
+ "anim_hard_landing": "Mind the knees. [chuckles] Wizards do not bounce.",
+ "anim_idle_glance": "Restless hands. The book does not read itself."
 }

@@ -459,6 +459,7 @@ godot --headless --path . --fixed-fps 30 -s res://tools/ux_test.gd -- --start pr
 godot --headless --path . --fixed-fps 30 -s res://tools/settings_test.gd -- --start practice --quality 1 --settings user://settings_test.cfg
 # the narrator: lines and recordings, tutorial steps, gaps and repeats, volume (NARRATOR TEST DONE fails=0)
 godot --headless --path . --fixed-fps 30 -s res://tools/narrator_test.gd -- --start practice --quality 1 --narrator
+godot --headless --path . --fixed-fps 30 -s res://tools/anim_test.gd -- --start practice --quality 1   # first-person arms, grips, gestures; foot IK, foot slide, knockdowns
 # subtitles over the network (host first; each prints WORDS host/client PASS)
 godot --headless --path . -s res://tools/words_mptest.gd -- --host coop --port 7899 --name Hosta --wrole host
 godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --port 7899 --name Guesto --wrole client
