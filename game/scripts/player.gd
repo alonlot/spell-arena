@@ -368,6 +368,9 @@ func _build_book() -> void:
 	_book_light.light_energy = 0.0
 	_book_light.omni_range = 1.2
 	_book_light.position = Vector3(0, 0.15, 0)
+	# it glows on the world around the wizard; 15 cm from the pages it blew them out to white and the ink
+	# went pale with them (the glow on the pages comes from book_forge's ring instead)
+	_book_light.light_cull_mask &= ~FP_LAYER
 	book.add_child(_book_light)
 	show_page({}, 0, 0)
 
