@@ -44,6 +44,7 @@ func setup(p: Player, book: Node3D) -> void:
 	_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_glow_mat.no_depth_test = false
+	_glow_mat.render_priority = -1   # drawn before the page text: added light must not wash the ink out
 	_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# a glow at the page's edges; the middle stays clear so the ink can be read
 	# a soft ring: clear in the middle (the ink stays readable), brightest near the page's border,
@@ -248,6 +249,8 @@ func _write_pages() -> void:
 	if lp == null or rp == null:
 		return
 	_overriding = true
+	lp.render_priority = 2   # after the glow ring and the motes, so the ink stays dark
+	rp.render_priority = 2
 	var left := ""
 	var right := ""
 	var ink_col := INK
