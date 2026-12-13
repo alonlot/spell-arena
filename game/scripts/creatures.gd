@@ -8,7 +8,7 @@ class_name Creatures
 ## Unknown kinds fall back to a knight (Enemy.setup).
 
 const KINDS := ["skeleton", "skeleton_archer", "ghoul", "wraith", "giant_spider", "spiderling", "wolf", "golem", "slime",
-	"bat", "treant", "bone_lord", "spider_queen", "stone_colossus", "lich", "archivist"]
+	"bat", "treant", "bone_lord", "spider_queen", "stone_colossus", "lich", "spirit", "archivist"]
 const BOSSES := ["bone_lord", "spider_queen", "stone_colossus", "lich", "archivist"]
 
 ## body: humanoid model name (Rig) or a procedural body (CreatureRig: spider, wolf, bat, slime).
@@ -42,6 +42,10 @@ const DATA := {
 	"treant": {name = "Treant", body = "treant", hp = 210.0, speed = 3.0, dmg = 14.0, reach = 3.0, ai = "treant", scale = 1.5,
 		radius = 0.8, res = {"physical": 0.7, "water": 0.3, "nature": 0.2, "earth": 0.6, "poison": 0.3, "fire": 2.2, "ice": 1.3, "void": 1.2},
 		immune = ["levitate"], snd = "treant", heavy = true},
+	# SPELLS3: a floating elemental wisp that keeps its distance and shoots bolts (summoned: in the spell's element)
+	"spirit": {name = "Wisp Spirit", body = "spirit", hp = 36.0, speed = 5.4, dmg = 7.0, reach = 1.6, ai = "spirit", fly = 1.0,
+		radius = 0.4, height = 0.9, res = {"physical": 0.6, "poison": 0.0, "shadow": 0.8}, immune = ["poison", "blind", "levitate"],
+		snd = "spirit", small = true},
 	"bone_lord": {name = "The Bone Lord", body = "bone_lord", hp = 900.0, speed = 3.8, dmg = 22.0, reach = 4.2, ai = "bone_lord", scale = 2.2,
 		radius = 0.9, weapon = "sword", res = {"physical": 0.7, "poison": 0.0, "shadow": 0.2, "void": 0.4, "holy": 1.6, "fire": 1.2, "blood": 0.4},
 		immune = ["poison", "blind", "levitate"], snd = "bone", boss = true},
@@ -64,7 +68,8 @@ const DATA := {
 const ORB := {
 	"skeleton": "6fe0ff", "skeleton_archer": "6fe0ff", "ghoul": "9adf3a", "wraith": "9fe6ff", "giant_spider": "9adf3a",
 	"spiderling": "9adf3a", "wolf": "c8b8a0", "golem": "ff9a40", "slime": "b8ff6a", "bat": "a08070", "treant": "c0e060",
-	"bone_lord": "ff4020", "spider_queen": "c0ff40", "stone_colossus": "ff9a40", "lich": "40ffb0", "archivist": "5fe8ff",
+	"bone_lord": "ff4020", "spider_queen": "c0ff40", "stone_colossus": "ff9a40", "lich": "40ffb0", "spirit": "d8a0ff",
+	"archivist": "5fe8ff",
 }
 
 ## Element looks of slimes: variant -> [body color, glow color, status on hit].

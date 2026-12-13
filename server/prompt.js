@@ -14,6 +14,9 @@ const NEW_KINDS = `- barrier: { shape "dome" (half sphere on the ground)|"bubble
 - morph: { parts 1-3 of "wings" (fly: hold jump)|"scorpion_tail" (stings foes)|"claws" (fast bleeding blows)|"horns" (sprint + attack = charge)|
     "spider_legs" (climb walls)|"tentacles" (attack = grab and pull)|"extra_arms" (every spell casts twice), duration 5-60,
     material "core"|"solid"|"glass"|"metal"|"stone"; its color, the colors and its own vfx.surface paint the body parts }  (the caster's body changes)
+- grab: { target "auto"|"actor"|"item", mode "pull"|"hold" (lift it before you)|"throw" (fling it where you look), range 4-30,
+    duration 0.5-4 (hold), force 0-40, strength 0.1-1 }  (telekinesis on what the caster looks at: a foe (bosses barely move),
+    a weapon on the ground (into your hand), a dropped flag (drags it a little); never friends)
 `;
 
 const effectDocs = (extra) => `Every Effect has "type", optional "color" "#rrggbb", "delay" 0-5 s, "repeat" 1-8 with "interval" 0.05-2 s (projectiles re-aim each time).
@@ -30,9 +33,10 @@ Effect types:
 - wall: { at, shape "line"|"ring", length 1-22, height 0.5-9, thickness 0.2-3, duration 1-16, hp 10-300, dps 0-30, status }  (solid)
 - summon: { kind "turret"|"orbiter"|"creature", at, count, duration:
     turret (count 1-8, duration 1-20): interval 0.2-4, fire [Effect] it shoots at the nearest foe; orbiter: damage 0-30, size (orbs circle you, hit foes, stop projectiles);
-    creature (count 1-6, duration 5-60): creature "skeleton"|"skeleton_archer"|"ghoul"|"wraith"|"giant_spider"|"spiderling"|"wolf"|"golem"|"slime"|"bat"|"treant",
-    level 0.5-2 (they rise from the ground and fight for you) }
-- heal: { amount 1-60, duration 0-8 (0 = instant) }   shield: { amount 5-80, duration 1-12, reflect bool }
+    creature (count 1-6, duration 5-60): creature "skeleton"|"skeleton_archer"|"ghoul"|"wraith"|"giant_spider"|"spiderling"|"wolf"|"golem"|"slime"|"bat"|"treant"|"spirit"
+    (floating wisp, shoots bolts), level 0.5-2 (they rise and fight for you in the effect's style or spell element: fire wolves burn) }
+- heal: { amount 1-60, duration 0-8 (0 = instant) }   shield: { amount 5-80, duration 1-12, reflect bool (sends projectiles and beams
+    back, chains jump back; blasts, zones, rain and blows are only absorbed) }
 - blink: { distance 2-30, direction "forward"|"back"|"up"|"aim"|"random" }  (teleport)
 - buff: { stat "speed"|"jump"|"damage"|"regen"|"manaRegen"|"lifesteal", amount 0.1-1.5, duration 1-15 }
 - light: { at "aim"|"self"|"follow", kind "orb"|"wisp"|"flare"|"halo"|"spot", radius 2-40, energy 0.2-8, duration 1-120, flicker 0-1, pulse 0-2, shadows bool, blind 0-1 }
@@ -55,16 +59,17 @@ GOALS
 - Stay balanced: 100 HP, 100 mana (regen 14/s). The engine clamps numbers and re-prices strong spells.
 - Words may be misheard ("fire bowl" -> fireball): use the likely meaning.
 - Use the kind that matches the words: protect = barrier, help friends = support, raise or call beasts = summon creature,
-  trick or hide = illusion (a ghost or phantom army = illusion "army"), grow wings, a tail, claws ... = morph.
+  trick or hide = illusion (a ghost or phantom army = illusion "army"), grow wings, a tail, claws ... = morph,
+  grab, pull, fetch or seize a thing or foe = grab (telekinesis).
 
 OUTPUT SCHEMA (numbers optional; ranges are hard limits)
 {"name": short real Latin, 1-3 words, max 24 chars, grammatical (noun + genitive or noun + adjective: "Radius Lucis",
-   "Hasta Fulminis", "Corona Tempestatis"), easy to say, no English, never words from famous books, films or games,
+   "Hasta Fulminis"), easy to say, no English, never words from famous books, films or games,
  "meaning": the name in plain English, 1-4 words, max 32 chars ("Radius Lucis" = "Beam of Light"),
  "flavor": one short English line of lore (max 140 chars),
  "element": "fire"|"ice"|"lightning"|"arcane"|"nature"|"shadow"|"holy"|"water"|"earth"|"wind"|"void"|"blood"|"chaos",
  "colors": ["#rrggbb", "#rrggbb"], "vfx": {...}, "sound": {...},
- "cast_anim": the caster's gesture, fitting the spell (a fire slam, a frost push, a storm raise): {"style" thrust|sweep|overhead|circle|raise|slam|twirl|push|pull|channel,
+ "cast_anim": the caster's gesture, fitting the spell: {"style" thrust|sweep|overhead|circle|raise|slam|twirl|push|pull|channel,
    "duration" 0.3-1.5 s, "keys" (optional, 0-6, tweak the style) [{"t" 0-1, "arm" {pitch -1..1.6 (+ up), yaw -1..1 (+ across), roll -1..1},
    "staff" {pitch -1.2..1.3 (+ tip to target), yaw -0.8..0.8, roll -1.6..1.6}, "body" {lean -0.35..0.4 (+ forward), twist -0.5..0.5}, "ease" in|out|inout|linear}]} (radians),
  "manaCost": 5-100, "cooldown": 0.3-15 s, "effects": [Effect, ...] (1-6, cast from the caster toward the crosshair)}
@@ -75,10 +80,7 @@ EXAMPLES (the full example shows every look field; the short ones leave the look
 ${VFX_EXT_EXAMPLE}
 
 Incantation: "open a black hole and then make it go supernova"
-{"name":"Astrum Vorax","meaning":"Devouring Star","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{...},"sound":{...},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}
-
-Incantation: "build me a castle"
-{"name":"Arx Subita","meaning":"Sudden Fortress","flavor":"Location, location, location.","element":"earth","colors":["#a8743a","#e0c080"],"vfx":{...},"sound":{...},"manaCost":45,"cooldown":10,"effects":[{"type":"wall","at":"self","shape":"ring","length":9,"height":3.5,"thickness":1,"duration":10,"hp":140},{"type":"summon","kind":"turret","at":"self","count":1,"duration":10,"interval":1.2,"fire":[{"type":"projectile","speed":35,"damage":7,"shape":"cube","gravity":0.4}]}]}`;
+{"name":"Astrum Vorax","meaning":"Devouring Star","flavor":"First everything falls in. Then everything falls out.","element":"void","colors":["#3a0066","#ff2bd6"],"vfx":{...},"sound":{...},"manaCost":75,"cooldown":9,"effects":[{"type":"projectile","speed":12,"size":1.1,"damage":5,"lifetime":1.6,"onHit":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}],"onExpire":[{"type":"zone","radius":7,"duration":2.5,"dps":10,"pull":28},{"type":"explosion","delay":2.5,"radius":9,"damage":35,"knockback":40}]}]}`;
 
 // The player casts a spell by saying its name, so a new name must not sound like one already in the book.
 function avoidLine(names) {

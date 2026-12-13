@@ -2,7 +2,7 @@ class_name Spells
 extends Node3D
 ## The spell engine. A spell is a tree of effects (see public/js/spell-schema.js):
 ## projectile, beam, explosion, zone, chain, rain, wall, summon, heal, shield, blink, buff, light,
-## and the newer kinds in SpellKinds: barrier, support, illusion, morph and creature summons.
+## the newer kinds in SpellKinds: barrier, support, illusion, morph and creature summons, and grab (Grab: telekinesis).
 ## Every visible spell part asks SpellLights for real light (lights.request), so spells light the world.
 ## Same rules as the web version (public/js/spells.js), drawn with Godot meshes and lights.
 
@@ -26,6 +26,8 @@ var fx: SpellFx
 var lights: SpellLights
 var kinds: SpellKinds
 var world: WorldReact          # spells change the world (world_react.gd): fire, ice, rock, wet, combos
+var grab: Grab                 # SPELLS3: telekinesis (grab.gd)
+var reflect_stats := {}        # SPELLS3: beams and chains sent back by reflecting shields (tests read it)
 var _cone_shader: Shader
 var charging := {}             # the player's spell while it charges up: {caster, spell, t, dur, st}
 var _snd_t := {}               # generated sounds: "<id><kind>" -> next time (ms) it may play again
@@ -53,6 +55,10 @@ func _ready() -> void:
 	world.name = "World"
 	world.sp = self
 	add_child(world)
+	grab = Grab.new()
+	grab.name = "Grab"
+	grab.sp = self
+	add_child(grab)
 	# the lights of custom particle layers share the spell light budget
 	VfxLayers.light_provider = lights
 	_cone_shader = load("res://shaders/fx/lightcone.gdshader")
@@ -78,6 +84,7 @@ func clear() -> void:
 	glows.clear()
 	kinds.clear()
 	world.clear()
+	grab.clear()
 	lights.clear()
 	timers.clear(); projectiles.clear(); beams.clear(); zones.clear(); walls.clear(); summons.clear(); arcs.clear()
 	if not charging.is_empty():
@@ -371,6 +378,7 @@ func exec(e: Dictionary, ctx: Dictionary) -> void:
 		"support": kinds.support(e, ctx)
 		"illusion": kinds.illusion(e, ctx)
 		"morph": kinds.morph(e, ctx)
+		"grab": grab.cast(e, ctx)
 
 
 # ---------------------------------------------------------------- projectiles
@@ -739,11 +747,16 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 			length = t
 			target = a
 	var end := origin + dir * length
+	# SPELLS3: a reflecting shield cuts the beam and sends the rest back along its line at the caster
+	var refl: Actor = target if target and c and c != target and target.shield > 0.0 and target.shield_reflect else null
+	var back_end := _beam_return(b, refl, end, c)
 	b.tick -= dt
 	if b.tick <= 0.0:
 		b.tick = 0.15
 		var dps := float(e.get("dps", 30.0))
-		if target:
+		if refl:
+			_beam_reflect_tick(b, refl, c, dps, back_end, dir)
+		elif target:
 			if dps > 0.0:
 				Actor.hint_element = b.style
 				target.take_damage(dps * 0.15, c, b.color)
@@ -816,6 +829,86 @@ func _update_beam(b: Dictionary, dt: float) -> bool:
 		b.mark = 0.5
 		fx.decal(end, SpellFx.STYLES[b.style].decal, 1.6 + w * 2.0, 8.0, b.color)
 	return true
+
+
+## SPELLS3: the returned part of a beam (shield colors) from the reflecting actor toward the caster.
+## Returns where it ends (the caster, or the first wall or barrier in between; INF when there is none).
+func _beam_return(b: Dictionary, refl: Actor, from: Vector3, c: Actor) -> Vector3:
+	if refl == null or c == null:
+		if b.has("ret") and is_instance_valid(b.ret):
+			b.ret.visible = false
+		return Vector3.INF
+	var to := c.center()
+	var d := to - from
+	var L := d.length()
+	if L < 0.2:
+		return Vector3.INF
+	var dir := d / L
+	var h := ray(from + dir * 0.3, to)
+	if not h.is_empty():
+		L = from.distance_to(h.position)
+	L = kinds.clip_beam(from, dir, L, refl.team)
+	var end := from + dir * L
+	if not b.has("ret") or not is_instance_valid(b.ret):
+		var cols: Array = refl.get_meta("shield_cols", [Color("ffe08a"), Color.WHITE])
+		var node := Node3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.0; cm.bottom_radius = 1.0; cm.height = 1.0; cm.radial_segments = 12
+		var core := MeshInstance3D.new()
+		core.mesh = cm
+		var m := fx.beam_mat(cols[0], cols[1], "holy")
+		core.material_override = m
+		core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var outer := MeshInstance3D.new()
+		outer.mesh = cm
+		outer.material_override = Vfx.fresnel_mat(cols[0], 3.0)
+		outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(core)
+		node.add_child(outer)
+		b.node.add_child(node)
+		b.ret = node
+		b.ret_mat = m
+		b.ret_col = cols[0]
+		Game.I.audio.play("chime", from)
+		Game.I.audio.shield_hit(from)
+	var node2: Node3D = b.ret
+	node2.visible = true
+	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
+	# thinner than the beam and a little above it, so the beam going in and the part coming back read as two
+	var w := float(b.e.get("width", 0.3)) * 0.5 * (1.0 + sin(b.t * 50.0) * 0.12)
+	var lift := Vector3(0, clampf(w * 2.2, 0.2, 0.6), 0) * clampf(L / 3.0, 0.0, 1.0)
+	node2.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis(Vector3.RIGHT, PI / 2.0), from + dir * L * 0.5 + lift)
+	(node2.get_child(0) as Node3D).scale = Vector3(w * 0.6, L, w * 0.6)
+	(node2.get_child(1) as Node3D).scale = Vector3(w * 1.0, L, w * 1.0)
+	b.ret_mat.set_shader_parameter("length_m", L)
+	b.ret_mat.set_shader_parameter("alpha", 1.0)
+	var vfx: Vfx = Game.I.vfx
+	vfx.glow(from, Vector3.ZERO, b.ret_col, 1.4 + w * 3.0, 0.08)
+	if randf() < 0.6:
+		vfx.streak(from, (-dir + Vfx.rand_dir()).normalized() * randf_range(4.0, 8.0), b.ret_col, 0.08, 0.3, 6.0)
+	vfx.glow(end, Vector3.ZERO, b.ret_col, 0.8 + w * 2.0, 0.08)
+	return end
+
+
+## SPELLS3: a tick of a reflected beam: the shield pays the beam's damage and the caster gets it (if the way back is clear).
+func _beam_reflect_tick(b: Dictionary, refl: Actor, c: Actor, dps: float, back_end: Vector3, dir: Vector3) -> void:
+	var e: Dictionary = b.e
+	var amt := dps * 0.15
+	if not Game.I.mp.puppet():
+		refl.shield = maxf(0.0, refl.shield - amt)
+	reflect_stats.beam_ticks = int(reflect_stats.get("beam_ticks", 0)) + 1
+	reflect_stats.beam_drained = float(reflect_stats.get("beam_drained", 0.0)) + amt
+	if back_end == Vector3.INF or back_end.distance_to(c.center()) > c.radius * c.size_scale + 0.6:
+		return
+	if amt > 0.0:
+		Actor.hint_element = b.style
+		var dealt := c.take_damage(amt, refl, b.color)
+		reflect_stats.beam_returned = float(reflect_stats.get("beam_returned", 0.0)) + dealt
+	if e.get("status") is Dictionary:
+		c.apply_status(e.status, refl)
+	var kb := float(e.get("knockback", 0.0))
+	if kb != 0.0:
+		c.knockback(-dir, kb * 0.25)
 
 
 # ---------------------------------------------------------------- explosion
@@ -1103,7 +1196,13 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 		first = nearest_enemy(ctx.team, ctx.pos, rng, hit_set)
 	var cur := first
 	var jumps := int(e.get("jumps", 3))
+	var cst: Actor = ctx.caster if is_instance_valid(ctx.caster) else null
+	var reflector: Actor = null    # SPELLS3: a reflecting shield sends the chain back to its caster
 	while cur and targets.size() < jumps:
+		if cur.shield > 0.0 and cur.shield_reflect and cst and cst.alive and cst != cur:
+			reflector = cur
+			pts.append(cur.center())
+			break
 		targets.append(cur)
 		hit_set.append(cur)
 		pts.append(cur.center())
@@ -1121,13 +1220,16 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 			pts = pts.slice(0, i + 1)
 			pts.append(pts[i] + seg / l * cl)
 			targets = targets.slice(0, i)
+			reflector = null
 			break
 	var color := col(e)
 	for i in pts.size() - 1:
 		add_arc(pts[i], pts[i + 1], color, spell_col2(ctx))
 	Game.I.audio.chain_sound(ctx.pos)
 	var c: Actor = ctx.caster if is_instance_valid(ctx.caster) else null
-	if targets.is_empty():
+	if reflector:
+		_chain_back(e, ctx, reflector, cst, targets.size(), color)
+	elif targets.is_empty():
 		world.hit(pts[pts.size() - 1], style(e, ctx), 2.0, ctx, ctx.dir, "chain", float(e.get("damage", 15.0)))
 	for i in targets.size():
 		var a: Actor = targets[i]
@@ -1139,6 +1241,31 @@ func chain(e: Dictionary, ctx: Dictionary) -> void:
 			a.apply_status(e.status, c)
 		fx.impact(a.center(), Vector3.UP, color, Color.WHITE, style(e, ctx), 0.5, false, SpellFx.look_of(ctx.spell, e))
 		run_list(e.get("onHit", []), child(ctx, a.center(), ctx.dir, a))
+
+
+## SPELLS3: the chain reached a reflecting shield: it jumps back to its caster (the shield pays the damage).
+func _chain_back(e: Dictionary, ctx: Dictionary, refl: Actor, cst: Actor, i: int, color: Color) -> void:
+	var dmg := float(e.get("damage", 15.0)) * pow(0.85, i)
+	var cols: Array = refl.get_meta("shield_cols", [Color("ffe08a"), Color.WHITE])
+	var from := refl.center()
+	var to := cst.center()
+	var h := ray(from, to)
+	var clear := h.is_empty() and kinds.clip_beam(from, (to - from).normalized(), from.distance_to(to), refl.team) >= from.distance_to(to) - 0.1
+	add_arc(from, to if clear else (from if h.is_empty() else h.position), cols[0], cols[1])
+	Game.I.vfx.burst(from, 16, cols[0], Color.WHITE, 5.0, 0.6, 0.3)
+	Game.I.audio.play("chime", from)
+	if not Game.I.mp.puppet():
+		refl.shield = maxf(0.0, refl.shield - dmg)
+	reflect_stats.chains = int(reflect_stats.get("chains", 0)) + 1
+	if not clear:
+		return
+	if dmg > 0.0:
+		Actor.hint_element = style(e, ctx)
+		var dealt := cst.take_damage(dmg, refl, color)
+		reflect_stats.chain_returned = float(reflect_stats.get("chain_returned", 0.0)) + dealt
+	if e.get("status") is Dictionary:
+		cst.apply_status(e.status, refl)
+	fx.impact(to, Vector3.UP, cols[0], Color.WHITE, style(e, ctx), 0.5, false, SpellFx.look_of(ctx.spell, e))
 
 
 func add_arc(a: Vector3, b: Vector3, color: Color, color2: Color) -> void:
@@ -1575,6 +1702,7 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
 	var reflect: bool = e.get("reflect", false)
 	c.set_shield(float(e.get("amount", 30.0)), float(e.get("duration", 5.0)), reflect, col(e))
+	c.set_meta("shield_cols", [col(e), spell_col2(ctx)])   # SPELLS3: a reflected beam or chain comes back in these colors
 	var lk := SpellFx.look_of(ctx.spell, e)
 	var smat := SpellFx.surface_mat(lk, "sphere", true)
 	var bubble = c.get("_shield_fx")
@@ -1590,6 +1718,8 @@ func shield(e: Dictionary, ctx: Dictionary) -> void:
 
 func blink(e: Dictionary, ctx: Dictionary) -> void:
 	var c: Actor = ctx.caster
+	if c.ctf_carry and Game.I.ctf and Game.I.ctf.no_blink(c):
+		return   # CTF hook: a flag carrier cannot blink
 	var start := c.center()
 	var fwd := c.forward()
 	fwd.y = 0.0
@@ -1903,6 +2033,7 @@ func _physics_process(dt: float) -> void:
 	arcs = arcs.filter(func(a: Dictionary) -> bool: return _update_arc(a, dt))
 	glows = glows.filter(func(g: Dictionary) -> bool: return _update_glow(g, dt))
 	kinds.tick(dt)
+	grab.tick(dt)
 	for a in actors():
 		if a.channeling > 0.0:
 			a.channeling -= dt

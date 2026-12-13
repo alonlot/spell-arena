@@ -9,6 +9,16 @@ const CELL := 1.0
 const WATER_Y := -0.8
 
 const CASTLE := {x = 0.0, z = -55.0, hw = 26.0, hd = 22.0, ground = 7.0}
+## CTF: the second castle across the vale, south of the river. The same castle as CASTLE (same
+## builder, same hw x hd layout) turned a quarter, so its gate faces west toward the road from the
+## bridge (the river is not in the middle of the vale: a gate toward the north would sit next to the
+## bridge; this way both flags are about as far from the bridge). yaw: the castle's turn (CASTLE: 0).
+## On the ground it covers 2 * ex by 2 * ez. Its ground blends over `blend` m outside `margin` (smaller
+## than CASTLE's 6 + 24 m, so the bridge, the river banks and the watchtower hill keep their height).
+const CASTLE2 := {x = 21.0, z = 66.0, hw = 26.0, hd = 22.0, ground = 3.5, yaw = -PI / 2.0,
+	ex = 22.0, ez = 26.0, margin = 3.0, blend = 14.0}
+## The hunters' camp (it stood where CASTLE2 is now).
+const CAMP := Vector2(-22, 74)
 const VILLAGE := {x = 46.0, z = -12.0, r = 20.0, ground = 1.2}
 const RUINS := {x = 60.0, z = 64.0, r = 9.0, top = 10.0}
 const LAKE := {x = -62.0, z = 56.0, r = 19.0}
@@ -28,7 +38,8 @@ const LABELS := [
 	{x = 60.0, z = 64.0, name = "Old Watchtower"},
 	{x = -62.0, z = 56.0, name = "Mirror Lake"},
 	{x = -72.0, z = -30.0, name = "Whispering Woods"},
-	{x = 5.0, z = 82.0, name = "Southfold Forest"},
+	{x = -16.0, z = 86.0, name = "Southfold Forest"},
+	{x = 21.0, z = 62.0, name = "Castle Emberhold"},
 	{x = 86.0, z = -78.0, name = "Thornwood"},
 ]
 const ROADS := [
@@ -147,10 +158,17 @@ static func raw_height(x: float, z: float) -> float:
 		h += pow((d - 92.0) / 38.0, 1.6) * 52.0 * (0.6 + 0.6 * fbm(x * 0.04 + 11.0, z * 0.04, 3))
 		h += (fbm(x * 0.12, z * 0.12 + 30.0, 3) - 0.5) * 6.0 * smooth(92.0, 110.0, d)
 	h = lerpf(CASTLE.ground, h, smooth(0.0, 24.0, rect_dist(x, z, CASTLE.x, CASTLE.z, CASTLE.hw + 6.0, CASTLE.hd + 6.0)))
+	# CTF: the second castle's ground (only near it: everywhere else the height is exactly as before)
+	var c2d := rect_dist(x, z, CASTLE2.x, CASTLE2.z, CASTLE2.ex + CASTLE2.margin, CASTLE2.ez + CASTLE2.margin)
+	if c2d < CASTLE2.blend:
+		h = lerpf(CASTLE2.ground, h, smooth(0.0, CASTLE2.blend, c2d))
 	h = lerpf(VILLAGE.ground, h, smooth(VILLAGE.r * 0.7, VILLAGE.r + 12.0, Vector2(x - VILLAGE.x, z - VILLAGE.z).length()))
 	h = maxf(h, 4.5 * (1.0 - smooth(5.0, 18.0, Vector2(x - WINDMILL.x, z - WINDMILL.y).length())))
 	var rd := Vector2(x - RUINS.x, z - RUINS.z).length()
 	h = maxf(h, RUINS.top * (1.0 - smooth(RUINS.r, RUINS.r + 24.0, rd)))
+	# the watchtower hill stays outside the second castle's walls
+	if rect_dist(x, z, CASTLE2.x, CASTLE2.z, CASTLE2.ex - 1.0, CASTLE2.ez - 1.0) <= 0.0:
+		h = minf(h, CASTLE2.ground)
 	var road := road_dist(x, z)
 	if road < 5.0 and d < 92.0:
 		h = lerpf(h, h * 0.92 + 0.1, 1.0 - smooth(1.0, 5.0, road))
@@ -208,3 +226,33 @@ static func slope_at(x: float, z: float) -> float:
 
 static func in_play(x: float, z: float) -> bool:
 	return absf(x) < PLAY_HALF and absf(z) < PLAY_HALF
+
+
+# ---------------------------------------------------------------- castles (CTF)
+## Both castles: [CASTLE, CASTLE2] (index = CTF team: 0 blue, 1 red).
+static func castles() -> Array:
+	return [CASTLE, CASTLE2]
+
+
+## A castle's half size on the ground (x, z): its layout (hw, hd) turned by its yaw.
+static func castle_ext(c: Dictionary) -> Vector2:
+	return Vector2(float(c.get("ex", c.hw)), float(c.get("ez", c.hd)))
+
+
+## Distance from (x, z) to a castle's footprint grown by `grow` m (0 inside).
+static func castle_dist(c: Dictionary, x: float, z: float, grow := 0.0) -> float:
+	var e := castle_ext(c)
+	return rect_dist(x, z, c.x, c.z, e.x + grow, e.y + grow)
+
+
+## Is (x, z) inside one of the castles (grown by `grow` m)?
+static func in_castle(x: float, z: float, grow := 0.0) -> bool:
+	return castle_dist(CASTLE, x, z, grow) <= 0.0 or castle_dist(CASTLE2, x, z, grow) <= 0.0
+
+
+## The castle's layout space -> the world. The castle builder (structures.gd) and the CTF spots are
+## written once, in CASTLE's own place (x = 0, z = -55, gate toward +z); this moves and turns them
+## to castle c (identity for CASTLE).
+static func castle_xf(c: Dictionary) -> Transform3D:
+	var to := Transform3D(Basis(Vector3.UP, float(c.get("yaw", 0.0))), Vector3(c.x, c.ground, c.z))
+	return to * Transform3D(Basis(), -Vector3(CASTLE.x, CASTLE.ground, CASTLE.z))

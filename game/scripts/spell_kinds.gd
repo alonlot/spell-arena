@@ -88,6 +88,8 @@ func clear() -> void:
 	for a in _allies:
 		if is_instance_valid(a.ring):
 			a.ring.queue_free()
+		if a.get("el") is Dictionary:
+			ElementAlly.detach(sp, a.el)
 	_allies.clear()
 	bleeds.clear()
 	for k in morphs.keys():
@@ -877,7 +879,7 @@ func _arrive(bot: Actor, color: Color, c2: Color, st: String) -> void:
 		en.scale_base *= ALLY_SCALE
 		en.height *= ALLY_SCALE
 		en.rig.scale = Vector3.ONE * en.scale_base
-	_ally_look(bot)
+	_ally_look(bot, st, color, c2)
 	var r = bot.get("rig")
 	var h: float = bot.height + 0.3
 	if r is Node3D:
@@ -937,11 +939,21 @@ func _tick_risers(dt: float) -> void:
 			Game.I.vfx.burst(p + Vector3(0, 0.1, 0), 14, Color(0.5, 0.45, 0.4), Color(0.35, 0.3, 0.28), 2.5, 0.5, 0.6, Vector3.UP, 0.8, {additive = false})
 
 
-## The ally tell: a faint rim light in the team's color and a soft ring at the feet.
-func _ally_look(bot: Actor) -> void:
+## The ally tell: a soft ring at the feet in the team's color. A summoned creature's body takes its spell's element
+## (SPELLS3, ElementAlly: fire burns, ice frosts, ...); without an element it gets a faint rim in the team's color.
+func _ally_look(bot: Actor, st := "", color := Color(0, 0, 0, 0), c2 := Color(0, 0, 0, 0)) -> void:
 	var col := _team_col(bot.team)
-	var mat := Look.rim_mat(col, 0.9)
+	var mat: ShaderMaterial = Look.rim_mat(col, 0.9)
+	var el = null
+	if st != "":
+		var cs := ElementAlly.colors(st, color, c2)
+		mat = ElementAlly.body_mat(st, cs[0], cs[1])
+		el = ElementAlly.attach(sp, bot, st, cs[0], cs[1])
 	var r = bot.get("rig")
+	if st != "" and r is Rig and (r as Rig).has_method("spirit_colors") and bot.get("creature") == "spirit":
+		# a wisp is all element: its own body takes the colors, the overlay only rims it
+		(r as Rig).call("spirit_colors", (el.c1 as Color), (el.c2 as Color))
+		mat = Look.rim_mat(el.c1, 0.6)
 	if r is Rig:
 		for mi in (r as Rig).find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).material_overlay = mat
@@ -964,24 +976,28 @@ func _ally_look(bot: Actor) -> void:
 	ring.scale = Vector3(rad, 0.4, rad)
 	ring.position.y = 0.06
 	bot.add_child(ring)
-	_allies.append({bot = bot, mat = mat, ring = ring})
+	_allies.append({bot = bot, mat = mat, ring = ring, el = el})
 
 
 func _team_col(team: int) -> Color:
 	return Color(0.45, 1.0, 0.72) if team == Game.I.player.team else Color(1.0, 0.42, 0.3)
 
 
-func _tick_allies(_dt: float) -> void:
+func _tick_allies(dt: float) -> void:
 	for a in _allies.duplicate():
 		var bot = a.bot
 		if not is_instance_valid(bot) or not bot.alive:
 			if is_instance_valid(a.ring):
 				a.ring.queue_free()
+			if a.el is Dictionary:
+				ElementAlly.detach(sp, a.el)
 			_allies.erase(a)
 			continue
 		var r = bot.get("rig")
 		if r is Rig:
 			Look.keep(r, a.mat)
+		if a.el is Dictionary:
+			ElementAlly.tick(sp, bot, a.el, dt)
 
 
 ## Network: a creature made by the host arrived here.

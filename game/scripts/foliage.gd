@@ -374,6 +374,8 @@ func _grass() -> void:
 				continue
 			if TD.rect_dist(px, pz, TD.CASTLE.x, TD.CASTLE.z, TD.CASTLE.hw + 1.5, TD.CASTLE.hd + 1.5) < 0.1:
 				continue
+			if TD.castle_dist(TD.CASTLE2, px, pz, 1.5) < 0.1:   # CTF: the second castle
+				continue
 			if Vector2(px - TD.VILLAGE.x, pz - TD.VILLAGE.z).length() < 10.0:
 				continue
 			var fm := TD.forest_mask(px, pz)

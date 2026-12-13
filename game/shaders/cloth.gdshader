@@ -6,6 +6,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable
 uniform vec3 tint : source_color = vec3(0.75, 0.12, 0.1);
 uniform bool hanging = true;   // true: fixed at the top; false: fixed at the pole (UV.x = 0)
 uniform float strength = 0.18;
+uniform float glow = 0.0;     // flags in capture the flag: the cloth glows a little in its team color
 
 void vertex() {
 	vec3 org = MODEL_MATRIX[3].xyz;
@@ -19,10 +20,15 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 c = texture(albedo_tex, UV * vec2(1.0, 2.0)).rgb * tint * 1.6;
+	vec3 t = texture(albedo_tex, UV * vec2(1.0, 2.0)).rgb;
+	if (glow > 0.0) {
+		t = vec3(dot(t, vec3(0.3, 0.59, 0.11)));   // team flags: only the weave of the fabric, the color is the team's
+	}
+	vec3 c = t * tint * 1.6;
 	// a simple gold border
 	float edge = step(UV.x, 0.06) + step(0.94, UV.x) + (hanging ? step(0.95, UV.y) : step(UV.y, 0.05) + step(0.95, UV.y));
 	ALBEDO = mix(c, vec3(0.8, 0.6, 0.25), clamp(edge, 0.0, 1.0));
 	ROUGHNESS = 0.85;
 	BACKLIGHT = ALBEDO * 0.4;
+	EMISSION = c * glow * (1.0 - clamp(edge, 0.0, 1.0));
 }

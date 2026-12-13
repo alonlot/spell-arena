@@ -12,7 +12,7 @@ const EXPECT := {
 	"wolf": ["howl", "dash"], "golem": ["slam", "boulder"], "slime": ["split"], "bat": ["swoop"],
 	"treant": ["root_grab"], "bone_lord": ["cleave", "dark_nova", "summon"],
 	"spider_queen": ["web_zone", "summon", "poison_spit"], "stone_colossus": ["slam_waves", "boulder", "boulder_rain"],
-	"lich": ["summon", "blink", "spell"],
+	"lich": ["summon", "blink", "spell"], "spirit": ["bolt"],
 }
 
 var main: Node

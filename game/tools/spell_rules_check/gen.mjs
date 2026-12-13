@@ -1,4 +1,4 @@
-import { normalizeSpell, normalizeEnchant, EFFECT_TYPES, STATUS_TYPES, CORES, IMPACTS, LIGHT_KINDS, CREATURES, BARRIER_SHAPES, SUPPORT_KINDS, SUPPORT_TARGETS, ILLUSION_KINDS, MORPH_PARTS, BUFF_STATS } from '../../../public/js/spell-schema.js';
+import { normalizeSpell, normalizeEnchant, EFFECT_TYPES, STATUS_TYPES, CORES, IMPACTS, LIGHT_KINDS, CREATURES, BARRIER_SHAPES, SUPPORT_KINDS, SUPPORT_TARGETS, ILLUSION_KINDS, MORPH_PARTS, BUFF_STATS, GRAB_TARGETS, GRAB_MODES } from '../../../public/js/spell-schema.js';
 import { PARTICLE_KINDS, PHASES, MOTIONS, PRIMS } from '../../../public/js/vfx-ext.js';
 import fs from 'node:fs';
 // mulberry32: a small seeded generator without the strong step-to-step correlation of a plain LCG
@@ -9,7 +9,7 @@ const one = (list) => list[Math.floor(rnd() * list.length)];
 const maybeBad = (list) => (rnd() < 0.15 ? 'bogus' : rnd() < 0.1 ? one(list).toUpperCase() + ' ' : one(list));
 const cases = JSON.parse(fs.readFileSync(new URL('../../../scripts/vfx-surface-cases.json', import.meta.url), 'utf8'));
 const colorRefs = ['c1', 'c2', 'c3', '#AbCdEf', '#abc', 'red', 7, null, '#12345g', ' C2 '];
-const keys = ['level','count','spread','speed','size','damage','gravity','homing','bounces','lifetime','knockback','duration','range','width','dps','radius','heal','pull','lift','jumps','length','height','thickness','hp','interval','amount','distance','delay','repeat','energy','flicker','pulse','blind'];
+const keys = ['level','count','spread','speed','size','damage','gravity','homing','bounces','lifetime','knockback','duration','range','width','dps','radius','heal','pull','lift','jumps','length','height','thickness','hp','interval','amount','distance','delay','repeat','energy','flicker','pulse','blind','force','strength'];
 function layer() {
   const l = { kind: maybeBad(PARTICLE_KINDS) };
   if (rnd() < 0.8) l.phase = maybeBad(PHASES);
@@ -61,6 +61,8 @@ function eff(d) { const e = { type: rnd() < 0.95 ? EFFECT_TYPES[Math.floor(rnd()
     if (rnd() < 0.5) e.blocks = maybeBad(['enemy', 'all']); if (rnd() < 0.5) e.absorb = rnd() < 0.6 ? true : 'yes'; }
   if (e.type === 'support') { if (rnd() < 0.8) e.kind = maybeBad(SUPPORT_KINDS); if (rnd() < 0.6) e.target = maybeBad(SUPPORT_TARGETS); if (rnd() < 0.4) e.stat = maybeBad(BUFF_STATS); }
   if (e.type === 'illusion' && rnd() < 0.85) e.kind = maybeBad(ILLUSION_KINDS);
+  if (e.type === 'grab') { if (rnd() < 0.8) e.mode = maybeBad(GRAB_MODES); if (rnd() < 0.7) e.target = maybeBad(GRAB_TARGETS);
+    if (rnd() < 0.3) e.strength = small(); if (rnd() < 0.2) e.force = rnd() < 0.5 ? 'strong' : -3; }
   if (e.type === 'morph') { const r = rnd(); e.parts = r < 0.1 ? maybeBad(MORPH_PARTS) : r < 0.15 ? 7 : Array.from({ length: Math.floor(rnd() * 6) }, () => rnd() < 0.1 ? ' Wings ' : maybeBad(MORPH_PARTS));
     if (rnd() < 0.5) e.material = maybeBad(['core', 'solid', 'glass', 'metal', 'stone']); }
   if (rnd() < 0.15) e.shadows = rnd() < 0.5;

@@ -19,7 +19,8 @@ Greywatch Vale is a 260 m × 260 m valley with mountains on all sides:
 
 | Place | What is there |
 |---|---|
-| Castle Greywatch | Walls, towers, gatehouse, keep, wall walk, training yard. The armory has a **longsword** and a **maul**. |
+| Castle Greywatch | Walls, towers, gatehouse, keep, wall walk, training yard. The armory has a **longsword** and a **maul**. Blue banners. |
+| Castle Emberhold | The second castle, across the river in the south, with red banners. Same walls and keep, its gate faces west. Capture the flag is played between the two castles. |
 | Millbrook | Village with timber houses, market and a blacksmith. The forge has a **war axe**. |
 | River and bridge | Stone bridge and a ford with stepping stones. Deep water slows you. |
 | Old Watchtower | Ruins on a hill. A **longbow** lies on a pedestal. |
@@ -113,7 +114,7 @@ The native game has multiplayer on your local network for 2 to 12 players (8 by 
 1. One player clicks **Host game** in the menu and picks a name, the mode, the most players and an optional password. That computer is the host: it starts its spell server and forges the spells of every player (see [Hosting](#hosting-and-the-spell-server)).
 2. The other players click **Join game**. Games on the network show in a list; click **Join**. Or type the host's IP address (the host box in the lobby shows it) and click **Join**.
 3. Players who do not host need no Claude Code and no server. They speak or type their spells as usual; the host forges them and turns their voice into text.
-4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
+4. Everybody waits in the lobby. It shows each player with ping (and team in PvP). Players tick **I am ready**. In capture the flag the lobby shows each player's team (Blue or Red). The host can change the mode and the **Time** (day, dusk, night, or a day and night cycle), kick a player, and click **Start** when all are ready (or **Force start**). The pause menu of the host has **Back to lobby**. Everybody sees the host's sky: it is sent when you join and every 10 seconds.
 5. A player who joins during a match comes straight into it.
 
 | Mode | What it is |
@@ -121,12 +122,13 @@ The native game has multiplayer on your local network for 2 to 12 players (8 by 
 | Co-op | All players defend the castle against the waves together. A dead player comes back after 4 seconds. |
 | PvP | Every wizard is on their own team. Kills show as a score at the top. |
 | Practice | Training dummies, no deaths. Use it to show your spells to friends. |
+| Capture the flag | Two teams, Blue in Castle Greywatch and Red in Castle Emberhold, 1v1 up to 4v4 (the host keeps the teams even). See [Capture the flag](#capture-the-flag). |
 
 Chat: in the lobby press **Enter** to type. In a match press **T**, type, then **Enter** (Esc closes). Hold the **backtick** key (`` ` ``, under Esc) for the scoreboard: kills, deaths and ping of every player. Tab stays the spellbook.
 
 Up to 8 players by default; the host can allow 2 to 12. Names must be different (the host adds a number). The host and all players must run the same game version. When the host leaves, the others go back to the menu with a message. A player who stops answering is dropped after a few seconds.
 
-From the command line (after `--`): `--host coop|pvp|practice|dungeon` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--password <word>`, `--no_server` (host without starting a spell server), `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
+From the command line (after `--`): `--host coop|pvp|practice|dungeon|ctf` (opens the lobby), `--join <IP>`, `--name <name>`, `--port <port>`, `--password <word>`, `--no_server` (host without starting a spell server), `--start practice` to skip the menu, `--time day|dusk|night|dawn|<hour 0-24>` to set the time of day, and `--cycle <minutes>` for a day and night cycle (one day takes that many real minutes).
 
 The game is made for one local network. Joining by IP also works through a VPN that puts the computers on one network (for example Tailscale or ZeroTier); the game list only shows games on the same network.
 
@@ -256,11 +258,25 @@ Every key can be changed in **Settings > Controls** (the HUD hints follow your k
 
 - **Graphics**: presets Low, Medium and High (changing one option makes it Custom); window, fullscreen or borderless window; VSync; max FPS; an FPS counter; render scale with bilinear, FSR 1 or FSR 2 upscaling; anti-aliasing (FXAA, TAA, MSAA); shadows; SSAO, SSIL, SSR, glow, volumetric fog; foliage and grass; view distance; the number of spell lights. High is the game's full look. A `--quality` on the command line wins over the saved graphics.
 - **Controls**: mouse sensitivity, invert Y, field of view (60 to 110), gamepad look speed, dead zones and invert Y, and every key (two keys and one gamepad input per action; a red line shows a key used twice; "Reset keys to defaults").
-- **Audio**: master and music volume, enemies speaking their spells, how spell pages listen.
+- **Audio**: master and music volume, the narrator's volume (0 turns him off), enemies speaking their spells, how spell pages listen.
+- **The narrator**: an old wizard talks you through the tutorial and has a dry word at some moments (your first deaths, a huge spell, asking for a thousand of something, the crypts, capture the flag, the Archivist). One line at a time, never chatty, with subtitles. The lines are recorded files in `game/assets/voice/narrator/` (text in `lines.json`, recorded again with `game/tools/make_narrator.py`).
 - **Accessibility**: subtitles (on by default: the words other wizards speak to make or cast a spell, with their name; voice chat is not written out) and text size (small, normal, large).
 - **Report a bug** (also in the pause menu) saves a folder `bug_reports/<date-time>` in the game's user folder with the game's log, your settings (without your name or ids), the game version, OS and graphics chip, the last 200 messages and your own note, and opens it. Nothing is sent anywhere.
 
-**Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die.
+**Battle** sends waves of knights and wizards at the castle, with an Archmage every 5 waves. **Practice** starts you in the castle yard with training dummies, and you cannot die. **Capture the flag vs a bot** (next to Practice Yard in the main menu) is a 1v1 against an enemy wizard.
+
+## Capture the flag
+
+Each castle has a flag on a stone stand in its courtyard: blue in Castle Greywatch (north), red in Castle Emberhold (south, across the bridge). You start, and come back 4 seconds after you fall, in your own castle yard.
+
+- **Take** the enemy flag: walk into it. You carry it on your back and everybody sees it (a glow trail follows you).
+- A carrier walks **10% slower** and **cannot blink**: a blink spell fizzles with a message (no mana is spent).
+- **Capture**: bring the enemy flag to your own stand. It only counts while your own flag is home on its stand.
+- When a carrier falls, the flag drops where they fell (never under the ground; a flag that falls in deep water floats to the nearest bank). Walk into your own dropped flag to send it home. An enemy who walks into it carries it on. A dropped flag goes home by itself after 30 seconds (a countdown shows over it).
+- **3 captures win.** After 15 minutes the team with more captures wins; if it is even, sudden death: the next capture wins.
+- The top of the screen shows the score, the clock and both flags (home, carried by whom, dropped with the seconds left). Big messages and sounds tell you when a flag is taken, dropped, returned or captured. Markers at the screen edge and on the minimap and map show where the flags are.
+
+Offline, **Capture the flag vs a bot** in the main menu: you are Blue, an enemy wizard is Red. It goes for your flag, carries it home, chases you when you have its flag, runs to its dropped flag and defends its stand, casting its spells at you on the way. It has no blink spells. Over the network, host a game and pick **Capture the flag** as the mode (1v1 up to 4v4). The host decides every touch with its own copy of the players' positions; a late joiner gets the score, the clock and the flags at once.
 
 ## Tutorial
 
@@ -337,8 +353,9 @@ A spell is a list of effects. Effects can nest (`onHit`, `onExpire`, `fire`) and
 | `chain` | Lightning that jumps between enemies |
 | `rain` | Things fall from the sky over an area |
 | `wall` | Line or ring of walls that block movement and projectiles |
-| `summon` | Turrets that cast effects, orbiters that circle you and block projectiles, or creatures that fight for you (skeletons, wolves, wraiths, golems ...; they rise from a rune circle and leave when their time is up) |
-| `heal`, `shield` (can reflect), `blink`, `buff` | Self effects |
+| `summon` | Turrets that cast effects, orbiters that circle you and block projectiles, or creatures that fight for you (skeletons, wolves, wraiths, golems, wisp spirits that shoot bolts ...; they rise from a rune circle and leave when their time is up). Creatures take the spell's element (its `style`, else the spell element): fire wolves glow with embers and set foes burning, ice ones have a frost rim and slow, lightning ones crackle and stun, shadow ones smoke, holy ones wear a halo, poison ones drip. Their blows count as that element, so world combos work (fire on a poisoned foe bursts, lightning on a wet one conducts). They keep a thin team ring |
+| `heal`, `shield`, `blink`, `buff` | Self effects. A reflecting shield (`reflect: true`) sends projectiles back, cuts a beam at you and sends the rest back at its caster for as long as it lasts (paid from the shield), and makes a chain jump back to its caster; explosions, zones, rain and melee blows are only absorbed |
+| `grab` | Telekinesis on what you look at (aim assist, never through walls): `mode` pull (brings a foe to your feet), hold (lifts it in front of you for `duration`) or throw (lifts, then flings it with `force`; a body only takes damage when it slams into the ground or a wall, at most 18). `target` auto, actor or item; `range` 4 to 30; `strength` decides how far heavy bodies move (bosses barely move). Friends are only taken by `target: actor` with `mode: pull`. A weapon on the ground flies to your hand (like pressing E); other items (group `grabbable`, see `game/scripts/grab.gd`) follow their own rule, for example a dragged flag. The host decides who is taken |
 | `barrier` | A dome, a bubble that follows a wizard, or a glowing ward line. Friends walk through; it stops enemy projectiles, beams and lightning, and can store the damage and burst when it ends |
 | `support` | Heal, haste, mana, cleanse or revive yourself or your friends, or an aura ring that buffs friends inside it |
 | `illusion` | A decoy that lures foes, mirror copies that repeat your spells weakly, invisibility until you attack, a phantom army that makes foes flee, or a fake wall that hides you |
@@ -380,7 +397,11 @@ game/scripts/enemy.gd        Knight and wizard AI
 game/scripts/rig.gd          Character animation (walk, swing, cast, death)
 game/scripts/world.gd        Terrain mesh, sky, sun, fog, water
 game/scripts/terrain_data.gd Heightmap, river, lake, roads, forests, place names
-game/scripts/structures.gd   Castle, village, bridge, ruins, shrine, windmill, dock, farm
+game/scripts/structures.gd   Castles, village, bridge, ruins, shrine, windmill, dock, farm, flag stands
+game/scripts/ctf.gd          Capture the flag: rules (host), teams, spawns, state sync, safe flag drops
+game/scripts/ctf_flag.gd     A flag: pole, waving cloth, light, beam; home, carried, dropped
+game/scripts/ctf_bot.gd      The enemy wizard of capture the flag vs a bot
+game/scripts/ctf_hud.gd      Capture the flag HUD: score, clock, flag lines, big messages, markers
 game/scripts/foliage.gd      Trees, bushes, ferns, rocks, grass (MultiMesh)
 game/scripts/ui.gd           HUD, menus, lobby, spellbook screen, minimap and map
 game/scripts/audio.gd        Sound mixer: CC0 samples in game/assets/sfx/ plus sounds made in code
@@ -405,6 +426,8 @@ game/scripts/spell_trade.gd  Spell pages between players, torn pages (PvP)
 game/scripts/book_forge.gd   The forge wait shown in the hand-held book
 game/scripts/tutorial.gd     The guided first lesson
 game/scripts/spell_rules.gd  Copy of the spell rules of spell-schema.js, for the host when the server does not answer
+game/scripts/grab.gd         The grab effect (telekinesis): targets, pull/hold/throw, items in group "grabbable", tether
+game/scripts/element_ally.gd Summoned creatures in their spell's element: look, light, particles, element blows
 game/scripts/voice.gd        Microphone push-to-talk (and the one reader of the microphone)
 game/scripts/voice_chat.gd   Proximity voice chat (sending, host relay, 3D voices, echo guard)
 game/scripts/voice_codec.gd  Voice chat codec (16 kHz IMA ADPCM, resampler, test voice)
@@ -434,6 +457,9 @@ godot --headless --path . -- --join 127.0.0.1 --port 7778 --mptest client
 godot --headless --path . --fixed-fps 30 -s res://tools/ux_test.gd -- --start practice --quality 1 --book user://ux_test_book.json
 # settings: presets, camera, key rebinding, fake gamepad, subtitles, text size, bug report, broken files (SETTINGS TEST DONE fails=0)
 godot --headless --path . --fixed-fps 30 -s res://tools/settings_test.gd -- --start practice --quality 1 --settings user://settings_test.cfg
+# the narrator: lines and recordings, tutorial steps, gaps and repeats, volume (NARRATOR TEST DONE fails=0)
+godot --headless --path . --fixed-fps 30 -s res://tools/narrator_test.gd -- --start practice --quality 1 --narrator
+godot --headless --path . --fixed-fps 30 -s res://tools/anim_test.gd -- --start practice --quality 1   # first-person arms, grips, gestures; foot IK, foot slide, knockdowns
 # subtitles over the network (host first; each prints WORDS host/client PASS)
 godot --headless --path . -s res://tools/words_mptest.gd -- --host coop --port 7899 --name Hosta --wrole host
 godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --port 7899 --name Guesto --wrole client
@@ -441,9 +467,24 @@ godot --headless --path . -s res://tools/words_mptest.gd -- --join 127.0.0.1 --p
 bash tools/check_spell_rules.sh
 # world reactions (fire, ice, lightning in water, earth, wind, combos, ms per frame): "WORLD TEST DONE pass=N fail=0"
 godot --headless --path . --fixed-fps 30 -s res://tools/world_test.gd -- --start practice --quality 1
+# grab (pull, hold, throw, weapons, walls, bosses, friends, drag-only items), element summons, reflected beams and chains
+# ("SPELLS3 TEST DONE pass=N fail=0"); --s3net host / client (host first, no --fixed-fps) checks grabs across the network
+godot --headless --path . --fixed-fps 30 -s res://tools/spells3_test.gd -- --start practice --quality 1
+godot --headless --path . -s res://tools/spells3_test.gd -- --host coop --port 7933 --s3net host --quality 1
+godot --headless --path . -s res://tools/spells3_test.gd -- --join 127.0.0.1 --port 7933 --s3net client --quality 1
 # the same over the network: the client joins a running match and must see the same world (no --fixed-fps)
 godot --headless --path . -s res://tools/world_test.gd -- --host coop --port 7866 --wnet host --quality 1
 godot --headless --path . -s res://tools/world_test.gd -- --join 127.0.0.1 --port 7866 --wnet client --quality 1
+# capture the flag, single player with the bot: fair paths between the castles, spawns, take, carry (10% slower),
+# blink fizzles, capture rules, drop on death, return by touch, auto return, win at 3, the clock, safe drops,
+# the bot scores when you stand still and a scripted player beats it ("CTF TEST DONE pass=N fail=0", --only part,...)
+godot --headless --path . --fixed-fps 30 -s res://tools/ctf_test.gd -- --start ctf --quality 1
+# capture the flag over the network: host, guest, then a late joiner some 40 s later (each prints CTFNET <role> PASS)
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --host ctf --port 7922 --name Hosta --crole host --quality 1
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --join 127.0.0.1 --port 7922 --name Guesto --crole client --quality 1
+godot --headless --path . -s res://tools/ctf_mptest.gd -- --join 127.0.0.1 --port 7922 --name Latey --crole late --quality 1
+# draw calls, lights, colliders of the castles and the frame time (ms) of a scene
+godot --headless --path . -s res://tools/ctf_perf.gd -- --start practice --quality 1
 # cast spells saved as JSON (e.g. from data/spellbook.json, one spell per file) at a practice dummy;
 # add --out /abs/prefix --times 0.3,1.0 with xvfb-run (no --headless) to save side-view screenshots
 godot --headless --path . --fixed-fps 30 -s tools/cast_files.gd -- --spells /dir/with/json --start practice
@@ -482,7 +523,7 @@ Server side: `npm test` (spell schema, custom looks, prompt size, `claude -p` fo
 - Hosting, LAN discovery and the release zips were tested on Linux only, with all game processes on one computer. The Windows and macOS zips are built but not run. A real network with a firewall between two computers was not tested.
 - Multiplayer was tested with up to 4 game processes on one computer, with a proxy that adds 120 ms of ping, jitter and 1% packet loss, not over a real internet connection. The host decides all hits. With lag compensation a hit you see is usually a hit, but when you are the target, a spell can still reach you a moment after you stepped away on your screen.
 - The host checks the numbers, mana and cooldown of every spell, but not how a player moves. A changed game could still move too fast. Play with people you trust.
-- In multiplayer, weapons on the ground are local to each player.
+- In multiplayer, weapons on the ground are local to each player (so a grab only brings a weapon to its own caster, on that computer).
 - The enemy AI does not do real path finding. A knight or wizard that cannot reach you for a few seconds steps out of a puff of smoke at a new place.
 - The characters (knight, wizard) are made from rigid parts in Blender by script, with no skinned skeleton. They look correct at play distance but not in close-up.
 - The native game was tested on a software GPU (no real graphics card). Speed on real hardware is not measured. If it is slow, lower the window size or edit the `quality` value in `game/scripts/main.gd` (2 = high, 1 = medium).

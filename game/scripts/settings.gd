@@ -56,6 +56,7 @@ const SPEC := {
 	"audio/master": ["float", 1.0, 0.0, 1.0],
 	"audio/music": ["float", 0.8, 0.0, 1.0],
 	"audio/tts": ["bool", true],
+	"audio/narrator": ["float", 0.9, 0.0, 1.0],
 	"access/subtitles": ["bool", true],
 	"access/text_size": ["enum", "normal", ["small", "normal", "large"]],
 }
@@ -566,6 +567,9 @@ func apply_audio() -> void:
 		var au = game.get("audio")
 		if au:
 			au.set("tts", bool(v["audio/tts"]))
+		var na = game.get("narrator")
+		if na:
+			na.set("volume", float(v["audio/narrator"]))
 
 
 func apply_access() -> void:

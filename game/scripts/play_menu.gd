@@ -7,7 +7,7 @@ extends Node
 const LocalServerS := preload("res://scripts/local_server.gd")
 const LanS := preload("res://scripts/lan.gd")
 const SETTINGS := "user://settings.cfg"
-const MODE_ITEMS := [["coop", "Co-op battle"], ["dungeon", "Dungeons"], ["pvp", "PvP arena"], ["practice", "Practice yard"]]
+const MODE_ITEMS := [["coop", "Co-op battle"], ["dungeon", "Dungeons"], ["pvp", "PvP arena"], ["practice", "Practice yard"], ["ctf", "Capture the flag"]]
 
 var ui: UI
 var panel: Control           # the open host or join panel

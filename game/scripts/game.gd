@@ -79,6 +79,8 @@ var tutorial: Tutorial = null
 var forge_hook := Callable()
 var _cast_via := ""
 var settings: GameSettings      # SETTINGS hook: settings menu, gamepad, subtitles (scripts/settings.gd)
+var narrator: Narrator          # the old wizard's voice (scripts/narrator.gd)
+var ctf: Ctf                    # CTF hook: capture the flag (scripts/ctf.gd; child of mp, same path everywhere)
 
 
 func _init() -> void:
@@ -116,6 +118,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	trade = SpellTrade.new()
 	trade.name = "Trade"
 	mp.add_child(trade)
+	ctf = Ctf.new()   # CTF hook
+	ctf.name = "Ctf"
+	mp.add_child(ctf)
 	dungeon = Dungeon.new()
 	add_child(dungeon)
 	dungeon.setup(self)
@@ -140,6 +145,9 @@ func setup(main_node: Node3D, st: Structures, fo: Foliage) -> void:
 	_setup_input()
 	forge_fx = BookForge.new()
 	forge_fx.setup(player, player._book)
+	narrator = Narrator.new()
+	narrator.name = "Narrator"
+	add_child(narrator)
 	settings = GameSettings.make(self)   # SETTINGS hook
 	to_menu()
 	load_book()
@@ -214,6 +222,8 @@ func _setup_input() -> void:
 ## file yet) the spells the local spell server remembers are taken over and saved to the file.
 func load_book() -> void:
 	store_on = SpellStore.enabled()
+	# tests and screenshots run without him (they can ask for him with --narrator)
+	narrator.enabled = store_on or main.get("args").has("narrator")
 	var local := {existed = false}
 	if store_on:
 		local = SpellStore.load_book()
@@ -276,6 +286,9 @@ func start(m: String) -> void:
 	if tutorial and not _tutorial_starting:
 		stop_tutorial(false)
 	mode = m
+	if m == "dungeon":
+		narrate("ev_dungeon")
+	ctf.end()   # CTF hook
 	dungeon.reset_session()
 	_clear_bots()
 	spells.clear()
@@ -296,6 +309,8 @@ func start(m: String) -> void:
 	if m == "practice" and not mp.puppet():
 		for p in structures.dummy_spots:
 			_spawn_dummy(p)
+	if m == "ctf":
+		ctf.begin()   # CTF hook: flags, the castles' spawns, the bot offline
 	book_open = false
 	map_open = false
 	ui.show_screen("hud")
@@ -307,7 +322,8 @@ func start(m: String) -> void:
 		dungeon.d_sync_req.rpc_id(1)
 	ui.feed({"battle": "Knights and wizards march on Castle Greywatch. Speak your first spell!",
 		"dungeon": "Three dungeons wait in the vale: the Crypt under the castle, the Spider Caves in the eastern cliffs and the Sunken Ruins by the lake ([b]M[/b] map).",
-		"pvp": "The arena is open. Every wizard for themselves!"}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
+		"pvp": "The arena is open. Every wizard for themselves!",
+		"ctf": "Capture the flag: take the enemy flag from their castle and bring it to your stand."}.get(m, "Practice in the castle yard. Weapons wait in the armory ([b]E[/b] to take)."))
 
 
 func pause() -> void:
@@ -330,6 +346,7 @@ func resume() -> void:
 func to_menu() -> void:
 	if tutorial:
 		stop_tutorial(false)
+	ctf.end()   # CTF hook
 	mp.leave()
 	dungeon.reset_session()
 	if typing:
@@ -354,6 +371,7 @@ func to_menu() -> void:
 
 ## Network games: the lobby before a match (the world turns slowly behind it).
 func show_lobby() -> void:
+	ctf.end()   # CTF hook
 	dungeon.reset_session()
 	state = "lobby"
 	mode = "menu"
@@ -489,6 +507,7 @@ func on_player_death(source: Actor) -> void:
 
 func on_player_death_named(by: String) -> void:
 	state = "dead"
+	narrate("ev_death")
 	ptt_up()
 	_dead_t = 1.8
 	_death_source = by
@@ -744,6 +763,8 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 	if cd > 0.0:
 		ui.ptt("bad", "[b]%s[/b] is recharging (%.1fs)" % [spell.name, cd])
 		return false
+	if Ctf.has_blink(spell) and ctf.no_blink(p):
+		return false   # CTF hook: a flag carrier's blink fizzles (no mana spent)
 	if p.mana < float(spell.manaCost):
 		ui.ptt("bad", "Not enough mana for [b]%s[/b] (%d)" % [spell.name, spell.manaCost])
 		audio.play("fizzle", p.hand_pos())
@@ -755,6 +776,8 @@ func cast_spell(spell: Dictionary, slot_index := -1) -> bool:
 	p.book_flash = 0.8
 	spells.cast(p, spell)
 	ux_event.emit("cast", {spell = spell, via = via})
+	if float(spell.get("power", 0)) >= 200.0:
+		narrate("ev_huge")
 	return true
 
 
@@ -822,6 +845,8 @@ func on_spoken(text: String, via := "words") -> void:
 		if spell.is_empty():
 			spell = add_spell(presets.emberBolt.duplicate(true), key)   # never: the forge's spells are valid
 		forge_fx.bind(job, spell)
+		if _asked_too_many(words, spell):
+			narrate("ev_thousand")
 		var i := assign_slot(spell)
 		ux_event.emit("forged", {spell = spell})
 		# the page binds (a flash in the book), then the book turns to it
@@ -844,6 +869,7 @@ func on_spoken(text: String, via := "words") -> void:
 	else:
 		var why := String(data.get("error", "no answer"))
 		forge_fx.fail(job, _short_why(why))
+		narrate("ev_forge_fail")
 		ui.ptt("bad", "The weave unravels: %s" % why)
 		audio.play("fizzle", player.hand_pos())
 		ux_event.emit("forge_failed", {why = why})
@@ -1127,6 +1153,8 @@ func _physics_process(dt: float) -> void:
 				for rp in mp.peers.values():
 					rp.heal(35.0)
 					rp.mana = rp.max_mana
+	if mode == "ctf":
+		ctf.tick(dt)   # CTF hook: the rules, the bot, respawns offline
 	if mode == "practice" and not mp.puppet():
 		for r in respawns.duplicate():
 			r.t -= dt
@@ -1137,7 +1165,7 @@ func _physics_process(dt: float) -> void:
 		_dead_t -= dt
 		player.camera.rotation.z = lerpf(player.camera.rotation.z, 0.5, dt * 2.0)
 		player.camera.position.y = lerpf(player.camera.position.y, 0.4, dt * 2.0)
-		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active:
+		if _dead_t <= 0.0 and _dead_t > -1.0 and not mp.active and mode != "ctf":   # CTF hook: ctf.gd brings you back
 			_dead_t = -5.0
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			if mode == "dungeon":
@@ -1303,6 +1331,8 @@ func start_tutorial() -> void:
 func stop_tutorial(done: bool) -> void:
 	if tutorial == null:
 		return
+	if not done and narrator:
+		narrator.hush()
 	var t := tutorial
 	tutorial = null
 	t.end()
@@ -1332,3 +1362,30 @@ func _set_setting(section: String, key: String, value) -> void:
 	c.set_value(section, key, value)
 	if GameSettings.path() != "":   # tests and screenshots never write the player's file
 		c.save(GameSettings.path())
+
+
+# ================================================================ the narrator
+## The old wizard says a recorded line (scripts/narrator.gd), if he is on and has it. Local only.
+func narrate(id: String, force := false) -> void:
+	if narrator:
+		narrator.say(id, force)
+
+
+## The words asked for more of something than any spell may have (a thousand swords, a hundred
+## wolves ...) and the forge gave the most it can: the narrator has a word about that.
+static func _asked_too_many(words: String, spell: Dictionary) -> bool:
+	var w := words.to_lower()
+	var big := false
+	for k in ["thousand", "hundred", "million", "infinite", "endless", "countless", "1000", "100 "]:
+		if w.contains(k):
+			big = true
+	var re := RegEx.create_from_string("\\b(\\d+)\\b")
+	for m in re.search_all(w):
+		if int(m.get_string(1)) > 24:
+			big = true
+	if not big:
+		return false
+	for e in spell.get("effects", []):
+		if e is Dictionary and int(e.get("count", 0)) >= 24:
+			return true
+	return false

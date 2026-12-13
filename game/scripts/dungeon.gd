@@ -29,8 +29,8 @@ const DEFS := {
 		mobs = ["spiderling", "spiderling", "giant_spider", "bat", "spiderling", "slime", "giant_spider", "bat"], elite = ["giant_spider"], adds = ["spiderling", "spiderling"],
 		color = Color(0.75, 0.45, 1.0)},
 	"ruins": {name = "The Sunken Ruins", title = "Sunken Ruins", short = "the Sunken Ruins", theme = "ruins", y = 300.0, boss = "stone_colossus", boss_name = "the Stone Colossus",
-		mobs = ["slime", "slime", "wraith", "golem", "slime", "treant", "wraith", "golem"], elite = ["golem", "treant"], adds = ["slime", "wraith"],
-		color = Color(0.35, 0.95, 1.0)},
+		mobs = ["slime", "slime", "wraith", "golem", "spirit", "treant", "wraith", "golem"], elite = ["golem", "treant"], adds = ["slime", "wraith"],
+		color = Color(0.35, 0.95, 1.0)},   # SPELLS3 hook: wisp spirits haunt the ruins
 }
 const ORDER := ["crypt", "caves", "ruins"]
 ## A small premade list of enchantments for loot (same shape as a forged enchantment).

@@ -84,9 +84,9 @@ const MAX_SOUND_IDS := 30        # generated sound sets one player may send per 
 const RATES := {
 	"pstate": [30.0, 45.0], "cast": [4.0, 8.0], "strike": [5.0, 8.0], "chat": [1.0, 5.0],
 	"weapon": [2.0, 6.0], "ping": [6.0, 12.0], "lobby": [4.0, 10.0], "sounds": [0.5, 3.0],
-	"ability": [3.0, 5.0],
+	"ability": [3.0, 5.0], "ctf": [4.0, 8.0],
 }
-const MODES := ["coop", "dungeon", "pvp", "practice"]
+const MODES := ["coop", "dungeon", "pvp", "practice", "ctf"]
 
 var active := false
 var is_host := false
@@ -225,6 +225,8 @@ func puppet() -> bool:
 
 
 func team_for(peer: int) -> int:
+	if mode == "ctf":
+		return g().ctf.team_for_peer(peer)   # CTF hook: blue or red, an even split
 	return 100 + peer if mode == "pvp" else 0
 
 
@@ -254,16 +256,16 @@ func _peer_rtt(id: int) -> float:
 
 
 static func _mode_name(m: String) -> String:
-	return {"coop": "co-op battle", "dungeon": "dungeons", "pvp": "PvP arena", "practice": "practice"}.get(m, m)
+	return {"coop": "co-op battle", "dungeon": "dungeons", "pvp": "PvP arena", "practice": "practice", "ctf": "capture the flag"}.get(m, m)
 
 
 ## Title case for menus and the scoreboard.
 static func mode_title(m: String) -> String:
-	return {"coop": "Co-op battle", "dungeon": "Dungeons", "pvp": "PvP arena", "practice": "Practice"}.get(m, m)
+	return {"coop": "Co-op battle", "dungeon": "Dungeons", "pvp": "PvP arena", "practice": "Practice", "ctf": "Capture the flag"}.get(m, m)
 
 
 static func _game_mode(m: String) -> String:
-	return {"coop": "battle", "dungeon": "dungeon", "pvp": "pvp", "practice": "practice"}.get(m, "battle")
+	return {"coop": "battle", "dungeon": "dungeon", "pvp": "pvp", "practice": "practice", "ctf": "ctf"}.get(m, "battle")
 
 
 ## Host: send to every accepted player (not to connections that are still saying hello).
@@ -605,6 +607,8 @@ func hello(pname: String, their_version: String) -> void:
 		var spawn := _spawn_pos(id)
 		welcome.rpc_id(id, mode, g().wave, g().kills, _enemy_list(), spawn, team_for(id), _weapon_list())
 		_send_world(id)   # WORLD: what burns, the ice and the rocks (world_react.gd)
+		if mode == "ctf":
+			g().ctf.send_state(id)   # CTF hook: score, clock and flags for a late joiner
 		_to_all(&"joined", [id], id)
 		_add_remote(id, spawn)
 
@@ -651,6 +655,8 @@ func start_match(force := false) -> bool:
 	for id in info:
 		info[id].kills = 0
 		info[id].deaths = 0
+	if mode == "ctf":
+		g().ctf.rebalance()   # CTF hook: even teams
 	_send_roster()
 	# clients first, then the host's own start (it spawns enemies, which go out after this)
 	var weapons := _weapon_list()
@@ -773,6 +779,8 @@ func _spawn_pos(peer: int) -> Vector3:
 			return g().spawn_point(20.0, 60.0)
 		"practice":
 			return sp.castle + Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
+		"ctf":
+			return g().ctf.spawn_for_peer(peer)   # CTF hook: in the team's castle
 	return sp.village + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)) if peer != 1 else sp.village
 
 
@@ -1220,6 +1228,8 @@ func _host_cast(id: int, js: String, origin: Vector3, dir: Vector3, point: Vecto
 		return
 	_warm(js, spell)
 	var why := _charge(id, rp, spell)
+	if why == "" and Ctf.has_blink(spell) and g().ctf.no_blink(rp):
+		why = "a flag carrier cannot blink"   # CTF hook
 	if why != "":
 		diag.denied = int(diag.get("denied", 0)) + 1
 		print("net: %s's %s refused (%s)" % [rp.display_name, spell.name, why])
@@ -1896,7 +1906,7 @@ func on_local_death(source: Actor) -> void:
 
 
 func _credit(source: Actor) -> void:
-	if mode != "pvp" or source == null or not is_instance_valid(source):
+	if (mode != "pvp" and mode != "ctf") or source == null or not is_instance_valid(source):   # CTF hook: kills count
 		return
 	var pid: int = 1 if source == g().player else (source.peer_id if source is RemotePlayer else 0)
 	if pid > 0 and info.has(pid):
@@ -2445,3 +2455,40 @@ static func _castfx_clean(out: Dictionary, sp: Dictionary) -> void:
 	var ca = Rules.norm_cast_anim(sp.get("cast_anim"))
 	if ca != null:
 		out.cast_anim = ca
+
+
+# ================================================================ SPELLS3: grab (telekinesis, grab.gd)
+## Host: the actor a grab took (null = none), so every computer draws the tether to the same body.
+func grab_target(caster: Actor, target: Actor, _serial: int) -> void:
+	if active and is_host and phase == "game":
+		_to_all(&"rgrab_target", [_actor_key(caster), _actor_key(target)])
+
+
+@rpc("authority", "call_remote", "reliable")
+func rgrab_target(ck: int, tk: int) -> void:
+	if phase == "game":
+		g().spells.grab.net_target(_actor_of_key(ck), _actor_of_key(tk))
+
+
+## Host: a joined player is held by a grab: its own computer steers it toward goal (sent while it lasts).
+func grab_hold_peer(peer: int, goal: Vector3, gain: float, vmax: float, left: float) -> void:
+	if active and is_host and peers.has(peer) and phase == "game":
+		rgrab_me.rpc_id(peer, goal, gain, vmax, left)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rgrab_me(goal: Vector3, gain: float, vmax: float, left: float) -> void:
+	if phase == "game" and goal.is_finite() and is_finite(gain) and is_finite(vmax) and is_finite(left):
+		g().spells.grab.held_by_host(goal, clampf(gain, 0.0, 20.0), clampf(vmax, 0.0, 30.0), clampf(left, 0.0, 1.0))
+
+
+## Host: the grab let go of a joined player (v: the throw, zero = dropped).
+func grab_free_peer(peer: int, v: Vector3) -> void:
+	if active and is_host and peers.has(peer) and phase == "game":
+		rgrab_free.rpc_id(peer, v)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rgrab_free(v: Vector3) -> void:
+	if phase == "game":
+		g().spells.grab.freed_by_host(v.limit_length(45.0) if v.is_finite() else Vector3.ZERO)

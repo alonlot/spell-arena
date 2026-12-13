@@ -178,6 +178,8 @@ static func style_for(spell: Dictionary) -> String:
 			return "circle"
 		"blink", "illusion":
 			return "twirl"
+		"grab":   # SPELLS3 hook: telekinesis pulls (a throw sweeps)
+			return "sweep" if e.get("mode", "") == "throw" else "pull"
 		"heal", "support", "buff", "light", "morph":
 			return "raise"
 	return "thrust"
@@ -327,25 +329,140 @@ static func _ensure_pose(rig: Rig, caster_id: int) -> void:
 	(cp as CastPose).caster_id = caster_id
 
 
-## First person (Player._view): moves the staff hand along an arc around the shoulder, tips the staff,
-## brings the book hand along, and leans both with the body.
+## The book hand's gesture per style (first person): keys [u, palm centre, finger direction, palm facing, hand pose]
+## in camera space. While it plays the book floats by itself and the left hand gestures: an anticipation,
+## a fast release (fingers fly open, or point, or close into a fist), a follow-through, then back to the book.
+const REST_KEY := [Vector3(-0.22, -0.27, -0.44), Vector3(0.25, 0.45, -0.85), Vector3(0.85, -0.3, 0.4), "relax"]
+const GESTURE := {
+	"thrust": [
+		[0.3, Vector3(-0.17, -0.2, -0.31), Vector3(0.25, 0.55, -0.8), Vector3(0.85, -0.2, 0.3), "fist"],
+		[0.45, Vector3(-0.05, -0.1, -0.62), Vector3(0.1, 0.1, -1.0), Vector3(0.2, -1.0, -0.1), "point"],
+		[0.7, Vector3(-0.08, -0.14, -0.55), Vector3(0.12, 0.05, -1.0), Vector3(0.3, -1.0, 0.0), "open"]],
+	"sweep": [
+		[0.3, Vector3(-0.4, -0.1, -0.38), Vector3(-0.3, 0.6, -0.75), Vector3(0.95, 0.1, 0.25), "open"],
+		[0.5, Vector3(-0.08, -0.13, -0.6), Vector3(0.25, 0.35, -0.9), Vector3(0.9, 0.1, 0.3), "spread"],
+		[0.72, Vector3(0.16, -0.18, -0.52), Vector3(0.6, 0.25, -0.75), Vector3(0.75, 0.0, 0.6), "open"]],
+	"overhead": [
+		[0.35, Vector3(-0.22, 0.1, -0.27), Vector3(0.05, 1.0, 0.15), Vector3(0.0, 0.1, -1.0), "claw"],
+		[0.5, Vector3(-0.1, -0.1, -0.66), Vector3(0.0, -0.1, -1.0), Vector3(0.0, -1.0, 0.1), "spread"],
+		[0.75, Vector3(-0.12, -0.27, -0.52), Vector3(0.0, -0.5, -0.85), Vector3(0.0, -0.85, 0.5), "open"]],
+	"circle": [
+		[0.13, Vector3(-0.3, -0.12, -0.5), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0), "open"],
+		[0.28, Vector3(-0.17, 0.02, -0.52), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0), "open"],
+		[0.43, Vector3(-0.04, -0.12, -0.52), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0), "open"],
+		[0.55, Vector3(-0.17, -0.25, -0.5), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, -1.0), "open"],
+		[0.65, Vector3(-0.12, -0.1, -0.68), Vector3(0.0, 1.0, 0.1), Vector3(0.0, 0.1, -1.0), "spread"],
+		[0.85, Vector3(-0.13, -0.13, -0.6), Vector3(0.0, 1.0, 0.1), Vector3(0.0, 0.1, -1.0), "open"]],
+	"raise": [
+		[0.4, Vector3(-0.2, -0.32, -0.46), Vector3(0.1, 0.1, -1.0), Vector3(0.0, 1.0, 0.1), "cup"],
+		[0.55, Vector3(-0.2, 0.06, -0.5), Vector3(0.05, 0.3, -0.95), Vector3(0.0, 0.95, 0.3), "spread"],
+		[0.8, Vector3(-0.2, -0.02, -0.5), Vector3(0.05, 0.2, -1.0), Vector3(0.0, 1.0, 0.2), "open"]],
+	"slam": [
+		[0.35, Vector3(-0.2, 0.12, -0.36), Vector3(0.1, 0.4, -0.9), Vector3(0.9, 0.0, 0.2), "fist"],
+		[0.55, Vector3(-0.15, -0.38, -0.55), Vector3(0.1, -0.2, -1.0), Vector3(0.9, -0.1, 0.2), "fist"],
+		[0.8, Vector3(-0.15, -0.33, -0.52), Vector3(0.1, -0.1, -1.0), Vector3(0.8, -0.5, 0.2), "open"]],
+	"twirl": [
+		[0.25, Vector3(-0.2, -0.16, -0.46), Vector3(0.1, 0.6, -0.8), Vector3(0.8, 0.0, 0.3), "claw"],
+		[0.45, Vector3(-0.12, -0.07, -0.5), Vector3(0.6, 0.5, -0.6), Vector3(0.3, 0.3, 0.9), "claw"],
+		[0.6, Vector3(-0.1, -0.1, -0.62), Vector3(0.0, 1.0, 0.1), Vector3(0.0, 0.1, -1.0), "spread"],
+		[0.82, Vector3(-0.12, -0.14, -0.56), Vector3(0.05, 0.8, -0.5), Vector3(0.0, 0.5, -0.85), "open"]],
+	"push": [
+		[0.3, Vector3(-0.17, -0.19, -0.3), Vector3(0.0, 1.0, 0.1), Vector3(0.0, 0.1, -1.0), "open"],
+		[0.45, Vector3(-0.11, -0.13, -0.66), Vector3(0.0, 1.0, 0.1), Vector3(0.0, 0.1, -1.0), "spread"],
+		[0.75, Vector3(-0.13, -0.15, -0.6), Vector3(0.0, 1.0, 0.15), Vector3(0.0, 0.15, -1.0), "open"]],
+	"pull": [
+		[0.3, Vector3(-0.12, -0.1, -0.68), Vector3(0.0, 0.6, -0.8), Vector3(0.0, -0.8, -0.6), "claw"],
+		[0.5, Vector3(-0.2, -0.2, -0.32), Vector3(0.2, 0.5, -0.8), Vector3(0.7, -0.2, 0.6), "fist"],
+		[0.75, Vector3(-0.2, -0.22, -0.36), Vector3(0.2, 0.5, -0.8), Vector3(0.7, -0.2, 0.6), "fist"]],
+	"channel": [
+		[0.3, Vector3(-0.15, -0.16, -0.5), Vector3(0.0, 0.6, -0.8), Vector3(0.0, -0.8, -0.6), "claw"],
+		[0.4, Vector3(-0.1, -0.1, -0.64), Vector3(0.0, 1.0, 0.05), Vector3(0.0, 0.05, -1.0), "spread"],
+		[0.85, Vector3(-0.1, -0.1, -0.63), Vector3(0.0, 1.0, 0.05), Vector3(0.0, 0.05, -1.0), "spread"]],
+}
+
+
+## The hand bone's transform (in the arm's space) for a palm centre, a finger direction and the way the palm
+## faces; hand_rest is the hand bone's rest (FPArm.hand_rest()).
+static func hand_frame(palm: Vector3, fingers: Vector3, facing: Vector3, hand_rest: Transform3D) -> Transform3D:
+	var f := fingers.normalized()
+	var n := (facing - f * facing.dot(f)).normalized()
+	if not n.is_finite() or n.length_squared() < 0.5:
+		n = Vector3.DOWN
+	var r := Basis(n.cross(f), -n, -f)
+	var pc := Vector3(0.0, -0.004, -0.045)       # the palm's centre in the hand's design space
+	return Transform3D(r, palm - r * pc) * hand_rest
+
+
+## The gesture keys of a style with rest at both ends: [[u, pos, fingers, facing, pose], ...].
+static func gesture_keys(style: String) -> Array:
+	var out: Array = [[0.0] + REST_KEY]
+	for k in GESTURE.get(style, GESTURE.thrust):
+		out.append(k)
+	out.append([1.0] + REST_KEY)
+	return out
+
+
+## First person (Player._view): the staff hand swings along an arc around the shoulder and tips the staff;
+## the book floats while the left hand gestures (it blends in fast and back out to the book after the curve).
 static func apply_fp(pl: Player) -> void:
-	var p := play_of(pl)
-	if p == null or pl._r_pivot == null:
+	if pl._r_pivot == null:
 		return
-	var s := p.pose()
-	var w: float = s.w
-	var arm: Vector3 = s.arm * 0.7 * w
-	var staff: Vector3 = s.staff * w
-	var body: Vector2 = s.body * w
-	var shoulder := Vector3(0.17, -0.1, 0.08)
-	var v := pl._r_pivot.position - shoulder
-	var turned := Basis(Vector3.UP, arm.y) * Basis(Vector3.RIGHT, arm.x) * v
-	var lean_off := Vector3(0.0, -0.05 * body.x, -0.45 * body.x)
-	var twist_off := Vector3(-0.12 * body.y, 0.0, -0.18 * body.y)
-	pl._r_pivot.position += (turned - v) + lean_off + twist_off
-	pl._r_pivot.rotation += Vector3(arm.x * 0.45 - staff.x, arm.y * 0.4 + staff.z, arm.z * 0.6 + staff.y)
-	var bf: float = BOOK_FOLLOW.get(p.style, 0.25)
-	var book := Vector3(-(turned - v).x, (turned - v).y, (turned - v).z) * bf
-	pl._l_pivot.position += book + lean_off + Vector3(-0.12 * body.y, 0.0, 0.12 * body.y) * 0.6
-	pl._l_pivot.rotation += Vector3(-0.35 * body.x * bf - staff.x * 0.25 * bf, 0.0, 0.0)
+	var p := play_of(pl)
+	var dt := pl.get_physics_process_delta_time()
+	var want := 0.0
+	if p != null:
+		var s := p.pose()
+		var w: float = s.w
+		var arm: Vector3 = s.arm * 0.7 * w
+		var staff: Vector3 = s.staff * w
+		var body: Vector2 = s.body * w
+		var shoulder := Vector3(0.17, -0.1, 0.08)
+		var xf := pl._r_pivot.transform
+		var v := xf.origin - shoulder
+		var turned := Basis(Vector3.UP, arm.y) * Basis(Vector3.RIGHT, arm.x) * v
+		var lean_off := Vector3(0.0, -0.05 * body.x, -0.3 * body.x)
+		var twist_off := Vector3(-0.12 * body.y, 0.0, -0.18 * body.y)
+		xf.origin += (turned - v) + lean_off + twist_off
+		xf.basis = Basis.from_euler(Vector3(arm.x * 0.45 - staff.x, arm.y * 0.4 + staff.z, arm.z * 0.6 + staff.y)) * xf.basis
+		pl._r_pivot.transform = xf
+		# the book hand's gesture
+		var keys := gesture_keys(p.style)
+		var u: float = s.u
+		var i := 0
+		while i < keys.size() - 2 and u > float(keys[i + 1][0]):
+			i += 1
+		var k1: Array = keys[i]
+		var k2: Array = keys[i + 1]
+		var span := float(k2[0]) - float(k1[0])
+		var f := clampf((u - float(k1[0])) / span, 0.0, 1.0) if span > 0.0001 else 1.0
+		var fe := f * f * (3.0 - 2.0 * f)
+		if u >= p.rel and float(k1[0]) <= p.rel + 0.001 and float(k2[0]) > p.rel:
+			fe = 1.0 - (1.0 - f) * (1.0 - f)       # after the release: out (slows into the follow-through)
+		var k0: Array = keys[maxi(0, i - 1)]
+		var k3: Array = keys[mini(keys.size() - 1, i + 2)]
+		var pos := Player._cr(k0[1], k1[1], k2[1], k3[1], fe)
+		var hr := pl._arm_l.hand_rest()
+		var h1 := hand_frame(k1[1], k1[2], k1[3], hr)
+		var h2 := hand_frame(k2[1], k2[2], k2[3], hr)
+		var q := h1.basis.get_rotation_quaternion().slerp(h2.basis.get_rotation_quaternion(), fe)
+		var hb := Basis(q)
+		var pc := Vector3(0.0, -0.004, -0.045)
+		var hand := Transform3D(hb, Vector3.ZERO)
+		hand.origin = pos - hand.basis * (hr.affine_inverse() * pc) + Vector3(0, -0.04 * body.x, -0.2 * body.x)
+		pl._gest_xf = hand * pl._arm_l.hand_in_pivot.affine_inverse()
+		# the fingers aim at the coming key's pose (springs make them arrive with the hand)
+		pl._gest_pose = k2[4] if f > 0.25 else k1[4]
+		pl._gest_trem = 0.0
+		if u < p.rel and p.wind > 0.0:
+			pl._gest_trem = 0.25 + 0.55 * clampf(p.age() / maxf(p.wind, 0.01), 0.0, 1.0)
+		elif p.style == "channel" and u > p.rel:
+			pl._gest_trem = 0.35
+		want = 1.0
+	var rate := 12.0 if want > pl._gest_w else 4.5
+	pl._gest_w = move_toward(pl._gest_w, want, dt * rate)
+	if pl._gest_w > 0.001:
+		var k := pl._gest_w * pl._gest_w * (3.0 - 2.0 * pl._gest_w)
+		pl._l_pivot.transform = Player._xf_lerp(pl._l_base, pl._gest_xf, k)
+		pl.gesture_free = pl._gest_w
+		pl.gesture_pose = pl._gest_pose
+		pl.gesture_tremble = pl._gest_trem

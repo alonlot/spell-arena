@@ -102,8 +102,8 @@ var _recoil_v := Vector3.ZERO
 var _cloth := {}
 var _vel_l := Vector3.ZERO
 var _acc_l := Vector3.ZERO
-var _yaw_prev := 0.0
-var _yaw_rate := 0.0
+var _arch_yaw_prev := 0.0
+var _arch_yaw_rate := 0.0
 var _look_y := 0.0
 var _look_p := 0.0
 var _flicker := 0.0
@@ -935,9 +935,9 @@ func animate(dt: float, speed: float, _active: bool, _on_floor: bool) -> void:
 	var vl := global_transform.basis.inverse() * v
 	_acc_l = _acc_l.lerp((vl - _vel_l) / maxf(dt, 0.001), minf(1.0, dt * 8.0))
 	_vel_l = _vel_l.lerp(vl, minf(1.0, dt * 8.0))
-	var yr := wrapf(rotation.y - _yaw_prev, -PI, PI) / maxf(dt, 0.001)
-	_yaw_prev = rotation.y
-	_yaw_rate = lerpf(_yaw_rate, clampf(yr, -4.0, 4.0), minf(1.0, dt * 6.0))
+	var yr := wrapf(rotation.y - _arch_yaw_prev, -PI, PI) / maxf(dt, 0.001)
+	_arch_yaw_prev = rotation.y
+	_arch_yaw_rate = lerpf(_arch_yaw_rate, clampf(yr, -4.0, 4.0), minf(1.0, dt * 6.0))
 	var st := _gather_statuses()
 	var frozen := st.has("freeze")
 	if _clip != "" and not frozen:
@@ -1008,7 +1008,7 @@ func _targets_idle(st: Dictionary) -> void:
 		_t.eyes = 0.5 + 0.4 * sin(t * 23.0)
 	# leaning into motion; the upper body leads a turn
 	_t.lean = float(_t.lean) + clampf(-_vel_l.z * 0.04, -0.15, 0.25)
-	_t.twist = clampf(-_yaw_rate * 0.18, -0.35, 0.35)
+	_t.twist = clampf(-_arch_yaw_rate * 0.18, -0.35, 0.35)
 
 
 ## Action timelines (t: seconds since the start, n: its length).
@@ -1432,7 +1432,7 @@ func _cloth_tick(dt: float, _speed: float) -> void:
 	for k in _cloth:
 		var c: Dictionary = _cloth[k]
 		var tx := clampf(vm.z * 0.07 - am.z * 0.008, -0.55, 0.55) + float(_recoil.x) * -0.3
-		var tz := clampf(-vm.x * 0.07 + am.x * 0.008 + _yaw_rate * 0.05, -0.5, 0.5)
+		var tz := clampf(-vm.x * 0.07 + am.x * 0.008 + _arch_yaw_rate * 0.05, -0.5, 0.5)
 		var kk := 26.0 if k == "skirt" else 18.0
 		c.vx += ((tx - c.x) * kk - c.vx * 4.0) * dt
 		c.vz += ((tz - c.z) * kk - c.vz * 4.0) * dt

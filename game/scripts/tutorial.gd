@@ -69,6 +69,7 @@ func _go(i: int) -> void:
 		"second":
 			pass
 	g.audio.play("page", g.player.center(), 0.5)
+	g.narrate("tut_" + s)   # the old wizard says the step in his words; the panel keeps the exact keys
 	_show()
 
 
@@ -171,6 +172,8 @@ func _on_event(kind: String, data: Dictionary) -> void:
 		"forging":
 			if s == "forge" or s == "second":
 				forging = true
+				if s == "forge":
+					g.narrate("tut_forging")
 				_show()
 		"forged":
 			forging = false

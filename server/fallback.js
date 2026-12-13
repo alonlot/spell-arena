@@ -5,18 +5,30 @@ import { castStyleFor } from '../public/js/spell-schema.js';
 const MORPH_WORDS = { wings: 'wings', wing: 'wings', tail: 'scorpion_tail', sting: 'scorpion_tail', claw: 'claws', horn: 'horns',
   'spider leg': 'spider_legs', tentacle: 'tentacles', arms: 'extra_arms' };
 const CREATURE_WORDS = { wolf: 'wolf', wolves: 'wolf', skeleton: 'skeleton', archer: 'skeleton_archer', ghoul: 'ghoul', wraith: 'wraith',
-  ghost: 'wraith', spider: 'giant_spider', golem: 'golem', slime: 'slime', bat: 'bat', tree: 'treant' };
+  ghost: 'wraith', spider: 'giant_spider', golem: 'golem', slime: 'slime', bat: 'bat', tree: 'treant', spirit: 'spirit', wisp: 'spirit' };
+// summoned creatures take the element named in the words ("fire spirits")
+const STYLE_WORDS = { fire: 'fire', flame: 'fire', ice: 'ice', frost: 'ice', lightning: 'lightning', storm: 'lightning', poison: 'nature',
+  shadow: 'shadow', holy: 'holy', water: 'water', stone: 'earth', wind: 'wind', blood: 'blood' };
 const pickWords = (text, map) => [...new Set(Object.keys(map).filter((k) => text.includes(k)).map((k) => map[k]))];
+const GRAB_MODE = (text) => (['throw', 'fling', 'hurl', 'toss'].some((k) => text.includes(k)) ? 'throw'
+  : ['hold', 'lift', 'levitate'].some((k) => text.includes(k)) ? 'hold' : 'pull');
 
 const RULES = [
   { k: ['wings', 'wing', ' tail', 'claws', 'horns', 'tentacle', 'spider legs', 'extra arms'], element: 'chaos',
     fx: (text) => ({ type: 'morph', parts: pickWords(text, MORPH_WORDS).slice(0, 3), duration: 20 }) },
-  { k: ['summon', 'raise', 'skeleton', 'wolves', 'undead', 'minion', 'golem'], element: 'shadow',
-    fx: (text) => ({ type: 'summon', kind: 'creature', creature: pickWords(text, CREATURE_WORDS)[0] || 'skeleton', count: 3, duration: 15 }) },
+  { k: ['summon', 'raise', 'skeleton', 'wolves', 'undead', 'minion', 'golem', 'spawn', 'spirits'], element: 'shadow',
+    fx: (text) => {
+      const e = { type: 'summon', kind: 'creature', creature: pickWords(text, CREATURE_WORDS)[0] || 'skeleton', count: 3, duration: 15 };
+      const st = pickWords(text, STYLE_WORDS)[0];
+      if (st) e.style = st;
+      return e;
+    } },
   { k: ['invisible', 'decoy', 'illusion', 'mirror image', 'clone', 'phantom'], element: 'arcane',
     fx: (text) => ({ type: 'illusion', kind: text.includes('invisib') ? 'invisible' : text.includes('mirror') || text.includes('clone') ? 'mirror' : 'decoy', duration: 8 }) },
   { k: ['dome', 'barrier'], element: 'holy',
     fx: () => ({ type: 'barrier', shape: 'dome', at: 'self', radius: 4, duration: 8, hp: 150 }) },
+  { k: ['grab', 'pull', 'seize', 'telekinesis', 'fetch', 'snatch'], not: ['black hole', 'vortex', 'gravity'], element: 'arcane',
+    fx: (text) => ({ type: 'grab', target: 'auto', mode: GRAB_MODE(text), range: 20, duration: 2, strength: 0.6 }) },
   { k: ['fire', 'flame', 'burn', 'inferno', 'blaze', 'ember', 'lava', 'magma'], element: 'fire',
     fx: () => ({ type: 'projectile', speed: 36, size: 0.5, damage: 14, status: { type: 'burn', duration: 2 },
       onHit: [{ type: 'explosion', radius: 3.5, damage: 12, knockback: 8 }] }) },
@@ -35,7 +47,7 @@ const RULES = [
     fx: () => ({ type: 'blink', distance: 12, direction: 'aim' }) },
   { k: ['meteor', 'rain', 'hail', 'sky', 'comet'], element: 'fire',
     fx: () => ({ type: 'rain', count: 10, radius: 5, damage: 8, size: 0.6, onHit: [{ type: 'explosion', radius: 2, damage: 6 }] }) },
-  { k: ['black hole', 'vortex', 'gravity', 'void', 'pull'], element: 'void',
+  { k: ['black hole', 'vortex', 'gravity', 'void'], element: 'void',
     fx: () => ({ type: 'zone', radius: 6, duration: 3, dps: 10, pull: 25 }) },
   { k: ['poison', 'toxic', 'acid', 'venom', 'plague'], element: 'nature',
     fx: () => ({ type: 'zone', radius: 4, duration: 5, dps: 6, status: { type: 'poison', duration: 3 } }) },
@@ -54,7 +66,7 @@ const ELEMENT_GENITIVE = {
 const EFFECT_NOUN = {
   projectile: 'Pila', beam: 'Radius', explosion: 'Ictus', zone: 'Circulus', chain: 'Catena', rain: 'Imber',
   wall: 'Murus', summon: 'Custos', heal: 'Medela', shield: 'Scutum', blink: 'Saltus', buff: 'Vigor', light: 'Lumen',
-  barrier: 'Tholus', support: 'Auxilium', illusion: 'Imago', morph: 'Forma',
+  barrier: 'Tholus', support: 'Auxilium', illusion: 'Imago', morph: 'Forma', grab: 'Manus',
 };
 
 const ELEMENT_EN = {
@@ -64,7 +76,7 @@ const ELEMENT_EN = {
 const NOUN_EN = {
   Pila: 'Orb', Hasta: 'Spear', Sagittae: 'Arrows', Radius: 'Beam', Ictus: 'Blast', Circulus: 'Circle', Catena: 'Chain',
   Imber: 'Rain', Murus: 'Wall', Custos: 'Guardian', Medela: 'Cure', Scutum: 'Shield', Saltus: 'Leap', Vigor: 'Strength',
-  Lumen: 'Light', Tholus: 'Dome', Auxilium: 'Aid', Imago: 'Image', Forma: 'Form',
+  Lumen: 'Light', Tholus: 'Dome', Auxilium: 'Aid', Imago: 'Image', Forma: 'Form', Manus: 'Hand',
 };
 
 /** "Radius Lucis" -> "Beam of Light" (only for names that latinName makes). */
@@ -83,7 +95,7 @@ export function latinName(element, effect) {
 
 export function fallbackSpell(incantation) {
   const text = incantation.toLowerCase();
-  const hits = RULES.filter((r) => r.k.some((k) => text.includes(k)));
+  const hits = RULES.filter((r) => r.k.some((k) => text.includes(k)) && !(r.not || []).some((k) => text.includes(k)));
   const chosen = hits.length ? hits.slice(0, 3) : [{ element: 'arcane', fx: () => ({ type: 'projectile', count: 3, spread: 10, speed: 40, damage: 8, homing: 0.4 }) }];
   const effects = chosen.map((r) => r.fx(text));
   return {
