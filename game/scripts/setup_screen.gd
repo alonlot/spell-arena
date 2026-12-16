@@ -81,6 +81,12 @@ func _ready() -> void:
 	ui._button(btns, "Done", _close)
 	var ls = LocalServerS.ensure(Game.I)
 	ls.state_changed.connect(func(_s, _m): _update_host())
+	# checked = the server stays for solo play from now on (not only after Done): without this, the
+	# server that Check hosting started was stopped 3 s later, and Test my voice found no server
+	auto_box.toggled.connect(func(on: bool):
+		ls.for_solo = on
+		if on and not ls.running() and ls.state != "starting":
+			ls.start())
 	_update_host()
 
 
@@ -122,7 +128,18 @@ func _test_voice() -> void:
 		_testing = false
 		return
 	voice_text.text = "[i]Recorded (loudest %d %%). Asking the spell server ...[/i]" % int(peak * 100 / 32768)
-	var res: Dictionary = await g.net.post_bytes("/api/transcribe", pcm, 60.0)
+	# speech-to-text runs on the spell server: start it for the test if it does not run
+	var ls = LocalServerS.ensure(g)
+	var held: bool = ls.hold
+	if not ls.running():
+		ls.hold = true
+		if ls.state == "failed":
+			ls.state = "off"
+		voice_text.text = "[i]Recorded. Starting the spell server ...[/i]"
+		await ls.start()
+		voice_text.text = "[i]Asking the spell server (the first time, it downloads the speech model: about 75 MB) ...[/i]"
+	var res: Dictionary = await g.net.post_bytes("/api/transcribe", pcm, 240.0)
+	ls.hold = held
 	_testing = false
 	if not is_instance_valid(voice_text):
 		return
