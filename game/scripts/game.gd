@@ -56,6 +56,9 @@ var _hearing := 0
 const SETTINGS := "user://settings.cfg"
 var mouse_held := false
 var typing := false
+var last_heard := ""       # spoken words that went to the forge last: Enter soon after offers them to correct
+var last_heard_ms := 0
+const HEARD_FIX_MS := 30000
 var book_open := false
 var map_open := false
 var sens := 1.0
@@ -831,7 +834,10 @@ func on_spoken(text: String, via := "words") -> void:
 		show_page(0)   # a new spell is written on the Spell Creator page
 	# the wait takes the colour of the element guessed from the words (the motes use the same guess)
 	var wc := ElementGuess.color_of(ElementGuess.guess(words))
-	_weave_begin("✧ Weaving \"%s\" ..." % words, wc)
+	if via == "voice":
+		last_heard = words   # spoken words that forge: Enter in the next moments offers them to correct
+		last_heard_ms = Time.get_ticks_msec()
+	_weave_begin("✧ Weaving \"%s\" ...%s" % [words, "\n[i]Wrong words? Press [b]Enter[/b] to write them.[/i]" if via == "voice" else ""], wc)
 	var job := forge_fx.begin(words, wc)
 	ux_event.emit("forging", {words = words})
 	var t0 := Time.get_ticks_msec()
@@ -930,7 +936,7 @@ func ptt_up() -> void:
 	var res := await net.post_bytes(transcribe_path(), pcm)
 	var text := String(res.get("text", "")).strip_edges()
 	if text == "":
-		ui.ptt("bad", "I did not hear words%s" % ((": " + String(res.error)) if res.has("error") else "."))
+		ui.ptt("bad", "I did not hear words%s\nPress [b]Enter[/b] to write the spell instead." % ((": " + String(res.error)) if res.has("error") else "."))
 		ui.ptt_idle_later(3.0)
 		return
 	ui.ptt("live", "» %s" % text)
@@ -944,7 +950,10 @@ func ptt_up() -> void:
 func open_typebox() -> void:
 	typing = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	ui.typebox(true, page > 0)
+	# speech-to-text heard wrong words a moment ago: the line opens with them, to fix and send again
+	var fix := last_heard if last_heard != "" and Time.get_ticks_msec() - last_heard_ms < HEARD_FIX_MS else ""
+	last_heard = ""
+	ui.typebox(true, page > 0, fix)
 
 
 func close_typebox(text: String) -> void:

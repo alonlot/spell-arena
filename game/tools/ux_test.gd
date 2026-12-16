@@ -45,7 +45,10 @@ func _wait(s: float) -> void:
 
 
 ## Stand-in for the spell forge: a preset after a delay ("fail" in the words: no answer).
+var forged_words: Array = []
+
 func _fake_forge(words: String) -> Dictionary:
+	forged_words.append(words)
 	await create_timer(1.6).timeout
 	if words.contains("fail"):
 		return {error = "cannot reach the spell server at http://127.0.0.1:5173"}
@@ -104,6 +107,7 @@ func _run() -> void:
 	await _tutorial_voice()
 	await _forge_fail()
 	await _typed_outside()
+	await _heard_fix()
 	await _save_load()
 	_codes()
 	_bad_file()
@@ -241,6 +245,38 @@ func _typed_outside() -> void:
 	g.open_typebox()
 	_check(g.ui.type_title.text.begins_with("Write a new spell"), "on the Creator page it says: write a new spell")
 	g.close_typebox("")
+
+
+# ---------------------------------------------------------------- wrong words from speech-to-text
+## The Spell Creator page tells how to write a spell; after a spoken forge, Enter opens the spell line
+## with the heard words to correct; only once, and only for a short time.
+func _heard_fix() -> void:
+	print("-- heard words to correct")
+	g.show_page(0, false)
+	_check(g.player._page_left.text.contains("press Enter"), "the Spell Creator page says a spell can be written: \"%s\"" % g.player._page_left.text.strip_edges().replace("\n", " ").left(70))
+	g.on_spoken("a ball of fryer", "voice")
+	_check(g.ui.ptt_label.text.contains("Wrong words"), "the weave line offers to write the words")
+	await _until("spoken forge", func(): return g.weaving == 0, 5.0)
+	await _wait(0.6)
+	g.open_typebox()
+	_check(g.ui.type_edit.text == "a ball of fryer" and g.ui.type_title.text.begins_with("The words I heard"),
+		"Enter after a spoken forge opens the line with the heard words: \"%s\"" % g.ui.type_edit.text)
+	_check(g.ui.type_edit.get_selected_text() == "a ball of fryer", "the heard words are selected: typing replaces them")
+	g.close_typebox("a ball of frost")
+	await _wait(0.2)
+	await _until("corrected forge", func(): return g.weaving == 0, 5.0)
+	_check(forged_words.size() >= 2 and forged_words[-1] == "a ball of frost" and forged_words[-2] == "a ball of fryer",
+		"the corrected words go to the forge: %s" % str(forged_words.slice(-2)))
+	await _wait(0.6)
+	g.open_typebox()
+	_check(g.ui.type_edit.text == "", "the heard words are offered only once")
+	g.close_typebox("")
+	g.last_heard = "old words"
+	g.last_heard_ms = Time.get_ticks_msec() - 31000
+	g.open_typebox()
+	_check(g.ui.type_edit.text == "", "old heard words are not offered")
+	g.close_typebox("")
+	g.show_page(0, false)
 
 
 # ---------------------------------------------------------------- the saved book

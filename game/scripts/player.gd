@@ -652,7 +652,7 @@ func show_page(spell: Dictionary, index: int, total: int, listen := "hands_free"
 	if spell.is_empty():
 		tx.title = "Spell Creator"
 		tx.title_col = Color(0.42, 0.1, 0.06)
-		tx.left = "\n\n\nHold V and speak\nwhat your spell does.\n\nThe forge writes it\non a new page."
+		tx.left = "\nHold V and speak\nwhat your spell does,\nor press Enter\nand write it.\n\nThe forge writes it\non a new page."
 		tx.right = ("Turn the page\n(mouse wheel)\nto your spells.\n\n%s" % (
 			"On a spell page,\njust say its name." if listen == "hands_free" else "On a spell page,\nhold V and say its name.")) \
 			if total > 0 else "Your spells\nwill be written\non the next pages."

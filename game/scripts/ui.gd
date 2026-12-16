@@ -1082,12 +1082,18 @@ func _build_typebox() -> void:
 
 
 ## The spell line. spell_page: the book is open at a spell (typing a name casts it).
-func typebox(on: bool, spell_page := false) -> void:
+## fix: words speech-to-text heard a moment ago, put in the line to correct.
+func typebox(on: bool, spell_page := false, fix := "") -> void:
 	type_panel.visible = on
 	if on:
 		type_title.text = ("Type a spell's name (or its meaning) to cast it, or new words to forge a new spell. Enter: go. Esc: cancel." if spell_page
 			else "Write a new spell: say what it does, then press Enter. (A spell's name casts it.) Esc: cancel.")
-		type_edit.text = ""
+		if fix != "":
+			type_title.text = "The words I heard are below. Correct them, then press Enter to forge the spell. Esc: cancel."
+		type_edit.text = fix
+		type_edit.caret_column = fix.length()
+		if fix != "":
+			type_edit.select_all()   # typing replaces them; an arrow key keeps them to correct
 		type_edit.grab_focus.call_deferred()
 	else:
 		type_edit.release_focus()

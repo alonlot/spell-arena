@@ -96,7 +96,7 @@ func text() -> String:
 			if forging:
 				return "The forge is writing your spell into the book. This takes a few seconds.\nYou can still walk and fight while you wait."
 			if mic:
-				return "Your book is open at the [b]Spell Creator[/b] page. Make your first spell:\nhold [b]V[/b], say [i]\"a ball of fire\"[/i], then let go of [b]V[/b]."
+				return "Your book is open at the [b]Spell Creator[/b] page. Make your first spell:\nhold [b]V[/b], say [i]\"a ball of fire\"[/i], then let go of [b]V[/b].\nOr press [b]Enter[/b], write [i]a ball of fire[/i] and press [b]Enter[/b] again."
 			return "Your book is open at the [b]Spell Creator[/b] page. Make your first spell:\npress [b]Enter[/b], type [i]a ball of fire[/i] and press [b]Enter[/b] again."
 		"turn":
 			return "[b]%s[/b] is now a page in your book. Turn the pages with the [b]mouse wheel[/b] (or the [b][lb][/b] and [b]][/b] keys):\ngo back to the Spell Creator page, then on to [b]%s[/b] again." % [name1, name1]
@@ -114,7 +114,7 @@ func text() -> String:
 		"second":
 			if forging:
 				return "The forge is writing your new spell. You can keep moving."
-			var how := "hold [b]V[/b] and say" if mic else "press [b]Enter[/b] and type"
+			var how := "hold [b]V[/b] and say (or press [b]Enter[/b] and write)" if mic else "press [b]Enter[/b] and type"
 			return "Now make a spell of another kind. Turn back to the Spell Creator page, then %s\n[i]\"a shield of ice around me\"[/i] or [i]\"summon two wolves to fight for me\"[/i]." % how
 		"cast2":
 			return "Cast [b]%s[/b]: say its name, type it, or press [b]Q[/b]." % name2
